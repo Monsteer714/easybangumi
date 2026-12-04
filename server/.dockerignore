@@ -1,0 +1,14 @@
+node_modules
+dist
+storage
+downloads
+qbittorrent
+.env
+.env.*
+logs
+*.log
+coverage
+*.tsbuildinfo
+.git
+.gitignore
+.agents

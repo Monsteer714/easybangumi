@@ -1,0 +1,140 @@
+name: easybangumi
+
+x-app: &app
+  build:
+    context: .
+    target: runtime
+  image: easybangumi-server:local
+  env_file:
+    - .env
+  environment: &app-environment
+    NODE_ENV: production
+    DATABASE_URL: postgresql://${POSTGRES_USER:-easybangumi}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in server/.env}@postgres:5432/${POSTGRES_DB:-easybangumi}?schema=public
+    REDIS_URL: redis://redis:6379
+    MEDIA_ROOT: /srv/media
+    DOWNLOAD_ROOT: /downloads
+    QBITTORRENT_URL: http://qbittorrent:8080
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-easybangumi}
+      POSTGRES_USER: ${POSTGRES_USER:-easybangumi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in server/.env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    command: ["node", "dist/main.js"]
+    volumes:
+      - media:/srv/media
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- \"http://127.0.0.1:$${PORT:-3000}/api/health\" >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    volumes:
+      - media:/srv/media
+      - downloads:/downloads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    environment:
+      WEBUI_PORT: 8080
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - qbittorrent_config:/config
+      - downloads:/downloads
+    restart: unless-stopped
+
+  # One-off migration + seed runner. It needs the repository web/ data and the
+  # server source for the shared env loader; both are mounted read-only.
+  seed:
+    <<: *app
+    profiles: ["tools"]
+    command: ["sh", "-c", "npx prisma migrate deploy && npx tsx prisma/seed.ts"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    volumes:
+      - media:/srv/media
+      - ./src:/app/src:ro
+      - ../web/src/data:/web/src/data:ro
+      - ../web/public/covers:/web/public/covers:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Optional edge proxy. Build ../web first, then start with:
+  #   docker compose --profile proxy up -d
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["proxy"]
+    user: "1000:1000"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:-:80}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../web/dist:/srv/web:ro
+      - media:/srv/media:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pg_data:
+  redis_data:
+  media:
+  downloads:
+  qbittorrent_config:
+  caddy_data:
+  caddy_config:

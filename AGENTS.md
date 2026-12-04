@@ -2,29 +2,28 @@
 
 ## Project Overview
 
-- [README.md](./README.md) — product overview, frontend scope, demo boundaries
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — planned backend, media pipeline, sync protocol, deployment
+- [README.md](./README.md) — product overview, implemented scope, demo boundaries
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — backend design, media pipeline, sync protocol, deployment
 - [docs/commit-review.md](./docs/commit-review.md) — independent commit review gate
 
 ## Status
 
-- This repository is a **frontend prototype**. The backend, real downloads, transcoding, auth, and WebSocket rooms do not exist yet.
-- Do not claim runtime behavior, test coverage, or performance that has not been executed and observed.
-- The demo seed data, localStorage state, `/manage` tasks, and BroadcastChannel room sync are explicitly not production systems.
+- This repository contains a React frontend plus a NestJS API/Worker with Prisma, PostgreSQL, Redis, BullMQ, Socket.IO, qBittorrent, and ffmpeg.
+- Backend core flows exist; live qBittorrent/Bangumi, Docker runtime, and production TLS are unverified.
+- Do not claim runtime behavior, coverage, or performance that has not been executed and observed.
 - Keep the repository runnable at every commit. A docs-only change is valid; a broken build is not.
 
 ## Tech Stack
 
-- React 19, Vite 7, TypeScript, React Router 7.
-- hls.js for HLS playback; custom CSS with design tokens; no UI framework.
-- Bangumi seed data and local cover assets; no backend in this repository.
-- Node.js 20.19+ and npm.
-- Gate tests use Node's built-in test runner.
+- Frontend: React 19, Vite 7, TypeScript, React Router 7, hls.js, custom CSS.
+- Backend: NestJS 12/Fastify, Prisma 6/PostgreSQL, Redis/BullMQ, Socket.IO, qBittorrent WebAPI, ffmpeg.
+- Node.js 20.19+ and npm; gate tests use Node's built-in test runner.
 
 ## Project Structure
 
 ```text
 web/                         React SPA
+server/                      NestJS API + Worker + Prisma
 web/src/components/player/   player and danmaku
 web/src/pages/               route pages
 web/src/context/             library/progress and toast state
@@ -54,6 +53,8 @@ Refresh Bangumi demo data from the repository root:
 ```sh
 node scripts/fetch-bangumi.mjs
 ```
+
+Backend commands and local setup: see `server/README.md`.
 
 Commit review gate tests:
 
@@ -91,6 +92,7 @@ Every change follows: **understand → design → implement → verify → commi
 
 - Run `npm run typecheck` and `npm run build` before every commit that changes frontend code.
 - Browser-check affected routes, desktop/mobile, console, and assets.
+- Run `npm run typecheck`, `npm run build`, and `npm test` under `server/` for backend changes; exercise DB/Redis flows when touched.
 - Gate changes: run gate tests and cover every binding, failure, and bypass.
 - Test failure boundaries, not values the test constructed.
 - Report exactly what was verified and what was not. An unverified claim is a defect.
@@ -182,7 +184,7 @@ The commit review gate is a local workflow check, not a security boundary.
 - The host hook only sees OpenCode shell commands. Once `.githooks` is installed, Git gates all commits in the checkout; a checkout without the hooks, or `--no-verify`, is not gated.
 - A user with filesystem access can edit or remove the plugin.
 - The reviewer is an LLM and can miss issues or produce a false positive.
-- The frontend has no auth, backend, or production media pipeline yet; architecture documents are plans, not deployed behavior.
+- The frontend is not yet wired to the API; qBittorrent/Bangumi live integration and Docker/TLS deployment are not verified.
 - The gate reduces risk; it does not replace tests, CI, or human review.
 
 State these limits when describing the gate. Do not oversell it.

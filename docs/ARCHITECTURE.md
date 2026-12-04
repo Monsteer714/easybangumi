@@ -1,7 +1,9 @@
 # EasyBangumi · 架构方案
 
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
-> 本文描述从当前前端原型到可上线系统的完整设计。前端代码见 [`web/`](../web)，演示数据来自 Bangumi。
+> 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
+>
+> **实现状态（2026-12）**：前端、NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 放映室、ffmpeg HLS 转码已落地；qBittorrent/Bangumi 实网行为、Docker 镜像运行和生产 TLS 尚未验证。
 
 ---
 
@@ -168,7 +170,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 ## 5. 前端设计
 
-### 5.1 当前原型已实现
+### 5.1 当前实现
 
 | 路由 | 页面 | 关键交互 |
 | --- | --- | --- |

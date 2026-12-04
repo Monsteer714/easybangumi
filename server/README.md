@@ -1,9 +1,11 @@
 # EasyBangumi server
 
 NestJS API and BullMQ worker for EasyBangumi, with PostgreSQL, Redis,
-qBittorrent, and an optional Caddy edge. The backend is still under active
-construction; see [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for the
-target design. The seed catalog is demo data, not a production metadata source.
+qBittorrent, and an optional Caddy edge. Core API, worker, database, Redis,
+Socket.IO, and HLS paths are implemented; live qBittorrent/Bangumi behavior and
+production deployment still need target-environment verification. See
+[`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for the design. The seed
+catalog is demo data, not a production metadata source.
 
 ## Requirements
 

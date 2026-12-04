@@ -1,11 +1,12 @@
 # EasyBangumi
 
-> 私人追番与同步放映前端原型。
+> 私人追番、媒体入库与同步放映的全栈项目。
 >
-> 当前仓库先提交了仓库治理、提交门禁和预览资产；前后端应用代码正在按每个 commit ≤2,000 行源代码的规则分批提交。
+> 前端、NestJS API、BullMQ Worker、PostgreSQL/Redis、HLS 转码和 Socket.IO 放映室均已落地；代码与仓库变更经过独立审查（文档提交豁免）。
 
-前端原型已经可以完整运行：首页、番剧库、详情、自定义播放器、追番进度、放映室、入库管理。
-配套的后端与媒体流水线设计见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理。
+后端提供会话认证、目录/刮削、追番进度、播放源、Socket.IO 放映室、磁力/RSS 入库和 ffmpeg 转码 Worker。
+完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 和 [server/README.md](server/README.md)。
 
 | 首页 | 播放页 |
 | --- | --- |
@@ -26,6 +27,17 @@
 - **番剧详情**：Bangumi 评分、排名、简介、追番、分集网格、已看状态、相关推荐、评论。
 - **我的追番**：在看 / 想看 / 已看完，追番日历按星期展示，自动定位到今天。
 - **继续观看**：进度保存在浏览器，下次打开直接续播；播放超过 95% 视为看完。
+
+### 后端
+
+- **认证**：管理员邀请制、Argon2id、HttpOnly Session Cookie、登录限流、会话撤销。
+- **目录**：Bangumi 搜索/条目/分集同步、封面本地化、放送日历、评分与标签。
+- **追番**：在看/想看/已看完、进度幂等保存、继续观看、统计。
+- **播放**：MediaSource 状态机、HLS/直连播放地址、字幕/trickplay 字段。
+- **放映室**：REST + Socket.IO 房间、主持人控制、版本号防乱序、聊天、时钟同步。
+- **入库**：磁力校验与去重、RSS/Atom 订阅、qBittorrent WebAPI、文件名识别、人工确认。
+- **Worker**：BullMQ 队列、下载轮询、ffprobe/ffmpeg HLS 转码、失败状态与错误截断。
+- **部署**：Prisma migration、seed、Dockerfile、Docker Compose、Caddy 示例。
 
 ### 播放器
 
@@ -70,6 +82,24 @@ npm run preview     # 预览构建产物
 npm run typecheck   # 只做 TypeScript 检查
 ```
 
+### 后端
+
+需要 PostgreSQL 16、Redis 7、Node.js 20.19+；媒体入库还需要 ffmpeg/ffprobe 和 qBittorrent。
+
+```bash
+cd server
+cp .env.example .env       # 配置数据库、Redis、管理员密码、媒体目录
+npm install
+npm run prisma:generate
+npm run prisma:deploy
+npm run prisma:seed
+npm run build              # 构建 dist，Worker 从这里启动
+npm run dev                # API，默认 http://localhost:3000/api
+npm run start:worker       # 另一个进程：BullMQ Worker
+```
+
+更完整的本地/Docker 说明见 [server/README.md](server/README.md)。
+
 ### 刷新 Bangumi 演示数据（可选）
 
 ```bash
@@ -86,20 +116,20 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 ## 演示说明
 
-这是一份**纯前端原型**，刻意把“看起来完整”和“真正后端”分开：
+`web/` 仍是可独立运行的演示前端，使用演示数据和 localStorage；真实后端在 `server/`，但前端尚未接入：
 
-| 能力 | 当前实现 | 生产方案 |
+| 能力 | 前端演示 | 真实后端 |
 | --- | --- | --- |
-| 番剧数据 | `web/src/data/bangumi.seed.json` | Bangumi 刮削入库 |
+| 番剧数据 | `web/src/data/bangumi.seed.json` | Postgres + Bangumi 刮削入库 |
 | 封面 | `web/public/covers/` | `/media/covers/` |
 | 追番 / 进度 | localStorage（`fanyu.library.v1` / `fanyu.progress.v1`） | Postgres + API |
 | 放映室同步 | BroadcastChannel（同浏览器多标签） | Socket.IO 房间服务 |
 | 任务队列 | 前端模拟状态 | BullMQ + qBittorrent + ffmpeg |
 | 视频 | Mux 公共测试 HLS / Google 示例 MP4 | 本机 HLS（Caddy 直出） |
 
-- 演示片源是 Big Buck Bunny，仅用于验证播放器；断网或源站不可用时会显示播放器错误提示与重试。真实部署时由 ffmpeg 输出本地 HLS。
-- 放映室打开一个演示房间会从“已放映分钟数”附近开始，方便模拟迟到加入的体验。
-- 如需完全离线演示，可以把 `web/src/lib/media.ts` 的地址换成本地 HLS。
+- 前端演示片源是 Big Buck Bunny；生产部署由后端 ffmpeg 输出本地 HLS。
+- 后端已经实现真实数据库、Redis 队列、HLS 转码和 API；Bangumi/qBittorrent 的实网行为、Docker 镜像构建和生产 TLS 仍需在目标环境验证。
+- 当前 Caddy 媒体示例未启用鉴权；正式暴露到公网前必须接入 `/api/auth/verify` 或私有网络。
 - `/manage` 页的“确认匹配”“加入队列”等操作只改变前端状态，不会下载任何东西。
 - 番剧条目与封面来自 [Bangumi](https://bgm.tv/)，版权归原作者与制作方所有，仅用于私人项目演示，请勿公开分发。
 
@@ -136,7 +166,7 @@ fanyu/
 ├── AGENTS.md
 ├── README.md
 ├── docs/
-│   ├── ARCHITECTURE.md          # 完整架构方案（重点）
+│   ├── ARCHITECTURE.md          # 完整架构方案
 │   ├── commit-review.md         # 独立提交审查门禁
 │   └── preview-*.jpg
 ├── scripts/
@@ -145,6 +175,11 @@ fanyu/
 ├── .opencode/
 │   ├── agents/commit-reviewer.md
 │   └── plugins/commit-review/
+├── server/                      # NestJS API + Worker + Prisma
+│   ├── src/
+│   ├── prisma/
+│   ├── Dockerfile
+│   └── docker-compose.yml
 └── web/
     ├── public/covers/           # 本地化番剧封面
     └── src/
@@ -168,7 +203,7 @@ fanyu/
 
 ## Agent 提交审查
 
-仓库包含独立的 commit review gate：每次由 agent 发起的 `git commit` 会先被拒绝，必须让 `commit-reviewer` 子代理审阅 staged diff 并写入绑定当前 branch / HEAD / diff / command 的 PASS dossier，重试同一命令才会放行。
+仓库包含独立的 commit review gate：非文档豁免的 agent `git commit` 会先被拒绝，必须让 `commit-reviewer` 子代理审阅 staged diff 并写入绑定当前 branch / HEAD / diff / command 的 PASS dossier，重试同一命令才会放行。纯文档提交自动豁免；`--no-verify` 是显式绕过，只在用户要求时使用。
 
 - 工作约定：`AGENTS.md`
 - 机制说明：`docs/commit-review.md`
@@ -199,12 +234,12 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 
 ### 上线路线
 
-| 阶段 | 内容 |
-| --- | --- |
-| Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出 |
-| Phase 2 | qBittorrent 入库、Anitomy 识别、Bangumi 刮削、RSS、转码队列 |
-| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 |
-| Phase 4 | 备份、监控、字幕/缩略图、清理策略 |
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出 | 代码已实现；Docker/TLS 未验证 |
+| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 实网未验证 |
+| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 | 代码已实现 |
+| Phase 4 | 备份、监控、字幕/缩略图、清理策略 | 未实现 |
 
 ---
 
@@ -214,4 +249,4 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 - 项目里的番剧信息来自 Bangumi，封面版权归各自权利人；演示数据可随时替换。
 - 若你准备真正上线，先把 README 中的演示片源、mock 任务和 seed 数据替换掉。
 
-如果这套前端的方向对了，下一步建议直接做 **Phase 1 后端**：认证、番剧/分集/追番/进度 API，先把“能稳定看番”的主链路跑通，再接磁力与同步放映。
+下一步是把 `web/` 接入 `server/` 的真实 API，并在目标环境验证 qBittorrent/Bangumi 实网行为、Docker/TLS、备份与监控。

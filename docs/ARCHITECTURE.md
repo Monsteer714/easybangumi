@@ -683,6 +683,8 @@ else:
 
 控制事件只允许主持人；其他人想控制可以“申请接管”，服务端把 host 转交。当前前端 Demo 让每个标签页都能操作，是为了方便验证，生产应收敛权限。
 
+`room:control` 的 `version` 必填：服务端用同一条条件更新匹配 `id` 与 `version` 并递增版本，同一版本的并发控制只有一个成功，其余返回 `CONFLICT`。`room:control` 与 `room:chat` 每次处理前都会重新校验会话；会话因登出、撤销、改密（保留当前会话除外）或过期而失效后，已有连接会收到 `UNAUTHORIZED` 并断开。`GET/POST /api/rooms/:id/messages` 仅房间成员可访问。`room:presence` 当前返回持久化的 `RoomMember` 名单，不代表实时在线观众数。
+
 ### 10.4 纠偏策略
 
 | 偏差 | 行为 |

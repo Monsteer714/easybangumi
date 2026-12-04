@@ -245,7 +245,10 @@ apps/worker/src/
 ### 6.2 认证与权限
 
 - **不开放注册**。管理员生成一次性邀请码（默认 7 天有效），用户凭码设置用户名/密码。
-- 密码使用 Argon2id；登录成功发 **HttpOnly + Secure + SameSite=Lax** 的 session cookie。
+- 注册先校验邀请码，再计算 Argon2 哈希；邀请码只在用户和会话创建成功时标记已用。注册按 IP 限制为 10 次/小时。
+- 密码使用 Argon2id；登录成功发 **HttpOnly + Secure + SameSite=Lax** 的 session cookie。`NODE_ENV=production` 时必须显式设置 `COOKIE_SECURE=true`，否则进程拒绝启动；开发/测试默认不要求 Secure。
+- 登录失败在 Argon2 校验前计数：IP+用户名 5 次/15 分钟，IP 20 次/15 分钟，用户名 10 次/15 分钟。当前是单进程内存滑动窗口，多副本部署时每个副本独立计数，横向扩展前应迁移到 Redis。
+- 只信任显式配置的反向代理地址；默认 `TRUST_PROXY=loopback`，禁止信任任意 `X-Forwarded-For`。
 - Session 表存 token 哈希、过期时间；管理端可踢下线。会话 30 天，滑动续期。
 - 角色只有两种：`admin` / `member`。管理员可入库、删库、管理邀请码；成员只能看和同步。
 - 因为前后端同源，CSRF 风险低；所有写操作仍校验 `Origin`，并加 `SameSite=Lax`。
@@ -416,6 +419,7 @@ model RoomMessage {
 | POST | `/api/auth/login` | 用户名/密码登录 |
 | POST | `/api/auth/logout` | 注销 |
 | GET | `/api/auth/me` | 当前用户 |
+| GET | `/api/auth/verify` | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用 |
 | POST | `/api/auth/invites/accept` | 邀请码注册 |
 | GET | `/api/anime` | `q / genre / status / sort / page` |
 | GET | `/api/anime/:slug` | 详情 + 分集 |
@@ -438,15 +442,19 @@ model RoomMessage {
 | GET | `/api/admin/feeds` | RSS 列表 |
 | POST | `/api/admin/feeds` | 添加订阅 |
 
-媒体本身不走 API：
+媒体路径：
 
 - `/media/hls/{animeId}/{episodeId}/master.m3u8`
 - `/media/covers/{animeId}.jpg`
 - `/media/trickplay/{episodeId}/index.vtt`
 
-Caddy 在转发前调用 `GET /api/auth/verify`（`forward_auth`），未登录直接 401；静态响应加 `Cache-Control: public, max-age=31536000, immutable`（HLS 分片按内容哈希或版本目录命名）。
+当前 API 用 `@fastify/static` 从 `MEDIA_ROOT` 提供这些文件。`/media/*` 的 `onRequest` 钩子在读取文件前复用 `SessionGuard` 的 cookie 提取和 `AuthService.validateSession`；缺失或无效会话返回 401 JSON，`/api/*`、`/api/health` 和 SPA 不受影响。`<video>` / hls.js 对同源 `/media` 请求会自动携带 HttpOnly、SameSite=Lax 的 session cookie，不需要 `Authorization` 头或 URL 签名。
 
-> 如果部署环境里 Caddy 的 `forward_auth` 不便使用，可以把媒体鉴权改成 **短期签名 URL**：API 生成 `?exp=...&sig=HMAC(path|exp)`，由一个 30 行的中间件校验；或者直接用 Nginx 的 `auth_request`。
+`GET /api/auth/verify` 由同一个 `SessionGuard` 保护：有效会话返回 204 无 body，缺失/无效返回 401。它供 Caddy `forward_auth`、外部探活和媒体守卫使用。
+
+如果由 Caddy 直接 `file_server` 提供 `/media/*`，请求不会经过 API 钩子，必须配置 `forward_auth`（见 12.2）或改为反代到 API，否则媒体未受会话保护。当前每个 HLS 分片都会触发一次 session 查询，并机会性更新 `lastSeenAt`；目标规模下可接受，但这是逐请求数据库校验，不是缓存授权。Caddy/TLS 配置尚未在本仓库验证。
+
+带会话的媒体响应不应被共享缓存长期复用；启用 `forward_auth` 时应检查 Caddy 的 `Cache-Control` 设置，避免把私有媒体标记为 `public`。
 
 ### 6.5 进度与追番的一致性
 
@@ -705,7 +713,7 @@ else:
 
 这个规模不需要复杂优化，但以下几点必须有：
 
-1. **媒体走文件服务**，不要用 Node 读流（Caddy `file_server` / Nginx sendfile）。
+1. **媒体尽量走文件服务**：生产由 Caddy `file_server` 直出并在前面配置 `forward_auth`；API 的 `@fastify/static` 会在读文件前校验会话，适合直连或小规模，但字节流会经过 Node 进程。
 2. **尽量直连/重封装**，避免实时转码；转码只在入库时发生。
 3. **API 响应 <100ms**：单机 Postgres，所有查询走索引；列表分页 24–48 条。
 4. **缓存**：番剧详情/日历用 60s 内存缓存；封面 immutable；HLS 分片长缓存。
@@ -713,7 +721,7 @@ else:
 6. **图片**：封面本地 800px JPEG，列表懒加载，避免原图直接进页面。
 7. **数据库连接**：Prisma 连接池 10 足够；不要每个请求新建客户端。
 8. **Redis**：只放队列、房间状态、presence；不要当主存储。
-9. **限流**：登录 5 次/分钟/IP、搜索引擎 30 次/分钟/用户、聊天 10 条/10 秒/用户。
+9. **限流**：登录失败 5 次/15 分钟/（IP+用户名），另设 20 次/15 分钟/IP 与 10 次/15 分钟/用户名；注册 10 次/小时/IP；搜索引擎 30 次/分钟/用户、聊天 10 条/10 秒/用户。当前认证限流是单进程内存实现，多副本时需改为 Redis 共享计数。
 10. **转码队列**：并发 1–2，失败重试 2 次，保留 stderr 最后 200 行便于排障。
 
 ### 容量基准
@@ -837,14 +845,13 @@ fanyu.example.com {
     reverse_proxy api:3000
   }
 
-  handle /media/* {
+  handle_path /media/* {
     forward_auth api:3000 {
       uri /api/auth/verify
-      copy_headers X-User-Id
     }
     root * /srv/media
     file_server
-    header Cache-Control "public, max-age=31536000, immutable"
+    header Cache-Control "private, max-age=31536000, immutable"
   }
 
   handle {
@@ -854,6 +861,11 @@ fanyu.example.com {
   }
 }
 ```
+
+> 这段 Caddy 配置是目标形态，尚未在本仓库验证。`/media/*` 必须保留
+> `forward_auth`（或改为反代到 API）；直接 `file_server` 会绕过 API 的媒体
+> 会话检查。启用鉴权后还应把静态媒体的缓存策略改为 `private` 或重新评估
+> `public` 缓存，避免共享缓存复用私有媒体。
 
 ### 12.3 域名、访问与 TLS
 

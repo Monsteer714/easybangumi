@@ -1,0 +1,738 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
+import {
+  Gauge,
+  Loader2,
+  Maximize,
+  MessageSquare,
+  MessageSquareOff,
+  Minimize,
+  Pause,
+  PictureInPicture2,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Settings,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import type Hls from 'hls.js'
+import type { DanmakuItem } from '../../types'
+import { clamp, cx, formatTime } from '../../lib/format'
+import { DanmakuLayer } from './DanmakuLayer'
+
+export interface VideoPlayerHandle {
+  play: () => void
+  pause: () => void
+  seek: (time: number) => void
+  getTime: () => number
+  isPaused: () => boolean
+}
+
+interface VideoPlayerProps {
+  src: string
+  fallbackSrc?: string
+  poster: string
+  title: string
+  startTime?: number
+  danmaku?: DanmakuItem[]
+  danmakuEnabled?: boolean
+  onToggleDanmaku?: () => void
+  onProgress?: (current: number, duration: number) => void
+  onPlay?: () => void
+  onPause?: () => void
+  onSeeked?: (time: number) => void
+  onEnded?: () => void
+  onNext?: () => void
+  nextLabel?: string
+  syncBadge?: ReactNode
+  sourceLabel?: string
+  hideResumeHint?: boolean
+}
+
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
+
+export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
+  {
+    src,
+    fallbackSrc,
+    poster,
+    title,
+    startTime = 0,
+    danmaku = [],
+    danmakuEnabled = true,
+    onToggleDanmaku,
+    onProgress,
+    onPlay,
+    onPause,
+    onSeeked,
+    onEnded,
+    onNext,
+    nextLabel = '下一话',
+    syncBadge,
+    sourceLabel,
+    hideResumeHint = false,
+  },
+  ref,
+) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const seededRef = useRef(false)
+  const lastEmitRef = useRef(0)
+  const hoverRef = useRef(false)
+  const lastActivityRef = useRef(0)
+
+  const [playing, setPlaying] = useState(false)
+  const [started, setStarted] = useState(false)
+  const [current, setCurrent] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [buffered, setBuffered] = useState(0)
+  const [volume, setVolume] = useState(0.9)
+  const [muted, setMuted] = useState(false)
+  const [rate, setRate] = useState(1)
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const [activity, setActivity] = useState(0)
+  const [waiting, setWaiting] = useState(false)
+  const [error, setError] = useState(false)
+  const [ended, setEnded] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [hoverTime, setHoverTime] = useState<number | null>(null)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [retryKey, setRetryKey] = useState(0)
+  const [seeking, setSeeking] = useState(false)
+
+  const handlers = useRef({ onProgress, onPlay, onPause, onSeeked, onEnded })
+  handlers.current = { onProgress, onPlay, onPause, onSeeked, onEnded }
+
+  const emitProgress = (force = false) => {
+    const video = videoRef.current
+    if (!video) return
+    const now = performance.now()
+    if (!force && now - lastEmitRef.current < 4200) return
+    lastEmitRef.current = now
+    if (video.duration > 0 && Number.isFinite(video.duration)) {
+      handlers.current.onProgress?.(video.currentTime, video.duration)
+    }
+  }
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    let cancelled = false
+    let hls: Hls | null = null
+    seededRef.current = false
+    setStarted(false)
+    setEnded(false)
+    setError(false)
+    setCurrent(0)
+    setDuration(0)
+    setBuffered(0)
+    setPlaying(false)
+
+    const useFallback = () => {
+      if (fallbackSrc) {
+        setError(false)
+        video.src = fallbackSrc
+        video.load()
+      } else {
+        setError(true)
+      }
+    }
+
+    async function setup() {
+      if (!video) return
+      const isHls = /\.m3u8(\?|$)/i.test(src)
+      if (!isHls) {
+        video.src = src
+        return
+      }
+      if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = src
+        return
+      }
+      try {
+        const { default: HlsPlayer } = await import('hls.js')
+        if (cancelled) return
+        if (!HlsPlayer.isSupported()) {
+          useFallback()
+          return
+        }
+        hls = new HlsPlayer({ enableWorker: true, maxBufferLength: 40 })
+        hls.loadSource(src)
+        hls.attachMedia(video)
+        hls.on(HlsPlayer.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return
+          hls?.destroy()
+          hls = null
+          useFallback()
+        })
+      } catch {
+        if (!cancelled) useFallback()
+      }
+    }
+
+    void setup()
+
+    return () => {
+      cancelled = true
+      hls?.destroy()
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+    }
+  }, [src, fallbackSrc, retryKey])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    const onTime = () => {
+      setCurrent(video.currentTime)
+      if (video.buffered.length > 0) {
+        setBuffered(video.buffered.end(video.buffered.length - 1))
+      }
+      emitProgress()
+    }
+    const onLoaded = () => {
+      setDuration(video.duration || 0)
+      if (!seededRef.current) {
+        seededRef.current = true
+        if (startTime > 2 && video.duration) {
+          video.currentTime = clamp(startTime, 0, Math.max(0, video.duration - 3))
+          setCurrent(video.currentTime)
+        }
+      }
+    }
+    const onPlayEvent = () => {
+      setPlaying(true)
+      setStarted(true)
+      setEnded(false)
+      if (video.duration > 0) {
+        handlers.current.onProgress?.(video.currentTime, video.duration)
+      }
+      handlers.current.onPlay?.()
+    }
+    const onPauseEvent = () => {
+      setPlaying(false)
+      emitProgress(true)
+      handlers.current.onPause?.()
+    }
+    const onSeekEvent = () => {
+      setCurrent(video.currentTime)
+      handlers.current.onSeeked?.(video.currentTime)
+    }
+    const onWaiting = () => setWaiting(true)
+    const onReady = () => setWaiting(false)
+    const onEnd = () => {
+      setPlaying(false)
+      setEnded(true)
+      setControlsVisible(true)
+      handlers.current.onProgress?.(video.duration, video.duration)
+      handlers.current.onEnded?.()
+    }
+    const onVolume = () => {
+      setVolume(video.volume)
+      setMuted(video.muted)
+    }
+    const onRate = () => setRate(video.playbackRate)
+    const onError = () => {
+      if (fallbackSrc && video.src !== fallbackSrc) {
+        video.src = fallbackSrc
+        video.load()
+        return
+      }
+      setError(true)
+    }
+
+    video.addEventListener('timeupdate', onTime)
+    video.addEventListener('loadedmetadata', onLoaded)
+    video.addEventListener('durationchange', onLoaded)
+    video.addEventListener('play', onPlayEvent)
+    video.addEventListener('pause', onPauseEvent)
+    video.addEventListener('seeked', onSeekEvent)
+    video.addEventListener('waiting', onWaiting)
+    video.addEventListener('playing', onReady)
+    video.addEventListener('canplay', onReady)
+    video.addEventListener('ended', onEnd)
+    video.addEventListener('volumechange', onVolume)
+    video.addEventListener('ratechange', onRate)
+    video.addEventListener('error', onError)
+    return () => {
+      video.removeEventListener('timeupdate', onTime)
+      video.removeEventListener('loadedmetadata', onLoaded)
+      video.removeEventListener('durationchange', onLoaded)
+      video.removeEventListener('play', onPlayEvent)
+      video.removeEventListener('pause', onPauseEvent)
+      video.removeEventListener('seeked', onSeekEvent)
+      video.removeEventListener('waiting', onWaiting)
+      video.removeEventListener('playing', onReady)
+      video.removeEventListener('canplay', onReady)
+      video.removeEventListener('ended', onEnd)
+      video.removeEventListener('volumechange', onVolume)
+      video.removeEventListener('ratechange', onRate)
+      video.removeEventListener('error', onError)
+    }
+  }, [startTime, fallbackSrc])
+
+  useEffect(() => {
+    if (!playing || settingsOpen) {
+      setControlsVisible(true)
+      return
+    }
+    const timer = window.setTimeout(() => setControlsVisible(false), 2700)
+    return () => window.clearTimeout(timer)
+  }, [playing, settingsOpen, activity])
+
+  useEffect(() => {
+    const onFullscreen = () => {
+      setIsFullscreen(document.fullscreenElement === wrapRef.current)
+    }
+    document.addEventListener('fullscreenchange', onFullscreen)
+    return () => document.removeEventListener('fullscreenchange', onFullscreen)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+      ) {
+        return
+      }
+      const focused =
+        hoverRef.current ||
+        wrapRef.current?.contains(document.activeElement) ||
+        document.fullscreenElement === wrapRef.current
+      if (!focused || event.metaKey || event.ctrlKey || event.altKey) return
+      const video = videoRef.current
+      if (!video) return
+      if (event.code === 'Space' || event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        if (video.paused) void video.play().catch(() => undefined)
+        else video.pause()
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        video.currentTime = clamp(video.currentTime + 5, 0, video.duration || 0)
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        video.currentTime = clamp(video.currentTime - 5, 0, video.duration || 0)
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        video.volume = clamp(video.volume + 0.05, 0, 1)
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        video.volume = clamp(video.volume - 0.05, 0, 1)
+      } else if (event.key.toLowerCase() === 'm') {
+        video.muted = !video.muted
+      } else if (event.key.toLowerCase() === 'f') {
+        void toggleFullscreen()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+    // toggleFullscreen 读取的都是 ref，不需要额外依赖。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      const video = videoRef.current
+      if (video && video.currentTime > 3) {
+        handlers.current.onProgress?.(video.currentTime, video.duration)
+      }
+    }
+  }, [])
+
+  const togglePlay = () => {
+    const video = videoRef.current
+    if (!video) return
+    if (video.paused) {
+      void video.play().catch(() => undefined)
+    } else {
+      video.pause()
+    }
+  }
+
+  const toggleFullscreen = async () => {
+    const wrap = wrapRef.current
+    const video = videoRef.current
+    if (!wrap) return
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen()
+      } else if (wrap.requestFullscreen) {
+        await wrap.requestFullscreen()
+      } else if (video && 'webkitEnterFullscreen' in video) {
+        ;(video as HTMLVideoElement & { webkitEnterFullscreen: () => void }).webkitEnterFullscreen()
+      }
+    } catch {
+      // 用户取消或浏览器限制时不处理。
+    }
+  }
+
+  const togglePip = async () => {
+    const video = videoRef.current
+    if (!video || !document.pictureInPictureEnabled) return
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture()
+      else await video.requestPictureInPicture()
+    } catch {
+      // ignore
+    }
+  }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      play: () => {
+        void videoRef.current?.play().catch(() => undefined)
+      },
+      pause: () => videoRef.current?.pause(),
+      seek: (time: number) => {
+        const video = videoRef.current
+        if (!video) return
+        video.currentTime = clamp(time, 0, video.duration || 0)
+        setCurrent(video.currentTime)
+      },
+      getTime: () => videoRef.current?.currentTime ?? 0,
+      isPaused: () => videoRef.current?.paused ?? true,
+    }),
+    [],
+  )
+
+  const wake = () => {
+    const now = performance.now()
+    if (now - lastActivityRef.current < 250) return
+    lastActivityRef.current = now
+    setActivity((value) => value + 1)
+    setControlsVisible(true)
+  }
+
+  const seekFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const bar = barRef.current
+    const video = videoRef.current
+    if (!bar || !video || !video.duration) return
+    const rect = bar.getBoundingClientRect()
+    const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1)
+    const time = ratio * video.duration
+    video.currentTime = time
+    setCurrent(time)
+  }
+
+  const showControls = controlsVisible || !playing || settingsOpen || seeking
+  const playedPercent = duration ? (current / duration) * 100 : 0
+  const bufferedPercent = duration ? (buffered / duration) * 100 : 0
+
+  return (
+    <div
+      ref={wrapRef}
+      className={cx(
+        'player',
+        !showControls && 'is-idle',
+        isFullscreen && 'is-fullscreen',
+        playing && 'is-playing',
+      )}
+      onPointerMove={wake}
+      onPointerEnter={() => {
+        hoverRef.current = true
+        wake()
+      }}
+      onPointerLeave={() => {
+        hoverRef.current = false
+      }}
+      onDoubleClick={() => void toggleFullscreen()}
+      tabIndex={0}
+      aria-label={`播放器 · ${title}`}
+    >
+      <video
+        ref={videoRef}
+        className="player__video"
+        playsInline
+        preload="metadata"
+        aria-label={title}
+        onClick={togglePlay}
+      />
+
+      <DanmakuLayer
+        items={danmaku}
+        currentTime={current}
+        playing={playing}
+        enabled={danmakuEnabled && !ended && !error}
+      />
+
+      <div className="player__vignette" aria-hidden="true" />
+
+      {(syncBadge || sourceLabel) && (
+        <div className={cx('player__top', !showControls && 'is-faded')}>
+          <div className="player__top-left">{syncBadge}</div>
+          {sourceLabel && <span className="player__source">{sourceLabel}</span>}
+        </div>
+      )}
+
+      {!started && !error && (
+        <button type="button" className="player__poster-card" onClick={togglePlay}>
+          <span className="player__poster-bg" style={{ backgroundImage: `url(${poster})` }} />
+          <span className="player__poster-art" style={{ backgroundImage: `url(${poster})` }} />
+          <span className="player__poster-play">
+            <Play size={26} fill="currentColor" />
+          </span>
+          {startTime > 2 && !hideResumeHint && (
+            <span className="player__poster-resume">
+              从 {formatTime(startTime)} 继续播放
+            </span>
+          )}
+          <span className="player__poster-text">
+            <strong>{title}</strong>
+            <small>{sourceLabel || '点击开始播放'}</small>
+          </span>
+        </button>
+      )}
+
+      {error && (
+        <div className="player__error">
+          <strong>片源暂时无法加载</strong>
+          <span>检查网络连接，或切换备用片源重试。</span>
+          <button type="button" className="btn btn--primary btn--sm" onClick={() => setRetryKey((k) => k + 1)}>
+            重新加载
+          </button>
+        </div>
+      )}
+
+      {waiting && !error && (
+        <div className="player__loading">
+          <Loader2 size={28} className="spin" />
+          <span>缓冲中…</span>
+        </div>
+      )}
+
+      {started && !playing && !waiting && !ended && !error && (
+        <button type="button" className="player__center-play" onClick={togglePlay} aria-label="播放">
+          <Play size={26} fill="currentColor" />
+        </button>
+      )}
+
+      {ended && (
+        <div className="player__ended">
+          <span className="eyebrow">Episode Complete</span>
+          <h3>{title} · 播放完毕</h3>
+          <p>休息一下，或者继续下一话。</p>
+          <div className="player__ended-actions">
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => {
+                const video = videoRef.current
+                if (!video) return
+                video.currentTime = 0
+                setEnded(false)
+                void video.play().catch(() => undefined)
+              }}
+            >
+              <RotateCcw size={14} /> 重看本话
+            </button>
+            {onNext && (
+              <button type="button" className="btn btn--primary btn--sm" onClick={onNext}>
+                <SkipForward size={14} /> {nextLabel}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className={cx('player__controls', !showControls && 'is-hidden')}>
+        <div
+          ref={barRef}
+          className="player__seek-wrap"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId)
+            setSeeking(true)
+            seekFromPointer(event)
+          }}
+          onPointerMove={(event) => {
+            const rect = barRef.current?.getBoundingClientRect()
+            if (!rect) return
+            const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1)
+            setHoverTime(ratio * (duration || 0))
+            if (seeking) seekFromPointer(event)
+          }}
+          onPointerUp={() => {
+            setSeeking(false)
+            emitProgress(true)
+          }}
+          onPointerLeave={() => {
+            setHoverTime(null)
+            if (!seeking) return
+          }}
+        >
+          <div className="player__seek-track">
+            <span className="player__seek-buffer" style={{ width: `${bufferedPercent}%` }} />
+            <span className="player__seek-played" style={{ width: `${playedPercent}%` }} />
+            <span className="player__seek-thumb" style={{ left: `${playedPercent}%` }} />
+          </div>
+          {hoverTime !== null && duration > 0 && (
+            <span
+              className="player__seek-tooltip"
+              style={{ left: `${clamp((hoverTime / duration) * 100, 0, 100)}%` }}
+            >
+              {formatTime(hoverTime)}
+            </span>
+          )}
+        </div>
+
+        <div className="player__control-row">
+          <button type="button" className="player__btn" onClick={togglePlay} aria-label={playing ? '暂停' : '播放'}>
+            {playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
+          </button>
+          <button
+            type="button"
+            className="player__btn"
+            onClick={() => {
+              const video = videoRef.current
+              if (video) video.currentTime = clamp(video.currentTime - 10, 0, video.duration || 0)
+            }}
+            aria-label="后退 10 秒"
+          >
+            <RotateCcw size={17} />
+          </button>
+          <button
+            type="button"
+            className="player__btn"
+            onClick={() => {
+              const video = videoRef.current
+              if (video) video.currentTime = clamp(video.currentTime + 10, 0, video.duration || 0)
+            }}
+            aria-label="前进 10 秒"
+          >
+            <RotateCw size={17} />
+          </button>
+
+          <div className="player__time">
+            <strong>{formatTime(current)}</strong>
+            <span>/ {formatTime(duration)}</span>
+          </div>
+
+          <div className="player__spacer" />
+
+          <div className="player__volume">
+            <button
+              type="button"
+              className="player__btn"
+              onClick={() => {
+                const video = videoRef.current
+                if (video) video.muted = !video.muted
+              }}
+              aria-label={muted ? '取消静音' : '静音'}
+            >
+              {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </button>
+            <input
+              type="range"
+              className="player__volume-range"
+              min={0}
+              max={1}
+              step={0.02}
+              value={muted ? 0 : volume}
+              aria-label="音量"
+              onChange={(event) => {
+                const video = videoRef.current
+                if (!video) return
+                const value = Number(event.target.value)
+                video.volume = value
+                video.muted = value === 0
+              }}
+            />
+          </div>
+
+          {onToggleDanmaku && (
+            <button
+              type="button"
+              className={cx('player__btn', !danmakuEnabled && 'is-off')}
+              onClick={onToggleDanmaku}
+              aria-label={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
+              title={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
+            >
+              {danmakuEnabled ? <MessageSquare size={17} /> : <MessageSquareOff size={17} />}
+            </button>
+          )}
+
+          {onNext && (
+            <button type="button" className="player__btn" onClick={onNext} title={nextLabel} aria-label={nextLabel}>
+              <SkipForward size={18} />
+            </button>
+          )}
+
+          <div className="player__settings">
+            <button
+              type="button"
+              className={cx('player__btn', settingsOpen && 'is-active')}
+              onClick={() => setSettingsOpen((value) => !value)}
+              aria-label="播放设置"
+            >
+              <Settings size={17} />
+            </button>
+            {settingsOpen && (
+              <div className="player__menu">
+                <div className="player__menu-section">
+                  <span className="player__menu-label">播放速度</span>
+                  <div className="player__speeds">
+                    {SPEEDS.map((speed) => (
+                      <button
+                        key={speed}
+                        type="button"
+                        className={cx(rate === speed && 'is-active')}
+                        onClick={() => {
+                          const video = videoRef.current
+                          if (video) video.playbackRate = speed
+                          setSettingsOpen(false)
+                        }}
+                      >
+                        {speed}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="player__menu-row">
+                  <span>清晰度</span>
+                  <strong>1080P · HLS</strong>
+                </div>
+                <div className="player__menu-row">
+                  <span><Gauge size={12} /> 弱网自动降档</span>
+                  <strong>开启</strong>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="player__btn player__pip"
+            onClick={() => void togglePip()}
+            aria-label="画中画"
+            title="画中画"
+          >
+            <PictureInPicture2 size={17} />
+          </button>
+
+          <button
+            type="button"
+            className="player__btn"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? '退出全屏' : '全屏'}
+          >
+            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+})

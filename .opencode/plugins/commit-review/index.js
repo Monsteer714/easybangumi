@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
+  HANDOFF_FILE,
+  HANDOFF_TTL_MS,
   MAX_DIFF_BYTES,
+  MAX_DOSSIER_AGE_MS,
   MAX_SOURCE_LINES,
   REVIEW_AGENT,
   STATE_DIR,
@@ -15,13 +18,14 @@ import {
   gitCommitInvocations,
   hasNoVerify,
   isDocsOnly,
-  isGitCommit,
   parseSkipReason,
+  repositoryOverrideReason,
+  sha256,
+  shellWords,
   splitShellSegments,
   validateDossier,
 } from "../../../scripts/commit-review/lib.mjs";
 
-const MAX_DOSSIER_AGE_MS = 5 * 60 * 60 * 1000;
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const SPLIT_WAIVER_TTL_MS = 30 * 60 * 1000;
 const WAIVER_DIR = path.join(STATE_DIR, "waivers");
@@ -67,23 +71,115 @@ async function findMatchingDossier(repoRoot, binding) {
   const matches = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const dossierPath = path.join(root, entry.name, "dossier.json");
+    if (entry.name === "pending" || entry.name === "waivers" || entry.name === "receipts") {
+      continue;
+    }
+    const dir = path.join(root, entry.name);
+    const requestPath = path.join(dir, "request.json");
+    const dossierPath = path.join(dir, "dossier.json");
     try {
-      const [raw, details] = await Promise.all([
+      const [requestRaw, raw, details] = await Promise.all([
+        readFile(requestPath, "utf8"),
         readFile(dossierPath, "utf8"),
         stat(dossierPath),
       ]);
       if (Date.now() - details.mtimeMs > MAX_DOSSIER_AGE_MS) continue;
-      const result = validateDossier(JSON.parse(raw), binding);
-      if (!result.ok) continue;
-      matches.push({ dossierPath, result, mtime: details.mtimeMs });
+      const request = JSON.parse(requestRaw);
+      if (!request || typeof request.command !== "string" || !request.command.trim()) continue;
+      if (request.command_hash !== sha256(request.command)) continue;
+      if (request.branch !== binding.branch) continue;
+      if (request.head !== binding.head) continue;
+      if (request.diff_hash !== binding.diffHash) continue;
+      if (repositoryOverrideReason(request.command)) continue;
+      const requestedAt = Date.parse(request.requested_at);
+      if (!Number.isFinite(requestedAt)) continue;
+      if (Date.now() - requestedAt > MAX_DOSSIER_AGE_MS) continue;
+      if (!Array.isArray(request.files) || request.files.length !== binding.files.length) {
+        continue;
+      }
+      if (request.files.some((file, index) => file !== binding.files[index])) continue;
+      const dossier = JSON.parse(raw);
+      const result = validateDossier(dossier, {
+        ...binding,
+        commandHash: request.command_hash,
+      });
+      if (!result.ok) {
+        // A FAIL bound to this staged diff must block even when its findings
+        // are missing or malformed. The Git hook applies the same rule.
+        const boundToRequest =
+          dossier &&
+          dossier.branch === request.branch &&
+          dossier.head === request.head &&
+          dossier.diff_hash === request.diff_hash &&
+          dossier.command_hash === request.command_hash;
+        if (dossier?.verdict === "FAIL" && boundToRequest) {
+          matches.push({
+            dossierPath,
+            result: {
+              ok: true,
+              verdict: "FAIL",
+              findings: ["The reviewer reported FAIL without a usable finding list."],
+              advisories: [],
+            },
+            mtime: details.mtimeMs,
+            commandMatches: request.command_hash === binding.commandHash,
+          });
+        }
+        continue;
+      }
+      matches.push({
+        dossierPath,
+        result,
+        mtime: details.mtimeMs,
+        commandMatches: request.command_hash === binding.commandHash,
+      });
     } catch {
       // A missing, unreadable, or malformed dossier is not evidence.
     }
   }
 
-  matches.sort((left, right) => right.mtime - left.mtime);
-  return matches[0] ?? null;
+  matches.sort((left, right) => {
+    if (right.mtime !== left.mtime) return right.mtime - left.mtime;
+    if (left.result.verdict === right.result.verdict) return 0;
+    return left.result.verdict === "FAIL" ? -1 : 1;
+  });
+  const newest = matches[0];
+  if (!newest) return null;
+  // A newer FAIL applies to the staged diff even when it was produced for a
+  // different command. A PASS must still bind the exact command being retried.
+  if (newest.result.verdict === "FAIL") return newest;
+  if (!newest.commandMatches) return null;
+  return newest;
+}
+
+async function writeHandoff(repoRoot, command, binding) {
+  const file = path.join(repoRoot, HANDOFF_FILE);
+  const now = Date.now();
+  const handoff = {
+    schema_version: 1,
+    verdict: "PASS",
+    branch: binding.branch,
+    head: binding.head,
+    diff_hash: binding.diffHash,
+    command_hash: binding.commandHash,
+    command,
+    files: binding.files,
+    created_at: new Date(now).toISOString(),
+    expires_at: new Date(now + HANDOFF_TTL_MS).toISOString(),
+  };
+  await mkdir(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(handoff, null, 2)}\n`, {
+      encoding: "utf8",
+      flag: "wx",
+    });
+    await rename(temporary, file);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    throw error;
+  }
+  return { file, handoff };
 }
 
 async function findSplitWaiver(repoRoot, binding) {
@@ -242,7 +338,174 @@ function splitPromptMessage(id, diffBytes, sourceLines) {
   ].join("\n");
 }
 
+const COMMIT_WRAPPERS = new Set([
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "fish",
+  "env",
+  "sudo",
+  "doas",
+  "command",
+  "exec",
+  "nohup",
+  "time",
+  "nice",
+  "stdbuf",
+  "timeout",
+  "eval",
+  "xargs",
+]);
+
+/**
+ * Reject unquoted shell operators, command substitutions, and redirections.
+ * Double-quoted `$(...)` and backticks still execute, so they are unsafe too.
+ * Single-quoted content is literal and remains allowed in commit messages.
+ */
+function hasUnsafeShellSyntax(command) {
+  let quote = null;
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === '"') {
+        quote = null;
+        continue;
+      }
+      if (char === "\\") {
+        index += 1;
+        continue;
+      }
+      if (char === "`" || (char === "$" && command[index + 1] === "(")) return true;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (";&|`$()<>\\\n\r".includes(char)) return true;
+  }
+  return false;
+}
+
+/**
+ * The permission hook intentionally supports one narrow form: a plain
+ * `git commit ...`. Anything that can hide a second command is denied rather
+ * than parsed. This keeps the host gate fail-closed; the installed Git hooks
+ * are authoritative for the actual commit.
+ */
+function normalizeIntent(command) {
+  return command
+    .replace(/\\\r?\n/g, " ")
+    .replace(/\\/g, "")
+    .replace(/['"]/g, "");
+}
+
+function looksLikeCommitCommand(command) {
+  if (typeof command !== "string") return false;
+  const normalized = normalizeIntent(command);
+  const mentionsCommit = () => /\bgit\b[\s\S]*\bcommit\b/.test(normalized);
+  if (hasUnsafeShellSyntax(command)) return mentionsCommit();
+
+  const words = shellWords(command);
+  let start = 0;
+  while (start < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start])) {
+    start += 1;
+  }
+  if (start >= words.length) return false;
+
+  const rawFirst = words[start];
+  if (rawFirst === "!") return mentionsCommit();
+  const pathFirst = rawFirst.split("/").pop();
+  if (pathFirst === "git") {
+    let scan = start + 1;
+    let sawGlobal = false;
+    while (scan < words.length) {
+      const arg = words[scan];
+      if (
+        arg === "-C" ||
+        arg === "-c" ||
+        arg === "--git-dir" ||
+        arg === "--work-tree" ||
+        arg === "--namespace" ||
+        arg === "--config-env"
+      ) {
+        sawGlobal = true;
+        scan += 2;
+        continue;
+      }
+      if (
+        arg.startsWith("--git-dir=") ||
+        arg.startsWith("--work-tree=") ||
+        arg.startsWith("--namespace=") ||
+        arg.startsWith("--config-env=")
+      ) {
+        sawGlobal = true;
+        scan += 1;
+        continue;
+      }
+      if (arg.startsWith("-")) {
+        sawGlobal = true;
+        scan += 1;
+        continue;
+      }
+      break;
+    }
+    if (sawGlobal) return true;
+    return words[scan] === "commit";
+  }
+  if (COMMIT_WRAPPERS.has(pathFirst)) return mentionsCommit();
+  return false;
+}
+
+function isPlainCommitCommand(command) {
+  if (hasUnsafeShellSyntax(command)) return false;
+  const words = shellWords(command);
+  let start = 0;
+  while (start < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start])) {
+    if (!words[start].startsWith("COMMIT_REVIEW_SKIP_REASON=")) return false;
+    start += 1;
+  }
+  const args = words.slice(start);
+  if (args.length < 2 || args[0] !== "git" || args[1] !== "commit") return false;
+  let hasMessage = false;
+  let skipped = false;
+  for (let index = 2; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "-m" || arg === "--message") {
+      index += 1;
+      if (index >= args.length) return false;
+      hasMessage = true;
+      continue;
+    }
+    if (arg.startsWith("--message=") || (arg.startsWith("-m") && arg.length > 2)) {
+      hasMessage = true;
+      continue;
+    }
+    if (arg === "--allow-empty" || arg === "--allow-empty-message") continue;
+    if (arg === "--no-verify") continue;
+    if (arg === "--dry-run" || arg === "--help" || arg === "-h") {
+      skipped = true;
+      continue;
+    }
+    return false;
+  }
+  return hasMessage || skipped;
+}
+
 async function gateCommit(event, command, repoRoot) {
+  const override = repositoryOverrideReason(command);
+  if (override) {
+    return deny(
+      event,
+      `Commit review gate: ${override}. Run one plain \`git commit -m ...\` from the repository root.`,
+    );
+  }
+
   if (hasNoVerify(command)) {
     const reason = parseSkipReason(command);
     if (!reason) {
@@ -303,32 +566,36 @@ async function gateCommit(event, command, repoRoot) {
     return;
   }
 
+  const diffBytes = Buffer.byteLength(binding.diff, "utf8");
+  const sourceLines = countSourceLines(binding.diff);
+  const oversized = diffBytes > MAX_DIFF_BYTES || sourceLines > MAX_SOURCE_LINES;
+
   const existing = await findMatchingDossier(repoRoot, binding);
   if (existing) {
     if (existing.result.verdict === "PASS") {
+      // Write the handoff before removing the dossier. If the atomic write
+      // fails, the outer catch denies and the dossier remains as evidence.
+      const handoff = await writeHandoff(repoRoot, command, binding);
       await rm(existing.dossierPath, { force: true }).catch(() => {});
       console.log(
         `[commit-review] PASS for ${binding.branch}@${binding.head.slice(0, 7)} ` +
-          `(${existing.result.advisories.length} advisory(ies))`,
+          `(${existing.result.advisories.length} advisory(ies)) ` +
+          `handoff=${path.relative(repoRoot, handoff.file)}`,
       );
       return;
     }
     return deny(event, formatReviewMessage(existing.result));
   }
 
-  const diffBytes = Buffer.byteLength(binding.diff, "utf8");
-  const sourceLines = countSourceLines(binding.diff);
-  if (diffBytes > MAX_DIFF_BYTES || sourceLines > MAX_SOURCE_LINES) {
+  if (oversized) {
     const waiver = await findSplitWaiver(repoRoot, binding);
     if (!waiver) {
       const pending = await writePendingSplitRequest(repoRoot, binding, command);
       return deny(event, splitPromptMessage(pending.id, diffBytes, sourceLines));
     }
-    const review = await writeReviewTask(repoRoot, binding, command, { oversized: true });
-    return deny(event, handoffMessage(review));
   }
 
-  const review = await writeReviewTask(repoRoot, binding, command);
+  const review = await writeReviewTask(repoRoot, binding, command, { oversized });
   return deny(event, handoffMessage(review));
 }
 
@@ -399,25 +666,18 @@ export default {
       if (event.action !== "shell") return;
       if (event.agent === REVIEW_AGENT) return;
 
-      const commands = (event.resources ?? []).filter((resource) => isGitCommit(resource));
-      if (commands.length === 0) return;
-      if (commands.length > 1) {
+      const resources = event.resources ?? [];
+      const intentResources = resources.filter((resource) => looksLikeCommitCommand(resource));
+      if (intentResources.length === 0) return;
+      if (resources.length !== 1 || intentResources.length !== 1) {
         deny(
           event,
-          "Commit review gate: only one git commit is allowed per shell request. Run each commit as a separate command.",
+          "Commit review gate: commit-like commands must be exactly one plain `git commit` resource. Shell wrappers, substitutions, environment prefixes, and compound commands are not supported.",
         );
         return;
       }
 
-      const command = commands[0];
-      if (splitShellSegments(command).length !== 1 || gitCommitInvocations(command).length !== 1) {
-        deny(
-          event,
-          "Commit review gate: a commit must be the only command in its shell request. Stage files first, then run a plain `git commit -m ...`.",
-        );
-        return;
-      }
-
+      const command = intentResources[0];
       const repoRoot = ctx.location?.directory;
       if (!repoRoot) {
         deny(event, "Commit review gate: the OpenCode location has no directory.");
@@ -425,6 +685,29 @@ export default {
       }
 
       try {
+        // The explicit emergency skip path is checked before the strict form
+        // allowlist so `-a`/other forms can still be skipped with a reason.
+        if (hasNoVerify(command)) {
+          await gateCommit(event, command, repoRoot);
+          return;
+        }
+        if (!isPlainCommitCommand(command)) {
+          const assessment = assessCommitCommand(command);
+          const reason =
+            !assessment.ok && assessment.reason !== "not a git commit command"
+              ? assessment.reason
+              : "Only one plain `git commit -m ...` command is supported; shell wrappers, substitutions, environment prefixes, global Git options, and history commands are not supported.";
+          deny(event, `Commit review gate: ${reason}`);
+          return;
+        }
+        if (splitShellSegments(command).length !== 1 || gitCommitInvocations(command).length !== 1) {
+          deny(
+            event,
+            "Commit review gate: a commit must be the only command in its shell request. Stage files first, then run a plain `git commit -m ...`.",
+          );
+          return;
+        }
+
         await gateCommit(event, command, repoRoot);
       } catch (error) {
         deny(

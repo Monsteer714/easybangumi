@@ -52,6 +52,24 @@ const PATH_LIMITING_FLAGS = new Set([
   "--interactive",
 ]);
 
+const PATH_LONG_OPTIONS = [...PATH_LIMITING_FLAGS].filter((flag) => flag.startsWith("--"));
+
+// `--allow-empty` and `--allow-empty-message` begin with `--all`, but are not
+// the path-limiting `--all` option. Unique prefixes of these options are safe.
+const SAFE_LONG_OPTIONS = ["--allow-empty", "--allow-empty-message"];
+
+function dangerousLongOption(option) {
+  if (option === "--all") return "all";
+  if (option === "--amend") return "amend";
+  if (SAFE_LONG_OPTIONS.some((name) => name.startsWith(option))) return null;
+  if ("--amend".startsWith(option) || option.startsWith("--amend")) return "amend";
+  if ("--all".startsWith(option) || option.startsWith("--all")) return "all";
+  if (PATH_LONG_OPTIONS.some((name) => name.startsWith(option) || option.startsWith(name))) {
+    return "path";
+  }
+  return null;
+}
+
 const SOURCE_EXTENSIONS = new Set([
   ".js",
   ".jsx",
@@ -72,6 +90,21 @@ const SOURCE_EXTENSIONS = new Set([
   ".go",
   ".rs",
   ".py",
+  ".vue",
+  ".svelte",
+  ".astro",
+  ".php",
+  ".java",
+  ".kt",
+  ".kts",
+  ".c",
+  ".h",
+  ".cc",
+  ".cpp",
+  ".hpp",
+  ".cs",
+  ".rb",
+  ".swift",
 ]);
 
 export function sha256(value) {
@@ -118,6 +151,19 @@ export function splitShellSegments(command) {
       continue;
     }
     if (char === "&" && text[index + 1] === "&") {
+      flush();
+      index += 1;
+      continue;
+    }
+    if (char === "&") {
+      flush();
+      continue;
+    }
+    if (char === "`") {
+      flush();
+      continue;
+    }
+    if (char === "$" && text[index + 1] === "(") {
       flush();
       index += 1;
       continue;
@@ -233,40 +279,42 @@ export function gitCommitArgs(command) {
   return gitCommitInvocations(command)[0] ?? null;
 }
 
-function shortFlags(args) {
-  const flags = [];
+function hasOption(args, longNames, shortNames = []) {
+  const longs = new Set(longNames);
+  const shorts = new Set(shortNames);
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--") break;
     if (arg.startsWith("--")) {
-      if (VALUE_FLAGS.has(arg)) index += 1;
+      const option = arg.split("=", 1)[0];
+      if (longs.has(option)) return true;
+      if (VALUE_FLAGS.has(option) && !arg.includes("=")) index += 1;
       continue;
     }
     if (!arg.startsWith("-") || arg.length < 2) continue;
     if (VALUE_FLAGS.has(arg)) {
+      if (shorts.has(arg.slice(1))) return true;
       index += 1;
       continue;
     }
     const cluster = arg.slice(1);
-    // `-mfoo` carries its value in the same token; do not inspect the value.
-    if (VALUE_FLAGS.has(`-${cluster[0]}`)) continue;
-    flags.push(...cluster.split(""));
+    for (const flag of cluster) {
+      if (shorts.has(flag)) return true;
+      if (VALUE_FLAGS.has(`-${flag}`)) break;
+    }
   }
-  return flags;
+  return false;
 }
 
 export function isGitCommit(command) {
   const args = gitCommitArgs(command);
   if (!args) return false;
-  if (args.includes("--dry-run") || args.includes("--help") || args.includes("-h")) {
-    return false;
-  }
-  return true;
+  return !hasOption(args, ["--dry-run", "--help"], ["h"]);
 }
 
 export function hasNoVerify(command) {
   const args = gitCommitArgs(command);
-  return Boolean(args && (args.includes("--no-verify") || shortFlags(args).includes("n")));
+  return Boolean(args && hasOption(args, ["--no-verify"], ["n"]));
 }
 
 /**
@@ -328,21 +376,47 @@ function isSourcePath(file) {
  */
 export function countSourceLines(diff) {
   let currentFile = null;
+  let oldRemaining = 0;
+  let newRemaining = 0;
   let lines = 0;
+  const inHunk = () => oldRemaining > 0 || newRemaining > 0;
+
   for (const line of String(diff ?? "").split("\n")) {
-    if (line.startsWith("diff --git ")) {
-      const match = line.match(/\sb\/(.+)$/);
-      currentFile = match ? match[1] : null;
+    if (!inHunk()) {
+      if (line.startsWith("diff --git ")) {
+        const match = line.match(/\sb\/(.+)$/);
+        currentFile = match ? match[1] : null;
+        continue;
+      }
+      if (line.startsWith("+++ ")) {
+        const value = line.slice(4).trim();
+        if (value !== "/dev/null") currentFile = value.replace(/^b\//, "");
+        continue;
+      }
+      if (line.startsWith("@@")) {
+        const match = line.match(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/);
+        oldRemaining = match ? Number(match[1] ?? 1) : 0;
+        newRemaining = match ? Number(match[2] ?? 1) : 0;
+        continue;
+      }
       continue;
     }
-    if (line.startsWith("+++ ")) {
-      const value = line.slice(4).trim();
-      if (value !== "/dev/null") currentFile = value.replace(/^b\//, "");
+
+    if (line.startsWith("\\")) continue;
+    if (line.startsWith("+")) {
+      if (currentFile && isSourcePath(currentFile)) lines += 1;
+      newRemaining -= 1;
       continue;
     }
-    if (!currentFile || !isSourcePath(currentFile)) continue;
-    if (line.startsWith("+") && !line.startsWith("+++")) lines += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) lines += 1;
+    if (line.startsWith("-")) {
+      if (currentFile && isSourcePath(currentFile)) lines += 1;
+      oldRemaining -= 1;
+      continue;
+    }
+    if (line.startsWith(" ")) {
+      oldRemaining -= 1;
+      newRemaining -= 1;
+    }
   }
   return lines;
 }
@@ -365,21 +439,28 @@ export function assessCommitCommand(command) {
     };
   }
   const args = invocations[0];
-  if (args.includes("--dry-run") || args.includes("--help") || args.includes("-h")) {
+  if (hasOption(args, ["--dry-run", "--help"], ["h"])) {
     return { ok: true, skipped: true };
   }
-  if (args.includes("--all") || shortFlags(args).includes("a")) {
+  if (hasOption(args, ["--all"], ["a"])) {
     return {
       ok: false,
       reason:
         "`git commit -a` is not supported by the review gate. Stage the exact files with `git add` and retry.",
     };
   }
-  if (args.includes("--amend")) {
+  if (hasOption(args, ["--amend"])) {
     return {
       ok: false,
       reason:
         "`git commit --amend` is not supported by the review gate. Create a new commit, or amend outside the agent after review.",
+    };
+  }
+  if (hasOption(args, ["--file", "--reuse-message", "--reedit-message"], ["F", "C", "c"])) {
+    return {
+      ok: false,
+      reason:
+        "File and editor commit messages are not supported by the review gate. Use `git commit -m ...`.",
     };
   }
   for (let index = 0; index < args.length; index += 1) {
@@ -387,6 +468,15 @@ export function assessCommitCommand(command) {
     if (arg === "--") return pathLimited();
     if (arg.startsWith("--")) {
       const option = arg.split("=", 1)[0];
+      const dangerous = dangerousLongOption(option);
+      if (dangerous === "amend") {
+        return {
+          ok: false,
+          reason:
+            "`git commit --amend` is not supported by the review gate. Create a new commit, or amend outside the agent after review.",
+        };
+      }
+      if (dangerous) return pathLimited();
       if (PATH_LIMITING_FLAGS.has(option)) return pathLimited();
       if (arg.includes("=")) continue;
       if (VALUE_FLAGS.has(arg)) index += 1;
@@ -398,12 +488,20 @@ export function assessCommitCommand(command) {
         continue;
       }
       const cluster = arg.slice(1);
+      // `-mfoo` carries the message value; do not inspect its characters as flags.
+      if (VALUE_FLAGS.has(`-${cluster[0]}`)) continue;
       if (cluster.split("").some((flag) => ["o", "i", "p"].includes(flag))) {
         return pathLimited();
       }
       continue;
     }
     return pathLimited();
+  }
+  if (!hasOption(args, ["--message"], ["m"])) {
+    return {
+      ok: false,
+      reason: "A commit message is required. Use `git commit -m ...`.",
+    };
   }
   return { ok: true };
 }
@@ -634,4 +732,171 @@ export function formatReviewMessage(result) {
     "Fix the findings, stage the changed files, and retry the commit. A new review runs automatically.",
   );
   return lines.join("\n");
+}
+
+// --- Git-level hook support -------------------------------------------------
+
+export const HANDOFF_FILE = `${STATE_DIR}/handoff.json`;
+export const RECEIPT_DIR = `${STATE_DIR}/receipts`;
+export const MAX_DOSSIER_AGE_MS = 5 * 60 * 60 * 1000;
+export const HANDOFF_TTL_MS = 10 * 60 * 1000;
+export const MAX_HANDOFF_TTL_MS = 15 * 60 * 1000;
+export const CLOCK_SKEW_MS = 2 * 60 * 1000;
+
+const OVERRIDE_ENV = new Set(["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]);
+
+function assignmentName(word) {
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(String(word ?? ""));
+  return match ? match[1] : null;
+}
+
+function hooksPathOverride(value) {
+  const key = String(value ?? "").split("=", 1)[0].trim().toLowerCase();
+  return key === "core.hookspath";
+}
+
+function abbreviatedOption(token, name) {
+  if (!token.startsWith("--")) return false;
+  const option = token.split("=", 1)[0];
+  return option.length > 2 && option !== name && name.startsWith(option);
+}
+
+/**
+ * Reject a commit that redirects Git to another repository, index, or hook
+ * path. The permission hook already runs from the reviewed worktree, so any
+ * override would make the Git-level binding describe a different repository.
+ */
+export function repositoryOverrideReason(command) {
+  for (const segment of splitShellSegments(command)) {
+    const words = shellWords(segment);
+    let index = 0;
+    while (index < words.length) {
+      const name = assignmentName(words[index]);
+      if (!name) break;
+      if (OVERRIDE_ENV.has(name)) {
+        return `the ${name} environment override is not allowed for a reviewed commit`;
+      }
+      index += 1;
+    }
+    if (words[index] !== "git") continue;
+    index += 1;
+
+    while (index < words.length) {
+      const token = words[index];
+      if (token === "commit") break;
+      if (token === "--") return null;
+      if (token === "-C" || (token.startsWith("-C") && token.length > 2)) {
+        return "`git -C` is not allowed for a reviewed commit";
+      }
+      if (token === "--git-dir" || token.startsWith("--git-dir=")) {
+        return "`--git-dir` is not allowed for a reviewed commit";
+      }
+      if (token === "--work-tree" || token.startsWith("--work-tree=")) {
+        return "`--work-tree` is not allowed for a reviewed commit";
+      }
+      if (token === "-c") {
+        if (hooksPathOverride(words[index + 1])) {
+          return "overriding `core.hooksPath` is not allowed for a reviewed commit";
+        }
+        index += 2;
+        continue;
+      }
+      if (token.startsWith("-c") && token.length > 2) {
+        if (hooksPathOverride(token.slice(2))) {
+          return "overriding `core.hooksPath` is not allowed for a reviewed commit";
+        }
+        index += 1;
+        continue;
+      }
+      if (token === "--config-env") {
+        if (hooksPathOverride(words[index + 1])) {
+          return "overriding `core.hooksPath` is not allowed for a reviewed commit";
+        }
+        index += 2;
+        continue;
+      }
+      if (token.startsWith("--config-env=")) {
+        if (hooksPathOverride(token.slice("--config-env=".length))) {
+          return "overriding `core.hooksPath` is not allowed for a reviewed commit";
+        }
+        index += 1;
+        continue;
+      }
+      if (abbreviatedOption(token, "--git-dir")) {
+        return "`--git-dir` is not allowed for a reviewed commit";
+      }
+      if (abbreviatedOption(token, "--work-tree")) {
+        return "`--work-tree` is not allowed for a reviewed commit";
+      }
+      if (abbreviatedOption(token, "--config-env")) {
+        return "`--config-env` is not allowed for a reviewed commit";
+      }
+      index += 1;
+    }
+  }
+  return null;
+}
+
+/**
+ * Return the message a `git commit` command binds through `-m`/`--message`.
+ * `-F`, `-c`, `-C`, and editor commits return null because the Git hook cannot
+ * compare their result with the reviewed command.
+ */
+export function commitMessageFromCommand(command) {
+  const invocations = gitCommitInvocations(command);
+  if (invocations.length !== 1) return null;
+  const args = invocations[0];
+  const messages = [];
+
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--") break;
+    if (arg === "--message") {
+      if (index + 1 >= args.length) return null;
+      messages.push(args[index + 1]);
+      index += 1;
+      continue;
+    }
+    if (arg.startsWith("--message=")) {
+      messages.push(arg.slice("--message=".length));
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      const option = arg.split("=", 1)[0];
+      if (VALUE_FLAGS.has(option) && !arg.includes("=")) index += 1;
+      continue;
+    }
+    if (!arg.startsWith("-") || arg.length < 2) continue;
+    if (arg === "-m") {
+      if (index + 1 >= args.length) return null;
+      messages.push(args[index + 1]);
+      index += 1;
+      continue;
+    }
+
+    const cluster = arg.slice(1);
+    for (let position = 0; position < cluster.length; position += 1) {
+      const flag = cluster[position];
+      if (flag === "m") {
+        const attached = cluster.slice(position + 1);
+        if (attached) {
+          messages.push(attached);
+        } else if (index + 1 < args.length) {
+          messages.push(args[index + 1]);
+          index += 1;
+        } else {
+          return null;
+        }
+        break;
+      }
+      if (VALUE_FLAGS.has(`-${flag}`)) break;
+    }
+  }
+
+  if (messages.length === 0) return null;
+  return messages.join("\n\n");
+}
+
+export function subjectHash(subject) {
+  return sha256(String(subject ?? "").trim());
 }

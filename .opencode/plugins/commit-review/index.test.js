@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
 import plugin from "./index.js";
+import { computeBinding, sha256 } from "../../../scripts/commit-review/lib.mjs";
 
 async function makeRepoWith(files) {
   const repo = await mkdtemp(path.join(os.tmpdir(), "easybangumi-plugin-"));
@@ -100,7 +101,53 @@ async function writeDossier(repo, overrides = {}) {
     ...overrides,
   };
   await writeFile(path.join(dir, "dossier.json"), JSON.stringify(dossier, null, 2));
-  return { run, dossier };
+  return { run, dossier, dir };
+}
+
+async function writeFailDossier(
+  repo,
+  command,
+  { findings = ["high: newer FAIL must beat an older PASS"], mtimeOffset = 1_000 } = {},
+) {
+  const root = path.join(repo, ".agents/state/commit-review");
+  const run = `manual-fail-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const dir = path.join(root, run);
+  await mkdir(dir, { recursive: true });
+  const binding = computeBinding(repo, command);
+  const request = {
+    schema_version: 1,
+    run_id: run,
+    repo_root: repo,
+    branch: binding.branch,
+    head: binding.head,
+    command,
+    command_hash: binding.commandHash,
+    diff_hash: binding.diffHash,
+    diff_path: "",
+    dossier_path: "",
+    diff_bytes: 0,
+    files: binding.files,
+    oversized: false,
+    requested_at: new Date().toISOString(),
+  };
+  await writeFile(path.join(dir, "request.json"), `${JSON.stringify(request, null, 2)}\n`);
+  const dossier = {
+    schema_version: 1,
+    verdict: "FAIL",
+    branch: binding.branch,
+    head: binding.head,
+    diff_hash: binding.diffHash,
+    command_hash: binding.commandHash,
+    findings,
+    advisories: [],
+    reviewed_files: binding.files,
+  };
+  const dossierPath = path.join(dir, "dossier.json");
+  await writeFile(dossierPath, `${JSON.stringify(dossier, null, 2)}\n`);
+  // Force the newest-evidence comparison to be deterministic even on a
+  // filesystem with coarse mtime resolution.
+  await utimes(dossierPath, new Date(), new Date(Date.now() + mtimeOffset));
+  return { dir, request, binding, dossierPath };
 }
 
 test("first commit is denied with a reviewer task", async () => {
@@ -138,10 +185,81 @@ test("a bound PASS is consumed once and allows the retry", async () => {
     await hooks.permission(retry);
     assert.equal(retry.effect, "allow");
 
+    const handoff = JSON.parse(
+      await readFile(path.join(repo, ".agents/state/commit-review/handoff.json"), "utf8"),
+    );
+    assert.equal(handoff.schema_version, 1);
+    assert.equal(handoff.verdict, "PASS");
+    assert.equal(handoff.command, 'git commit -m "feat: add index"');
+    assert.equal(handoff.command_hash, sha256(handoff.command));
+    assert.ok(Date.parse(handoff.expires_at) > Date.now());
+
     const again = commitEvent();
     await hooks.permission(again);
     assert.equal(again.effect, "deny");
     assert.match(again.message, /Commit review required/);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("a newer FAIL dossier blocks an older PASS", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const first = commitEvent();
+    await hooks.permission(first);
+    await writeDossier(repo);
+    await writeFailDossier(repo, 'git commit -m "feat: different command"');
+
+    const retry = commitEvent();
+    await hooks.permission(retry);
+    assert.equal(retry.effect, "deny");
+    assert.match(retry.message, /FAILED/);
+    assert.match(retry.message, /newer FAIL must beat an older PASS/);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("a malformed newer FAIL still blocks an older PASS", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const first = commitEvent();
+    await hooks.permission(first);
+    await writeDossier(repo);
+    await writeFailDossier(repo, 'git commit -m "feat: different command"', {
+      findings: [],
+    });
+
+    const retry = commitEvent();
+    await hooks.permission(retry);
+    assert.equal(retry.effect, "deny");
+    assert.match(retry.message, /FAILED|usable finding/i);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("a FAIL wins an mtime tie against a PASS", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const first = commitEvent();
+    await hooks.permission(first);
+    const pass = await writeDossier(repo);
+    const fail = await writeFailDossier(repo, 'git commit -m "feat: different command"', {
+      mtimeOffset: 0,
+    });
+    const tie = new Date(Date.now() + 2_000);
+    await utimes(path.join(pass.dir, "dossier.json"), tie, tie);
+    await utimes(fail.dossierPath, tie, tie);
+
+    const retry = commitEvent();
+    await hooks.permission(retry);
+    assert.equal(retry.effect, "deny");
+    assert.match(retry.message, /FAILED/);
   } finally {
     await rm(repo, { recursive: true, force: true });
   }
@@ -258,6 +376,26 @@ test("--no-verify with a reason records a skip waiver", async () => {
   }
 });
 
+test("--no-verify with a reason also covers -a", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const event = {
+      ...commitEvent(),
+      resources: [
+        'COMMIT_REVIEW_SKIP_REASON="emergency rollback" git commit -a --no-verify -m "feat: add index"',
+      ],
+    };
+    await hooks.permission(event);
+    assert.equal(event.effect, "allow");
+    const waiver = await latestWaiver(repo);
+    assert.equal(waiver.kind, "skip");
+    assert.equal(waiver.reason, "emergency rollback");
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
 test("documentation-only commits are exempt and recorded", async () => {
   const repo = await makeRepoWith({
     "README.md": "hello\n",
@@ -305,6 +443,244 @@ test("compound shell commands containing a commit are rejected", async () => {
     await hooks.permission(event);
     assert.equal(event.effect, "deny");
     assert.match(event.message, /only command|only one/i);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+
+test("subshells, wrappers, and multiple resources cannot hide commits", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const resources = [
+      ['(git commit -m "feat: hidden")'],
+      ["bash -c 'git commit -m \"feat: hidden\"'"],
+      ["env git commit -m 'feat: hidden'"],
+      ['git commit -m "feat: visible"', '(git commit -m "feat: hidden")'],
+    ];
+    for (const value of resources) {
+      const event = { ...commitEvent(), resources: value };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${JSON.stringify(value)}`);
+      assert.match(event.message, /plain|only one|not supported/i);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("read-only commit forms and git lookalikes are not blocked", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "git commit --dry-run",
+      "git commit --help",
+      "git log --grep commit",
+      "git grep commit",
+      'echo "git commit"',
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "allow", `expected allow for ${command}`);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("a message that looks like a skip flag is still a reviewed commit", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const event = { ...commitEvent(), resources: ['git commit -m "--dry-run"'] };
+    await hooks.permission(event);
+    assert.equal(event.effect, "deny");
+    assert.match(event.message, /Commit review required/);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("a compound dry-run cannot hide another commit", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const event = {
+      ...commitEvent(),
+      resources: ['git commit --dry-run && (git commit -m "feat: hidden")'],
+    };
+    await hooks.permission(event);
+    assert.equal(event.effect, "deny");
+    assert.match(event.message, /only command|only one|not supported/i);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("clustered flags and other shell separators cannot hide a commit", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "git commit -am'fix h'",
+      "git commit --dry-run & git commit -m x",
+      "git commit --dry-run $(git commit -m x)",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("wrapper options cannot hide a commit", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "env -i git commit -m x",
+      "sudo -n git commit -m x",
+      "time -p git commit -m x",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+      assert.match(event.message, /Commit review required|plain|not supported/i);
+    }
+    const nested = { ...commitEvent(), resources: ["env -i bash -c 'git commit -m x'"] };
+    await hooks.permission(nested);
+    assert.equal(nested.effect, "deny");
+    assert.match(nested.message, /plain|not supported/i);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("wrapper commands and argument text containing a commit are denied", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "sudo -u git commit --help",
+      "env FOO=1 rg 'git commit'",
+      "env -i FOO=1 git commit -m x",
+      "sudo env git commit -m x",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+      assert.match(event.message, /plain|not supported/i);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("abbreviated flags, global options, and quoted substitutions are denied", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "git commit --mes --dry-run",
+      'git status "$(git commit -m x)"',
+      "git status $(git commit -m x)",
+      "git -C /tmp/other commit -m x",
+      "git --git-dir=/tmp/other/.git commit -m x",
+      "git --work-tree=/tmp/other commit -m x",
+      "GIT_INDEX_FILE=/tmp/other git commit -m x",
+      "GIT_DIR=/tmp/other git commit -m x",
+      "GIT_WORK_TREE=/tmp/other git commit -m x",
+      "git -c core.hooksPath=/dev/null commit -m x",
+      "git commit -F message.txt",
+      "git commit",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("quoted shell operators in a commit message are still a reviewed commit", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const event = {
+      ...commitEvent(),
+      resources: ['git commit -m "fix; a & b"'],
+    };
+    await hooks.permission(event);
+    assert.equal(event.effect, "deny");
+    assert.match(event.message, /Commit review required/);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("file, editor, and missing-message commits are denied", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "git commit -F message.txt",
+      "git commit --file=message.txt",
+      "git commit",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+      assert.match(event.message, /message|plain|not supported/i);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("escaped, negated, and absolute git commit forms are denied", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "git comm\\it -m x",
+      "g\\it commit -m x",
+      "! git commit -m x",
+      "/usr/bin/git commit -m x",
+      "git commit -mfoo",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+    }
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("path-qualified wrappers, aliases, and split words are denied", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    for (const command of [
+      "/usr/bin/env git commit -m x",
+      "/bin/bash -c 'git commit -m x'",
+      "/usr/bin/sudo git commit -m x",
+      "timeout 5 git commit -m x",
+      'eval "git commit -m x"',
+      "git comm'it' -m x; true",
+      "env git comm'it' -m x",
+      'bash -c "git comm\'it\'"',
+      "git -c alias.ci=commit ci -m x",
+    ]) {
+      const event = { ...commitEvent(), resources: [command] };
+      await hooks.permission(event);
+      assert.equal(event.effect, "deny", `expected deny for ${command}`);
+    }
   } finally {
     await rm(repo, { recursive: true, force: true });
   }

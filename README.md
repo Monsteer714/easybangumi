@@ -174,7 +174,7 @@ fanyu/
 - 插件与库：`.opencode/plugins/commit-review/`、`scripts/commit-review/`
 
 ```bash
-node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs
 ```
 
 首次 commit 被拒绝是正常流程；不要绕过门禁，也不要把 `.agents/state/` 提交进仓库。

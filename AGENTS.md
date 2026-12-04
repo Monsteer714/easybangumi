@@ -58,7 +58,7 @@ node scripts/fetch-bangumi.mjs
 Commit review gate tests:
 
 ```sh
-node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs
 ```
 
 ## Engineering Workflow
@@ -110,6 +110,7 @@ Rules:
 - Do not bypass the gate, edit the reviewer verdict, or edit `.agents/state/` by hand.
 - If review fails, fix the findings, stage the changes, and retry. Re-running an unchanged failed commit is forbidden.
 - `.agents/state/` is local runtime state. Never commit it.
+- Git-level `.githooks/pre-commit` and `.githooks/commit-msg` revalidate the bound PASS, bind the commit subject, and write a receipt. The host permission hook is a best-effort preflight; the Git hooks are authoritative for actual commits. Install with `./.githooks/install-hooks.sh`; it sets a worktree-local `core.hooksPath`.
 
 Allowed exemptions:
 
@@ -117,7 +118,7 @@ Allowed exemptions:
 - **Documentation exemption:** a commit whose changed paths are all under `docs/` or are root `README*`, `CHANGELOG*`, `LICENSE*`, or `CONTRIBUTING.md` needs no review. `AGENTS.md`, `.opencode/**`, `scripts/**`, `deploy/**`, and `.github/**` are never documentation-exempt.
 - **Split waiver:** a diff above 512 KiB or 2,000 source lines requires the user to send the exact `/commit-review waive split <id> <reason>` prompt named in the denial. The agent must not generate or infer that waiver.
 
-Rejected commit forms: `git commit -a`/`--all`, clustered short flags containing `-a`, `git commit --amend`, compound shell commands, and path-limited commits. Stage exact files and use a plain `git commit -m ...`.
+Rejected commit forms: `git commit -a`/`--all`, clustered `-a` flags, `git commit --amend` and its abbreviations, compound/wrapped shell commands, command substitutions, arbitrary environment prefixes (only `COMMIT_REVIEW_SKIP_REASON=...` is allowed), global Git options, `-F`/editor commits, and path-limited commits. Stage exact files and use one plain `git commit -m ...`.
 
 The gate checks code review, not commit-message prose.
 
@@ -162,6 +163,7 @@ Use Conventional Commits:
 - `scripts/commit-review/lib.mjs` — binding, parsing, prompt, and dossier validation.
 - `scripts/commit-review/lib.test.mjs` — gate library tests.
 - `.opencode/plugins/commit-review/index.test.js` — adapter tests with a fake OpenCode context.
+- `scripts/commit-review/hook-smoke.test.mjs` — staged Git-hook smoke tests.
 
 When changing the gate:
 
@@ -177,7 +179,7 @@ When changing the gate:
 The commit review gate is a local workflow check, not a security boundary.
 
 - It only sees commits made through OpenCode's shell tool.
-- Commits from a terminal outside OpenCode are not gated.
+- The host hook only sees OpenCode shell commands. Once `.githooks` is installed, Git gates all commits in the checkout; a checkout without the hooks, or `--no-verify`, is not gated.
 - A user with filesystem access can edit or remove the plugin.
 - The reviewer is an LLM and can miss issues or produce a false positive.
 - The frontend has no auth, backend, or production media pipeline yet; architecture documents are plans, not deployed behavior.

@@ -1,6 +1,6 @@
 # Commit Review Gate
 
-This document describes the independent commit review gate used by EasyBangumi agents. It is a local workflow check: a `git commit` from an OpenCode agent is denied until a fresh-context subagent has reviewed the exact staged diff and written a bound `PASS` dossier. The retry consumes that dossier once.
+This document describes the independent commit review gate used by EasyBangumi agents. It is a local workflow check: a `git commit` from an OpenCode agent is denied until a fresh-context subagent has reviewed the exact staged diff and written a bound `PASS` dossier. The permission hook then writes a short-lived handoff, and the Git `pre-commit`/`commit-msg` hooks validate and consume that handoff once.
 
 ---
 
@@ -33,14 +33,14 @@ This is the same shape used by [boxlite-ai/agent-tooling](https://github.com/box
 ## 3. Non-goals
 
 - A sandbox or a security boundary. A user with filesystem access can edit the plugin.
-- Reviewing commits made outside OpenCode.
+- Reviewing commits in a checkout where the Git hooks are not installed or where the author used `--no-verify`.
 - Replacing tests, CI, or human review.
 - Reviewing commit message style. The gate reviews code, not prose.
 - Exactly-once review. A commit that changes after review is reviewed again.
 
 ## 4. Flow
 
-The gate is a two-phase handoff. The permission hook denies the first attempt and prepares a review task. The author agent spawns the reviewer. The author retries the commit; the gate validates and consumes the dossier.
+The gate is a two-phase handoff. The permission hook denies the first attempt and prepares a review task. The author agent spawns the reviewer. The author retries the commit; the permission hook validates the dossier, writes a short-lived atomic handoff, and allows Git to continue. The Git `pre-commit` hook revalidates the staged diff, and `commit-msg` binds the subject, writes a receipt, and consumes the handoff.
 
 ```mermaid
 sequenceDiagram
@@ -122,6 +122,17 @@ The pending request expires after ten minutes. A waiver is valid for thirty minu
 - On no match, it writes the review task and denies with the next action.
 
 The hook never calls a model and never waits for one. It only reads and writes local files.
+
+### 5.1.1 Git-level hooks
+
+The permission hook is a best-effort preflight. The authoritative gate lives in `.githooks/`:
+
+- `pre-commit` revalidates the staged diff and requires a matching one-shot handoff or a fresh PASS dossier. It does not consume evidence.
+- `commit-msg` binds the first line of the commit message to the reviewed `-m` value, writes a receipt, and consumes the handoff/dossier.
+- `prepare-commit-msg` rejects agent amend/merge/squash/cherry-pick/revert sources and repository history markers.
+- `install-hooks.sh` sets the checkout-local `core.hooksPath=.githooks`.
+
+The host hook does not attempt to parse arbitrary shell wrappers, aliases, or command substitutions. Those forms are outside its boundary and are caught when the actual `git commit` runs the Git hooks. See [commit-review-git-hooks.md](./commit-review-git-hooks.md) for the detailed contract.
 
 ### 5.2 Prompt waiver hook
 
@@ -334,11 +345,20 @@ flowchart LR
 | `git commit -a`, clustered `-a` flags | Denied before review; stage explicitly |
 | `git commit --amend` | Denied before review |
 | Compound shell command with a commit | Denied; run one plain commit command |
+| Subshell, `env`, `bash -c`, or other wrapper around a commit | Denied; run one plain commit command |
+| Command substitution (`$(...)` or backticks) | Denied, including inside double quotes |
+| Arbitrary environment prefix or global Git option (`GIT_INDEX_FILE`, `git -C`, `--git-dir`) | Denied; only `COMMIT_REVIEW_SKIP_REASON=...` may prefix the command, and only the current checkout is supported |
+| `-F`, editor message, or missing `-m` message | Denied; use one plain `git commit -m ...` |
+| Abbreviated `--amend` or pathspec options | Denied before review |
 | Path-limited commit or `--pathspec-from-file` | Denied before review; stage explicitly |
 | `--no-verify` without a reason | Denied with the exact skip form |
 | `--no-verify` with a reason | Allowed; `skip` waiver recorded |
 | Documentation-only diff | Allowed; `docs` waiver recorded |
 | Mixed docs and code | Reviewed as code |
+| Handoff missing, malformed, expired, or far in the future | Git `pre-commit` denies; rerun the reviewed command through OpenCode |
+| Newer FAIL dossier than PASS dossier | Newest evidence wins; commit is denied with the newer findings |
+| `git commit -F`, `-c`, `-C`, or an editor commit | Denied; only a bound `-m`/`--message` commit is supported |
+| Agent amend, merge, squash, cherry-pick, or revert | `prepare-commit-msg` denies when Git exposes the history source or marker |
 | Diff above 512 KiB or 2,000 source lines, no waiver | Denied with a user waiver prompt |
 | Diff above 512 KiB or 2,000 source lines, waiver present | Reviewed as one oversized diff |
 | Split waiver request expired | Retry the commit to create a new request |
@@ -346,7 +366,7 @@ flowchart LR
 | Empty staged diff | Allowed; Git reports the empty commit |
 | Reviewer times out | The author agent reports the timeout; no dossier exists, so the commit stays blocked |
 | OpenCode plugin not loaded | No gate; this is a known boundary |
-| Commit from an external terminal | No gate; this is a known boundary |
+| Commit from an external terminal | Git hooks gate it once installed; `--no-verify` remains the explicit bypass |
 
 ## 10. Why these choices
 
@@ -370,12 +390,16 @@ The boxlite design tracks repeated `FAIL` cycles, reflections, referees, and a d
 
 ## 11. Limits
 
-- The gate only runs inside OpenCode. A human or another agent can commit from a terminal and bypass it.
+- The host hook only runs inside OpenCode. Once `.githooks` is installed, Git gates all commits in the checkout, including terminal and other-agent commits. `--no-verify` remains the explicit bypass, and a checkout without the hooks is ungated.
 - The reviewer is an LLM. It can miss a bug or report a false positive.
 - The diff cap is 512 KiB and the source-line cap is 2,000. Larger commits need a user-issued split waiver and are reviewed as one oversized diff.
 - `--no-verify` skips review entirely. It requires a reason and leaves a local waiver, but it is still a bypass.
 - Documentation-only commits are exempt automatically. The docs allowlist is intentionally narrow.
-- The gate reviews the staged diff, not the final commit object. `--amend`, `-a`, clustered short flags, compound shell commands, and pathspec commits are rejected because they cannot be bound reliably.
+- The host hook reviews the staged diff, not the final commit object. It accepts only one plain `git commit -m ...` command; `--amend`, `-a`, clustered short flags, abbreviated dangerous options, compound or wrapped shell commands, command substitutions, arbitrary environment prefixes, global Git options, `-F`/editor messages, and pathspec commits are rejected because they cannot be bound reliably.
+- The host hook is best-effort and does not parse arbitrary shell aliases, wrappers, or obfuscation. The Git hooks are authoritative for commits made in this checkout.
+- The Git hooks cover pre-commit, commit-msg, and the history forms that `prepare-commit-msg` exposes. Git reports `--amend -m` and `-F` as ordinary `message` sources, so the permission hook rejects them first.
+- Rebase, reset, filter-branch, fast-import, and other history commands are out of scope until a pre-push receipt check is added.
+- The Git `commit-msg` receipt is written for future pre-push matching; no pre-push hook exists yet.
 - The gate does not review commit message quality, author identity, signatures, or generated code provenance.
 - The state directory is local and not tamper-evident. Waivers are evidence, not signed approvals.
 - A stale PASS is rejected after five hours. A split waiver expires after thirty minutes. The author must re-review.
@@ -383,7 +407,7 @@ The boxlite design tracks repeated `FAIL` cycles, reflections, referees, and a d
 ## 12. Future work
 
 - Add a custom `commit_review` tool that performs the handoff without requiring the author to read `task.md`.
-- Add a Git `pre-commit` hook that consumes the same dossier, so commits from a terminal share one gate.
+- Add a pre-push receipt check that matches the `commit-msg` receipt against the actual commit objects and push range, so rebase/reset/filter-branch and terminal agent history rewrites are covered.
 - Add a retry budget and a reflection step after repeated failures.
 - Add a second reviewer for security-sensitive paths.
 - Add a CI job that runs the same criteria on the pull request diff.
@@ -392,13 +416,14 @@ The boxlite design tracks repeated `FAIL` cycles, reflections, referees, and a d
 
 ## 13. Tests
 
-The gate has two test layers:
+The gate has three test layers:
 
 - `scripts/commit-review/lib.test.mjs` covers command parsing, skip detection, docs classification, diff binding, dossier validation, and message formatting.
-- `.opencode/plugins/commit-review/index.test.js` covers the OpenCode adapter with fake permission and prompt hooks. It exercises the first denial, the task file, PASS consumption, FAIL denial, binding mismatch, unsupported commands, recursion protection, `--no-verify` skip, docs exemption, mixed docs/code, compound-command rejection, and the user-issued split waiver.
+- `.opencode/plugins/commit-review/index.test.js` covers the OpenCode adapter with fake permission and prompt hooks. It exercises the first denial, the task file, PASS handoff, FAIL denial, binding mismatch, unsupported commands, recursion protection, `--no-verify` skip, docs exemption, mixed docs/code, compound-command rejection, and the user-issued split waiver.
+- `scripts/commit-review/hook-smoke.test.mjs` covers the staged Git-hook smoke paths. The exhaustive `hook.test.mjs` regression suite is added in the follow-up test commit.
 
 Run them with:
 
 ```sh
-node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs
 ```

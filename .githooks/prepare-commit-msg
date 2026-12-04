@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo_root="$(git rev-parse --show-toplevel)"
+exec node "$repo_root/scripts/commit-review/hook.mjs" prepare-commit-msg "${1:-}" "${2:-}" "${3:-}"

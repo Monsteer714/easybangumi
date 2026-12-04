@@ -82,6 +82,7 @@ Every change follows: **understand → design → implement → verify → commi
 
 ### Implement
 
+- When work can be split into independent pieces with stable interfaces, prefer spawning subagents to implement and test those pieces in parallel. Only parallelize when the pieces do not conflict and integration remains verifiable.
 - Stay inside the request; no adjacent refactors.
 - Remove superseded code, styles, and docs in the same change.
 - Comments describe current contracts, not history.

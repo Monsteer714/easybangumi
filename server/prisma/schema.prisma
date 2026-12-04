@@ -210,7 +210,7 @@ model DownloadTask {
   infohash        String?    @unique
   title           String
   magnet          String?
-  sourceUrl       String?
+  sourceUrl       String?    @unique
   animeId         String?
   episodeId       String?
   state           TaskState  @default(QUEUED)

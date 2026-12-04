@@ -1,0 +1,290 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  GatewayTimeoutException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common'
+import { env } from '../common/env'
+import { parseHttpSource, parseMagnet } from './magnet'
+
+const HASH_PATTERN = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i
+const LOGIN_TTL_MS = 25 * 60_000
+const LOGIN_TIMEOUT_MS = 10_000
+const REQUEST_TIMEOUT_MS = 15_000
+
+export interface QbittorrentTorrent {
+  hash: string
+  name: string
+  state: string
+  category: string
+  save_path: string
+  content_path?: string
+  progress: number
+  size: number
+  downloaded: number
+  uploaded: number
+  dlspeed: number
+  upspeed: number
+  eta: number
+  ratio: number
+  num_seeds: number
+  num_leechs: number
+  added_on: number
+  completion_on: number
+}
+
+export interface QbittorrentFile {
+  name: string
+  size: number
+  progress: number
+  priority: number
+  is_seed: boolean
+  piece_range: [number, number]
+  availability: number
+}
+
+export interface ListTorrentsFilter {
+  category?: string
+  hashes?: string[]
+}
+
+@Injectable()
+export class QbittorrentService {
+  private readonly baseUrl: string
+  private readonly username: string
+  private readonly password: string
+  private readonly defaultCategory: string
+
+  private cookie: string | null = null
+  private cookieExpiresAt = 0
+  private loginPromise: Promise<void> | null = null
+
+  constructor() {
+    this.baseUrl = env.QBITTORRENT_URL.replace(/\/+$/, '')
+    this.username = env.QBITTORRENT_USERNAME
+    this.password = env.QBITTORRENT_PASSWORD
+    this.defaultCategory = env.QBITTORRENT_CATEGORY
+  }
+
+  isEnabled(): boolean {
+    return this.password.trim().length > 0
+  }
+
+  async login(): Promise<void> {
+    this.ensureEnabled()
+    await this.ensureCookie(true)
+  }
+
+  async addTorrent(source: string, savePath?: string, category?: string): Promise<void> {
+    this.ensureEnabled()
+
+    const value = source.trim()
+    if (!parseMagnet(value) && !parseHttpSource(value)) {
+      throw new BadRequestException(
+        'Torrent source must be a magnet link (magnet:?xt=urn:btih:...) or an http(s) URL',
+      )
+    }
+
+    const body = new URLSearchParams()
+    body.set('urls', value)
+    const targetCategory = category?.trim() || this.defaultCategory
+    if (targetCategory) body.set('category', targetCategory)
+    if (savePath?.trim()) {
+      body.set('savepath', savePath.trim())
+      body.set('autoTMM', 'false')
+    }
+
+    const response = await this.request('/api/v2/torrents/add', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    })
+    const result = (await response.text()).trim()
+    if (result.toLowerCase() !== 'ok.' && result.toLowerCase() !== 'ok') {
+      throw new BadGatewayException('qBittorrent rejected the torrent')
+    }
+  }
+
+  async listTorrents(filter: ListTorrentsFilter = {}): Promise<QbittorrentTorrent[]> {
+    this.ensureEnabled()
+
+    const params = new URLSearchParams()
+    if (filter.category?.trim()) params.set('category', filter.category.trim())
+    if (filter.hashes?.length) {
+      params.set('hashes', filter.hashes.map((hash) => this.assertHash(hash)).join('|'))
+    }
+
+    const query = params.toString()
+    const response = await this.request(
+      `/api/v2/torrents/info${query ? `?${query}` : ''}`,
+    )
+    return this.readJson<QbittorrentTorrent[]>(response, 'torrent list')
+  }
+
+  async getTorrent(hash: string): Promise<QbittorrentTorrent> {
+    const normalized = this.assertHash(hash)
+    const torrents = await this.listTorrents({ hashes: [normalized] })
+    const torrent = torrents.find((item) => item.hash.toLowerCase() === normalized)
+    if (!torrent) {
+      throw new NotFoundException(`Torrent ${normalized.slice(0, 8)} not found`)
+    }
+    return torrent
+  }
+
+  async getFiles(hash: string): Promise<QbittorrentFile[]> {
+    this.ensureEnabled()
+    const normalized = this.assertHash(hash)
+    const response = await this.request(
+      `/api/v2/torrents/files?hash=${encodeURIComponent(normalized)}`,
+    )
+    return this.readJson<QbittorrentFile[]>(response, 'torrent files')
+  }
+
+  async deleteTorrent(hash: string, deleteFiles = false): Promise<void> {
+    this.ensureEnabled()
+    const normalized = this.assertHash(hash)
+    const body = new URLSearchParams({
+      hashes: normalized,
+      deleteFiles: deleteFiles ? 'true' : 'false',
+    })
+    await this.request('/api/v2/torrents/delete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    })
+  }
+
+  private ensureEnabled(): void {
+    if (!this.isEnabled()) {
+      throw new ServiceUnavailableException(
+        'qBittorrent integration is disabled: QBITTORRENT_PASSWORD is not configured',
+      )
+    }
+  }
+
+  private assertHash(hash: string): string {
+    const value = hash.trim().toLowerCase()
+    if (!HASH_PATTERN.test(value)) {
+      throw new BadRequestException('Invalid torrent hash')
+    }
+    return value
+  }
+
+  private async ensureCookie(force = false): Promise<void> {
+    if (!force && this.cookie && Date.now() < this.cookieExpiresAt) return
+    if (!this.loginPromise) {
+      this.loginPromise = this.performLogin().finally(() => {
+        this.loginPromise = null
+      })
+    }
+    await this.loginPromise
+  }
+
+  private async performLogin(): Promise<void> {
+    const body = new URLSearchParams({
+      username: this.username,
+      password: this.password,
+    })
+
+    let response: Response
+    try {
+      response = await fetch(`${this.baseUrl}/api/v2/auth/login`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          referer: `${this.baseUrl}/`,
+          origin: this.baseUrl,
+        },
+        body: body.toString(),
+        signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS),
+      })
+    } catch (error) {
+      throw this.transportError('login', error)
+    }
+
+    const result = (await response.text()).trim()
+    if (!response.ok || result !== 'Ok.') {
+      throw new UnauthorizedException(
+        'qBittorrent login failed; check QBITTORRENT_USERNAME and QBITTORRENT_PASSWORD',
+      )
+    }
+
+    const setCookies =
+      typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
+    const fallbackCookie = response.headers.get('set-cookie')
+    const cookieParts = setCookies.length > 0
+      ? setCookies.map((value) => value.split(';')[0]?.trim() ?? '')
+      : [fallbackCookie?.split(';')[0]?.trim() ?? '']
+    const cookie = cookieParts.filter((value) => value.length > 0).join('; ')
+
+    if (!cookie) {
+      throw new BadGatewayException('qBittorrent login succeeded without returning a session cookie')
+    }
+
+    this.cookie = cookie
+    this.cookieExpiresAt = Date.now() + LOGIN_TTL_MS
+  }
+
+  private async request(path: string, init: RequestInit = {}, allowRetry = true): Promise<Response> {
+    this.ensureEnabled()
+    await this.ensureCookie()
+
+    const headers = new Headers(init.headers)
+    if (this.cookie) headers.set('cookie', this.cookie)
+    headers.set('referer', `${this.baseUrl}/`)
+
+    let response: Response
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+    } catch (error) {
+      throw this.transportError('request', error)
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      this.cookie = null
+      this.cookieExpiresAt = 0
+      if (allowRetry) {
+        await this.ensureCookie(true)
+        return this.request(path, init, false)
+      }
+      throw new UnauthorizedException('qBittorrent rejected the session')
+    }
+
+    if (!response.ok) {
+      const detail = (await response.text().catch(() => '')).trim().slice(0, 200)
+      throw new BadGatewayException(
+        `qBittorrent request failed with status ${response.status}${
+          detail ? `: ${detail}` : ''
+        }`,
+      )
+    }
+
+    return response
+  }
+
+  private async readJson<T>(response: Response, label: string): Promise<T> {
+    try {
+      const value: unknown = await response.json()
+      return value as T
+    } catch {
+      throw new BadGatewayException(`qBittorrent returned invalid JSON for ${label}`)
+    }
+  }
+
+  private transportError(action: string, error: unknown): Error {
+    if (
+      error instanceof Error &&
+      (error.name === 'TimeoutError' || error.name === 'AbortError')
+    ) {
+      return new GatewayTimeoutException(`qBittorrent ${action} timed out`)
+    }
+    return new BadGatewayException(`qBittorrent ${action} failed`)
+  }
+}

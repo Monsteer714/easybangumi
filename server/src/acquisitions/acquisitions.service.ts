@@ -1,0 +1,302 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common'
+import { Prisma, TaskState, type DownloadTask, type RssFeed } from '@prisma/client'
+import { JOBS_PORT, type JobsPort } from '../jobs/contracts'
+import { PrismaService } from '../prisma/prisma.service'
+import type {
+  ConfirmMatchInput,
+  CreateFeedInput,
+  CreateMagnetInput,
+  TaskListQuery,
+  UpdateFeedInput,
+} from './dto'
+import { parseMagnet } from './magnet'
+import { assertPublicHttpUrl, RssService, type RssSyncSummary } from './rss.service'
+
+export interface TaskListResult {
+  items: DownloadTask[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
+export interface DeleteResult {
+  id: string
+  deleted: true
+}
+
+export interface AcquisitionStats {
+  total: number
+  byState: Record<TaskState, number>
+  feeds: { total: number; active: number }
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  )
+}
+
+function taskTitle(provided: string | undefined, displayName: string | null, infohash: string): string {
+  const title = provided?.trim() || displayName?.trim()
+  return title ? title.slice(0, 300) : `Magnet ${infohash.slice(0, 8)}`
+}
+
+@Injectable()
+export class AcquisitionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(JOBS_PORT) private readonly jobs: JobsPort,
+    private readonly rss: RssService,
+  ) {}
+
+  async createMagnet(input: CreateMagnetInput): Promise<DownloadTask> {
+    const magnet = parseMagnet(input.magnet)
+    if (!magnet) {
+      throw new BadRequestException(
+        'Invalid magnet link; expected magnet:?xt=urn:btih:<infohash>',
+      )
+    }
+
+    const existing = await this.prisma.downloadTask.findUnique({
+      where: { infohash: magnet.infohash },
+    })
+    if (existing) return existing
+
+    let task: DownloadTask
+    try {
+      task = await this.prisma.downloadTask.create({
+        data: {
+          infohash: magnet.infohash,
+          title: taskTitle(input.title, magnet.displayName, magnet.infohash),
+          magnet: input.magnet.trim(),
+          state: 'QUEUED',
+        },
+      })
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        const raced = await this.prisma.downloadTask.findUnique({
+          where: { infohash: magnet.infohash },
+        })
+        if (raced) return raced
+      }
+      throw error
+    }
+
+    await this.enqueueAcquire(task)
+    return task
+  }
+
+  async listTasks(query: TaskListQuery): Promise<TaskListResult> {
+    const page = Math.max(1, Math.trunc(query.page))
+    const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize)))
+    const where: Prisma.DownloadTaskWhereInput = query.state ? { state: query.state } : {}
+
+    const [items, total] = await Promise.all([
+      this.prisma.downloadTask.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.downloadTask.count({ where }),
+    ])
+
+    return {
+      items,
+      total,
+      page,
+      pageSize,
+      totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+    }
+  }
+
+  async getTask(id: string): Promise<DownloadTask> {
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) throw new NotFoundException('Download task not found')
+    return task
+  }
+
+  async retryTask(id: string): Promise<DownloadTask> {
+    const task = await this.getTask(id)
+    if (task.state !== 'FAILED' && task.state !== 'NEEDS_REVIEW') {
+      throw new ConflictException('Only failed or review tasks can be retried')
+    }
+
+    const updated = await this.prisma.downloadTask.update({
+      where: { id: task.id },
+      data: {
+        state: 'QUEUED',
+        error: null,
+        needsReview: false,
+        progress: 0,
+      },
+    })
+    await this.enqueueAcquire(updated)
+    return updated
+  }
+
+  async deleteTask(id: string): Promise<DeleteResult> {
+    const task = await this.getTask(id)
+    await this.prisma.downloadTask.delete({ where: { id: task.id } })
+    return { id: task.id, deleted: true }
+  }
+
+  async confirmMatch(taskId: string, input: ConfirmMatchInput): Promise<DownloadTask> {
+    const task = await this.getTask(taskId)
+    if (!Number.isFinite(input.episodeNumber) || input.episodeNumber <= 0) {
+      throw new BadRequestException('Episode number must be a positive number')
+    }
+
+    const anime = await this.prisma.anime.findUnique({
+      where: { id: input.animeId },
+      select: { id: true, titleCn: true },
+    })
+    if (!anime) throw new NotFoundException('Anime not found')
+
+    const episode = await this.prisma.episode.findUnique({
+      where: {
+        animeId_number: {
+          animeId: anime.id,
+          number: input.episodeNumber,
+        },
+      },
+      select: { id: true, number: true },
+    })
+    if (!episode) {
+      throw new BadRequestException(
+        `Episode ${input.episodeNumber} does not exist for anime ${anime.titleCn}`,
+      )
+    }
+
+    const state: TaskState =
+      task.fileName !== null || task.progress >= 100 || task.state === 'NEEDS_REVIEW'
+        ? 'IDENTIFYING'
+        : 'QUEUED'
+
+    const updated = await this.prisma.downloadTask.update({
+      where: { id: task.id },
+      data: {
+        animeId: anime.id,
+        episodeId: episode.id,
+        matchedEpisode: episode.number,
+        matchConfidence: 1,
+        needsReview: false,
+        error: null,
+        state,
+      },
+    })
+    await this.enqueueAcquire(updated)
+    return updated
+  }
+
+  listFeeds(): Promise<RssFeed[]> {
+    return this.prisma.rssFeed.findMany({ orderBy: { createdAt: 'desc' } })
+  }
+
+  async createFeed(input: CreateFeedInput): Promise<RssFeed> {
+    const url = assertPublicHttpUrl(input.url, 'RSS feed URL').toString()
+    try {
+      return await this.prisma.rssFeed.create({
+        data: { name: input.name.trim(), url },
+      })
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new ConflictException('RSS feed already exists')
+      }
+      throw error
+    }
+  }
+
+  async updateFeed(id: string, input: UpdateFeedInput): Promise<RssFeed> {
+    const feed = await this.prisma.rssFeed.findUnique({ where: { id } })
+    if (!feed) throw new NotFoundException('RSS feed not found')
+
+    const data: Prisma.RssFeedUpdateInput = {}
+    if (input.name !== undefined) data.name = input.name.trim()
+    if (input.url !== undefined) {
+      data.url = assertPublicHttpUrl(input.url, 'RSS feed URL').toString()
+    }
+    if (input.active !== undefined) data.active = input.active
+
+    try {
+      return await this.prisma.rssFeed.update({ where: { id }, data })
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        throw new ConflictException('RSS feed already exists')
+      }
+      throw error
+    }
+  }
+
+  async deleteFeed(id: string): Promise<DeleteResult> {
+    const feed = await this.prisma.rssFeed.findUnique({ where: { id } })
+    if (!feed) throw new NotFoundException('RSS feed not found')
+    await this.prisma.rssFeed.delete({ where: { id } })
+    return { id, deleted: true }
+  }
+
+  syncFeed(feedId?: string): Promise<RssSyncSummary> {
+    return this.rss.syncFeed(feedId)
+  }
+
+  async stats(): Promise<AcquisitionStats> {
+    const [grouped, feedTotal, feedActive] = await Promise.all([
+      this.prisma.downloadTask.groupBy({
+        by: ['state'],
+        _count: { _all: true },
+      }),
+      this.prisma.rssFeed.count(),
+      this.prisma.rssFeed.count({ where: { active: true } }),
+    ])
+
+    const byState: Record<TaskState, number> = {
+      QUEUED: 0,
+      SCRAPING: 0,
+      DOWNLOADING: 0,
+      IDENTIFYING: 0,
+      TRANSCODING: 0,
+      SEEDING: 0,
+      READY: 0,
+      FAILED: 0,
+      NEEDS_REVIEW: 0,
+    }
+
+    let total = 0
+    for (const group of grouped) {
+      byState[group.state] = group._count._all
+      total += group._count._all
+    }
+
+    return {
+      total,
+      byState,
+      feeds: { total: feedTotal, active: feedActive },
+    }
+  }
+
+  private async enqueueAcquire(task: DownloadTask): Promise<void> {
+    try {
+      await this.jobs.enqueueAcquire(task.id)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to enqueue acquisition job'
+      await this.prisma.downloadTask
+        .update({
+          where: { id: task.id },
+          data: { state: 'FAILED', error: message.slice(0, 500) },
+        })
+        .catch(() => undefined)
+      throw new InternalServerErrorException('Failed to enqueue acquisition job')
+    }
+  }
+}

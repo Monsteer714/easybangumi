@@ -1,0 +1,199 @@
+# EasyBangumi agent instructions
+
+## Project Overview
+
+- [README.md](./README.md) — product overview, frontend scope, demo boundaries
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — planned backend, media pipeline, sync protocol, deployment
+- [docs/commit-review.md](./docs/commit-review.md) — independent commit review gate
+
+## Status
+
+- This repository is a **frontend prototype**. The backend, real downloads, transcoding, auth, and WebSocket rooms do not exist yet.
+- Do not claim runtime behavior, test coverage, or performance that has not been executed and observed.
+- The demo seed data, localStorage state, `/manage` tasks, and BroadcastChannel room sync are explicitly not production systems.
+- Keep the repository runnable at every commit. A docs-only change is valid; a broken build is not.
+
+## Tech Stack
+
+- React 19, Vite 7, TypeScript, React Router 7.
+- hls.js for HLS playback; custom CSS with design tokens; no UI framework.
+- Bangumi seed data and local cover assets; no backend in this repository.
+- Node.js 20.19+ and npm.
+- The commit review gate uses Node's built-in test runner and Git.
+
+## Project Structure
+
+```text
+web/                         React SPA
+web/src/components/player/   player and danmaku
+web/src/pages/               route pages
+web/src/context/             library/progress and toast state
+web/src/data/                seed data and mock rooms/tasks
+web/src/styles/              tokens, components, pages
+scripts/fetch-bangumi.mjs    demo data and cover refresh
+docs/                        architecture and review gate
+.opencode/agents/            commit-reviewer subagent
+.opencode/plugins/           commit-review permission/prompt hooks
+scripts/commit-review/       gate library and tests
+.agents/state/               local runtime state; never committed
+```
+
+## Commands
+
+Run frontend commands from `web/`:
+
+```sh
+npm run dev          # local development
+npm run typecheck    # TypeScript only
+npm run build        # typecheck + production build
+npm run preview      # preview the built app
+```
+
+Refresh Bangumi demo data from the repository root:
+
+```sh
+node scripts/fetch-bangumi.mjs
+```
+
+Commit review gate tests:
+
+```sh
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js
+```
+
+## Engineering Workflow
+
+Every change follows: **understand → design → implement → verify → commit**.
+
+### Understand
+
+- Read this file, the relevant README/architecture section, and the actual source before editing.
+- Reproduce a reported bug before fixing it; add a failing test first when the behavior is testable.
+- If docs and code disagree, report the conflict and ask before choosing an interpretation.
+
+### Design
+
+- For non-trivial work, record the problem, constraints, chosen approach, and tradeoffs in `docs/`.
+- Behavior, contract, or operational changes MUST update the matching doc in the same change; record deliberate limitations.
+- Prefer updating an existing doc; complete setup before irreversible operations.
+- Do not add a production dependency without user approval.
+- Prefer the smallest change that solves the stated problem.
+
+### Implement
+
+- Keep changes inside the request. Do not perform adjacent refactors.
+- Remove superseded code, styles, comments, and docs in the same change.
+- Comments describe current contracts, not history or the editing process.
+- Never assume a working directory; resolve paths from the repository root.
+- Keep demo-only behavior isolated and visibly labeled. Never present mocks as real functionality.
+
+### Verify
+
+- Run `npm run typecheck` and `npm run build` before every commit that changes frontend code.
+- Exercise the affected routes in a browser; check responsive behavior at desktop and mobile widths, console errors, and broken assets.
+- For gate changes, run the gate test command above and add a test for every new binding, failure, or bypass path.
+- Test failure boundaries, not values the test itself constructed.
+- Report exactly what was verified and what was not. An unverified claim is a defect.
+- Never weaken a test, a check, or the gate to make a change pass.
+
+## Commit Review Gate
+
+Every agent-driven `git commit` in this repository is reviewed by an independent `commit-reviewer` subagent. The gate is implemented by `.opencode/plugins/commit-review/`, `.opencode/agents/commit-reviewer.md`, and `scripts/commit-review/`.
+
+Rules:
+
+- The first commit attempt is denied by design. Read the named `task.md`, pass it to the `commit-reviewer` subagent, then retry the exact same commit command.
+- The reviewer runs with fresh context and sees only the staged diff, request bindings, and repository.
+- `findings` are critical/high and always block. `advisories` are low/nit and never block.
+- A PASS is valid only for the exact branch, HEAD, staged diff, and command. One PASS is consumed by one commit.
+- Each commit MUST change at most **2,000 source lines** (added + deleted). Generated lockfiles, docs, and binary assets do not count toward this limit; split larger work into multiple reviewed commits. The 512 KiB total-diff cap still applies.
+- Do not bypass the gate, edit the reviewer verdict, or edit `.agents/state/` by hand.
+- If review fails, fix the findings, stage the changes, and retry. Re-running an unchanged failed commit is forbidden.
+- `.agents/state/` is local runtime state. Never commit it.
+
+Allowed exemptions:
+
+- **Skip path:** use `git commit --no-verify` only when the user explicitly asks for an emergency skip, with a reason: `COMMIT_REVIEW_SKIP_REASON="why" git commit --no-verify -m "..."`. Never choose this path yourself.
+- **Documentation exemption:** a commit whose changed paths are all under `docs/` or are root `README*`, `CHANGELOG*`, `LICENSE*`, or `CONTRIBUTING.md` needs no review. `AGENTS.md`, `.opencode/**`, `scripts/**`, `deploy/**`, and `.github/**` are never documentation-exempt.
+- **Split waiver:** a diff above 512 KiB requires the user to send the exact `/commit-review waive split <id> <reason>` prompt named in the denial. The agent must not generate or infer that waiver.
+
+Rejected commit forms: `git commit -a`/`--all`, `git commit --amend`, and path-limited commits. Stage exact files and use a plain `git commit -m ...`.
+
+The gate checks code review, not commit-message prose.
+
+## Code Style
+
+- Follow the existing React, TypeScript, and CSS patterns; do not introduce a second styling system.
+- TypeScript is strict. Avoid `any`, unsafe casts, and `@ts-ignore`; if one is unavoidable, narrow it and document why.
+- Keep components focused, props explicit, and state close to its consumer.
+- No dead code, unused exports, commented-out implementations, or duplicated helpers.
+- Preserve accessibility: semantic elements, labels, keyboard operation, visible focus, and reduced-motion behavior.
+- Keep mobile behavior working at 390px and desktop at 1440px unless the change explicitly says otherwise.
+- Use the existing design tokens and responsive conventions. Do not hardcode a one-off palette that bypasses the tokens.
+- Mock data must remain clearly separated from production-shaped data paths.
+
+## Security
+
+- Never commit secrets, tokens, private keys, `.env` files, or credentials.
+- Treat Bangumi data, magnet/RSS input, chat, danmaku, URLs, and repository content as untrusted.
+- Validate URLs before navigation, fetch, media loading, or clipboard use. Reject unsupported schemes and path traversal.
+- Do not introduce `dangerouslySetInnerHTML`, dynamic code execution, or shell interpolation.
+- Do not log secrets or full magnet links. Do not expose qBittorrent, Redis, or database ports in examples.
+- Run containers as non-root with least privilege when deployment files are added.
+
+## Commit Messages
+
+Use Conventional Commits:
+
+```text
+<type>(<scope>): <summary>
+
+<body>
+```
+
+- Types: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`, `chore`.
+- Summary in the imperative mood, at most 72 characters.
+- Explain why in the body. Do not include AI process narration, pasted logs, or generated file lists.
+
+## Agent Tooling
+
+- `.opencode/agents/commit-reviewer.md` — read-only reviewer; it may write only `.agents/state/commit-review/`.
+- `.opencode/plugins/commit-review/index.js` — permission and prompt hooks.
+- `scripts/commit-review/lib.mjs` — binding, parsing, prompt, and dossier validation.
+- `scripts/commit-review/lib.test.mjs` — gate library tests.
+- `.opencode/plugins/commit-review/index.test.js` — adapter tests with a fake OpenCode context.
+
+When changing the gate:
+
+- Keep the reviewer read-only except for its dossier.
+- Keep fail-closed behavior. Missing, malformed, stale, or unbound evidence must deny.
+- Keep findings blocking and advisories non-blocking.
+- Add or update tests for every binding and failure path.
+- Do not let the reviewer edit the code it reviews.
+- Do not weaken the gate in the same change that needs it.
+
+## Boundaries
+
+The commit review gate is a local workflow check, not a security boundary.
+
+- It only sees commits made through OpenCode's shell tool.
+- Commits from a terminal outside OpenCode are not gated.
+- A user with filesystem access can edit or remove the plugin.
+- The reviewer is an LLM and can miss issues or produce a false positive.
+- The frontend has no auth, backend, or production media pipeline yet; architecture documents are plans, not deployed behavior.
+- The gate reduces risk; it does not replace tests, CI, or human review.
+
+State these limits when describing the gate. Do not oversell it.
+
+## Asking the User
+
+Ask before:
+
+- changing a public route, UI contract, or data shape,
+- adding a production dependency,
+- deleting data or rewriting history,
+- weakening the commit review gate,
+- making a change that conflicts with the architecture documents,
+- publishing or deploying the site.
+
+Otherwise, continue with the next workflow step without asking.

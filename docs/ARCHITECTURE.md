@@ -1,0 +1,1006 @@
+# EasyBangumi · 架构方案
+
+> 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
+> 本文描述从当前前端原型到可上线系统的完整设计。前端代码见 [`web/`](../web)，演示数据来自 Bangumi。
+
+---
+
+## 1. 结论先行
+
+| 决策 | 选择 | 原因 |
+| --- | --- | --- |
+| 系统形态 | **模块化单体 + 独立 Worker** | 10 个用户不需要微服务；但下载/转码必须与 API 隔离，避免阻塞请求 |
+| 前端 | React 19 + Vite + TypeScript（SPA） | 私人站点不需要 SEO，部署简单，开发体验好 |
+| 后端 | Node.js 22 + **NestJS（Fastify 适配器）** + Prisma | 与前端同语言；Fastify 性能足够；Nest 的模块化便于长期维护 |
+| 数据库 | PostgreSQL 16 | 关系清晰、事务可靠、备份成熟；这个规模单机绰绰有余 |
+| 队列 / 缓存 | Redis 7 + BullMQ | 转码、刮削、RSS 轮询异步化；放映室在线状态也放 Redis |
+| 实时同步 | Socket.IO（单实例 + Redis adapter） | 只需要同步播放状态，不需要 WebRTC |
+| 播放 | HLS + hls.js；能直连则直连 MP4 | 兼容浏览器、支持多码率、可按需转码 |
+| 下载 | **qBittorrent WebAPI**（磁力/BT）+ aria2（HTTP 备用） | qBittorrent 的 DHT、做种、限速、分类能力成熟 |
+| 刮削 | Bangumi API 主源 + AniList 备用 | 中文番名、分集、放送日历最全；无需自建元数据库 |
+| 反向代理 | Caddy（TLS、静态文件、鉴权转发） | 自动 HTTPS，配置短；媒体文件由 Caddy 直接发送 |
+| 部署 | 单机 Docker Compose | 一台 N100/N305 或 4C8G VPS 即可；没有 K8s 的必要 |
+| 认证 | 管理员邀请制 + HttpOnly Session Cookie | 用户 ≤10，不需要开放注册和复杂权限系统 |
+
+**一句话拓扑**：浏览器（React + hls.js）→ Caddy → NestJS API / Socket.IO → PostgreSQL + Redis → Worker → qBittorrent / ffmpeg → 本地媒体盘（HLS）。
+
+---
+
+## 2. 目标与约束
+
+### 2.1 产品目标
+
+1. **方便追番**：本季新番、放送日历、继续观看、追番列表、更新提醒。
+2. **顺手入库**：粘贴磁力链 / 订阅 RSS → 自动识别番剧与集数 → 自动刮削 → 自动转码 → 可播放。
+3. **好用的播放器**：HLS、倍速、字幕、弹幕、断点续播、快捷键、画中画、手机可用。
+4. **一起看**：创建放映室、邀请码、播放/暂停/进度同步、聊天、迟到加入自动追进度。
+5. **低维护**：一个人能维护，坏了能看懂，数据能备份。
+
+### 2.2 硬约束
+
+- 活跃用户 **≤ 10**，管理员 1 人。
+- 部署在**单台机器**（家用 NAS / 小主机 / VPS），预算敏感。
+- 片源为 1080p 日番，单集 24 分钟，MKV/MP4 混合，可能带 ASS 字幕。
+- 不对外公开运营；本质是朋友间私人媒体库。
+- 峰值并发按 **4 路同时播放** 设计，留 2.5 倍余量。
+
+### 2.3 非目标
+
+- 不做推荐算法、不做开放注册、不做广告/支付、不做多租户。
+- 不做实时转码直播 / WebRTC 屏幕共享。
+- 不追求 4K / HDR / 杜比视界。先把 1080p 放稳。
+
+---
+
+## 3. 总体架构
+
+```mermaid
+flowchart LR
+  subgraph Client["浏览器 · 10 人以内"]
+    SPA["React SPA<br/>React Router / TanStack Query"]
+    Player["自定义播放器<br/>hls.js + 弹幕层"]
+    WS["Socket.IO Client<br/>放映室"]
+  end
+
+  subgraph Edge["边缘 / 反向代理"]
+    Caddy["Caddy<br/>TLS · 静态站点 · 鉴权转发"]
+  end
+
+  subgraph App["应用层（单机 Docker）"]
+    API["NestJS API<br/>Fastify · Prisma"]
+    Room["Room Gateway<br/>Socket.IO"]
+    Worker["Worker<br/>BullMQ 消费者"]
+    DB[(PostgreSQL 16)]
+    Redis[(Redis 7)]
+  end
+
+  subgraph Media["媒体与下载"]
+    QB["qBittorrent<br/>WebAPI · DHT"]
+    FF["ffmpeg / ffprobe<br/>HLS 切片"]
+    Disk[("/srv/media<br/>HLS + 原片")]
+  end
+
+  subgraph External["外部元数据"]
+    Bangumi["Bangumi API<br/>条目 / 分集 / 日历"]
+    AniList["AniList GraphQL<br/>备用匹配"]
+    RSS["Mikan / Nyaa RSS"]
+  end
+
+  SPA --> Caddy
+  Player --> Caddy
+  WS --> Caddy
+  Caddy --> API
+  Caddy --> Room
+  Caddy -->|"/media/* 静态文件"| Disk
+  API --> DB
+  API --> Redis
+  API --> Worker
+  Worker --> QB
+  Worker --> FF
+  FF --> Disk
+  QB --> Disk
+  Worker --> Bangumi
+  Worker --> AniList
+  Worker --> RSS
+  Room --> Redis
+  API --> DB
+```
+
+### 3.1 为什么是「单体 + Worker」
+
+| 方案 | 适合度 | 判断 |
+| --- | --- | --- |
+| 单体 + Worker | ✅ 推荐 | 请求路径短、部署一个 compose、排障容易；Worker 独立进程，转码不拖垮 API |
+| 全套微服务 | ❌ | 10 个用户引入服务发现、网关、链路追踪，纯属负担 |
+| Serverless | ❌ | 长时间转码、BT 做种、文件系统、WebSocket 都不合适 |
+| Kubernetes | ❌ | 单机 Docker Compose 足够；K8s 只会增加运维成本 |
+
+### 3.2 请求与数据流
+
+**播放页**：
+1. 前端请求 `/api/episodes/:id/sources`。
+2. API 返回 `{ hlsUrl, poster, subtitles, duration, qualities }` 或 `{ directUrl }`。
+3. hls.js 拉取 `master.m3u8`，分片由 Caddy 直接文件服务。
+4. 播放中每 5 秒 `PUT /api/progress/:episodeId`，本地先合并，服务端幂等 upsert。
+
+**入库**：
+1. 前端提交磁力链 → `POST /api/admin/acquisitions`。
+2. API 校验 → 写 `DownloadTask` → BullMQ 入队。
+3. Worker 调 qBittorrent 添加种子，轮询进度。
+4. 完成后读取文件列表 → Anitomy 识别 → 匹配 Bangumi → 落库 → 触发转码任务。
+5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
+
+**放映室**：
+1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。
+2. 所有人加入后，主持人控制播放；服务端广播权威状态。
+3. 客户端用 ping 估计时钟偏移，用 `目标时间 = currentTime + 已流逝时间` 追帧。
+
+---
+
+## 4. 技术栈明细
+
+| 层 | 技术 | 版本建议 | 备注 |
+| --- | --- | --- | --- |
+| Web | React + Vite + TypeScript | React 19 / Vite 7 | 当前原型已使用 |
+| 路由 | React Router | 7 | SPA 路由 |
+| 服务端状态 | TanStack Query | 5 | 缓存、重试、失效 |
+| 播放 | hls.js | 1.6+ | 动态 import，只有播放页加载 |
+| 样式 | 原生 CSS + Design Tokens | - | 当前原型未引入 UI 框架 |
+| API | NestJS + @nestjs/platform-fastify | 11 | 模块化；Fastify 适配器 |
+| ORM | Prisma | 6 | 迁移与类型安全 |
+| 校验 | Zod + nestjs-zod | - | 请求/任务载荷校验 |
+| 队列 | BullMQ | 5 | Redis 驱动，支持重试/延迟/并发 |
+| 实时 | Socket.IO | 4 | 房间、ack、断线重连 |
+| 数据库 | PostgreSQL | 16 | 单实例 |
+| 缓存 | Redis | 7 | 队列 + presence + 房间快照 |
+| 下载 | qBittorrent | 5.x | WebAPI，仅内网 |
+| 转码 | ffmpeg | 7.x | 优先 QSV/NVENC，回退 libx264 |
+| 识别 | anitomy / anitopy | - | 解析番名、集数、字幕组 |
+| 代理 | Caddy | 2 | TLS + 静态文件 + 鉴权 |
+| 监控 | pino + Uptime Kuma | - | 日志 + 存活 |
+| 备份 | pg_dump + restic/rclone | - | 异地备份 |
+
+> 如果团队更熟悉 Go，也可以把 API/Worker 换为 Go；**架构不变**。本方案选 Node 是为了前后端同语言、Anitomy 生态和开发速度。
+
+---
+
+## 5. 前端设计
+
+### 5.1 当前原型已实现
+
+| 路由 | 页面 | 关键交互 |
+| --- | --- | --- |
+| `/` | 首页 | 继续观看、新番、放映室 |
+| `/browse` | 番剧库 | 关键词 + 类型 + 状态 + 排序，URL 可分享 |
+| `/anime/:slug` | 番剧详情 | 简介、评分、追番、分集网格、进度、相关推荐、评论 |
+| `/watch/:slug/:ep` | 播放页 | 自定义播放器、HLS、弹幕、选集、断点续播、评论 |
+| `/rooms` | 放映室列表 | 创建房间、邀请码加入、说明 |
+| `/rooms/:id` | 放映室 | 播放器、聊天、成员、同步指标（本地 BroadcastChannel） |
+| `/library` | 我的追番 | 统计、追番日历、在看/想看/已看完 |
+| `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
+
+- **数据层**：当前使用 `src/data/bangumi.seed.json`（15 部真实番剧、封面已本地化）与 localStorage。
+- **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、弹幕层。
+- **放映室同步**：`src/lib/useRoomSync.ts`，用 BroadcastChannel 模拟服务端协议，多标签页可实际同步；换 Socket.IO 时上层无需改动。
+- **设计系统**：`src/styles/base.css` / `components.css` / `pages.css`，深色、樱粉强调色、衬线日文点缀，响应式到 360px。
+
+### 5.2 接口化改造清单
+
+| 现在 | 上线时 | 说明 |
+| --- | --- | --- |
+| `anime.seed.json` | `GET /api/anime` | TanStack Query 拉取；删除静态种子 |
+| `LibraryContext` + localStorage | `GET/PUT /api/library` | 服务端为准，本地仅乐观缓存 |
+| `useRoomSync` BroadcastChannel | Socket.IO 事件 | 保留 `notifyPlay/Pause/Seek` 同构接口 |
+| `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 支持多码率、字幕轨、trickplay |
+| 搜索使用本地过滤 | `GET /api/search?q=` | 数据量大后交给 Postgres `pg_trgm` |
+| 入库模拟任务 | `POST /api/admin/acquisitions` | 轮询或 SSE 更新任务 |
+
+### 5.3 状态管理边界
+
+- **服务端状态**：番剧、分集、追番、进度、房间、任务 → TanStack Query。
+- **播放器瞬时状态**：currentTime、volume、全屏 → 组件内部 ref/state，不放进全局。
+- **本地 UI 状态**：弹幕开关、筛选条件、主题 → URL 参数或 localStorage。
+- **进度写入**：本地节流 5s + `visibilitychange`/`beforeunload` 强制 flush；服务端按 `(userId, episodeId)` upsert。
+
+### 5.4 播放器要点
+
+- HLS 使用 **2 秒分片**，与放映室纠偏粒度和 seek 体验平衡。
+- `hls.js` 动态加载，首屏不背 600KB 播放器包。
+- 源站支持 Range；Caddy 直接发文件，Node 不参与字节流。
+- 字幕：优先 ASS 转 WebVTT 作为通用轨；保留 ASS 原轨，用 JASSUB（libass WASM）渲染特效字幕。
+- 缩略图预览：ffmpeg 每 10 秒抽帧生成雪碧图 + WebVTT，播放器 hover 显示。
+- 移动端：`playsInline`、点击视频显隐控制条、双击全屏。
+- 快捷键：`Space/K` 播放暂停、`←/→` 5s、`↑/↓` 音量、`F` 全屏、`M` 静音。
+- 断点续播：进入播放页先拉服务端进度，`>95%` 则从 0 开始；播完自动标记已看。
+
+---
+
+## 6. 后端设计
+
+### 6.1 模块划分
+
+```text
+apps/api/src/
+├── auth/            登录、会话、邀请码
+├── users/           个人资料、管理员
+├── catalog/         番剧、分集、标签、排期
+├── library/         追番状态、观看进度
+├── playback/        播放源、字幕、trickplay URL
+├── rooms/           放映室 REST + Socket.IO Gateway
+├── acquisitions/    磁力、RSS、下载任务、刮削确认
+├── media/           媒体文件索引、清理策略
+├── jobs/            BullMQ 队列定义与调度
+└── common/          配置、日志、错误、守卫
+
+apps/worker/src/
+├── processors/
+│   ├── acquire.ts        qBittorrent 添加/轮询
+│   ├── identify.ts       anitomy + 标题匹配
+│   ├── scrape.ts         Bangumi / AniList
+│   ├── transcode.ts      ffprobe + ffmpeg HLS
+│   └── cleanup.ts        临时文件、过期源
+└── main.ts
+```
+
+### 6.2 认证与权限
+
+- **不开放注册**。管理员生成一次性邀请码（默认 7 天有效），用户凭码设置用户名/密码。
+- 密码使用 Argon2id；登录成功发 **HttpOnly + Secure + SameSite=Lax** 的 session cookie。
+- Session 表存 token 哈希、过期时间；管理端可踢下线。会话 30 天，滑动续期。
+- 角色只有两种：`admin` / `member`。管理员可入库、删库、管理邀请码；成员只能看和同步。
+- 因为前后端同源，CSRF 风险低；所有写操作仍校验 `Origin`，并加 `SameSite=Lax`。
+- 如果站点不公开：优先放到 **Tailscale** 或 **Cloudflare Access** 后面，多一层设备/邮箱认证。
+
+### 6.3 数据模型
+
+```prisma
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String?  @unique
+  passwordHash String
+  role         Role     @default(MEMBER)
+  createdAt    DateTime @default(now())
+  library      LibraryEntry[]
+  progress     WatchProgress[]
+  sessions     Session[]
+}
+
+model Invite {
+  id        String   @id @default(cuid())
+  codeHash  String
+  createdBy String
+  usedBy    String?
+  expiresAt DateTime
+  usedAt    DateTime?
+}
+
+model Anime {
+  id           String    @id @default(cuid())
+  bangumiId    Int?      @unique
+  anilistId    Int?
+  slug         String    @unique
+  titleCn      String
+  titleJa      String
+  titleRomaji  String?
+  synopsis     String?
+  coverPath    String?
+  year         Int?
+  season       String?
+  status       AnimeStatus
+  weekday      Int?
+  airTime      String?
+  totalEps     Int?
+  studio       String?
+  source       String?
+  rating       Float?
+  rank         Int?
+  tags         Json?
+  episodes     Episode[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Episode {
+  id          String   @id @default(cuid())
+  animeId     String
+  number      Float
+  title       String?
+  titleJa     String?
+  airDate     DateTime?
+  durationSec Int?
+  media       MediaSource?
+  progress    WatchProgress[]
+  anime       Anime    @relation(fields: [animeId], references: [id])
+  @@unique([animeId, number])
+  @@index([airDate])
+}
+
+model MediaSource {
+  id          String   @id @default(cuid())
+  episodeId   String   @unique
+  state       MediaState
+  hlsPath     String?
+  directPath  String?
+  subtitleTracks Json?
+  trickplayPath  String?
+  width       Int?
+  height      Int?
+  bitrateKbps Int?
+  sizeBytes   BigInt?
+  createdAt   DateTime @default(now())
+  episode     Episode  @relation(fields: [episodeId], references: [id])
+}
+
+model LibraryEntry {
+  userId  String
+  animeId String
+  status  LibraryStatus  // WATCHING / WISH / DONE
+  addedAt DateTime @default(now())
+  @@id([userId, animeId])
+}
+
+model WatchProgress {
+  userId       String
+  episodeId    String
+  positionSec  Int
+  durationSec  Int
+  completed    Boolean @default(false)
+  updatedAt    DateTime @updatedAt
+  @@id([userId, episodeId])
+  @@index([userId, updatedAt])
+}
+
+model DownloadTask {
+  id          String   @id @default(cuid())
+  infohash    String?  @unique
+  title       String
+  magnet      String
+  animeId     String?
+  episodeId   String?
+  state       TaskState
+  progress    Int      @default(0)
+  speedBps    BigInt?
+  etaSec      Int?
+  savePath    String?
+  error       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Room {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  hostId       String
+  episodeId    String
+  status       RoomStatus @default(OPEN)
+  currentTime  Float    @default(0)
+  playing      Boolean  @default(false)
+  version      Int      @default(0)
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  members      RoomMember[]
+  messages     RoomMessage[]
+}
+
+model RoomMember {
+  roomId   String
+  userId   String
+  role     RoomRole @default(GUEST)
+  joinedAt DateTime @default(now())
+  @@id([roomId, userId])
+}
+
+model RoomMessage {
+  id        String   @id @default(cuid())
+  roomId    String
+  userId    String
+  body      String
+  createdAt DateTime @default(now())
+  @@index([roomId, createdAt])
+}
+```
+
+关键索引：
+
+- `Anime(slug)`、`Anime(bangumiId)`、`Episode(animeId, number)`。
+- `WatchProgress(userId, updatedAt)` 用于“继续观看”。
+- `DownloadTask(infohash)` 去重。
+- `Room(code)` 用于邀请码加入。
+
+### 6.4 API 设计（REST）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/auth/login` | 用户名/密码登录 |
+| POST | `/api/auth/logout` | 注销 |
+| GET | `/api/auth/me` | 当前用户 |
+| POST | `/api/auth/invites/accept` | 邀请码注册 |
+| GET | `/api/anime` | `q / genre / status / sort / page` |
+| GET | `/api/anime/:slug` | 详情 + 分集 |
+| GET | `/api/anime/calendar` | 本周放送日历 |
+| GET | `/api/episodes/:id/sources` | HLS/直连、字幕、缩略图 |
+| GET | `/api/library` | 当前用户追番 |
+| PUT | `/api/library/:animeId` | 修改状态 |
+| DELETE | `/api/library/:animeId` | 取消追番 |
+| GET | `/api/progress/continue` | 继续观看列表 |
+| PUT | `/api/progress/:episodeId` | `{ positionSec, durationSec }` |
+| POST | `/api/rooms` | 创建房间 |
+| GET | `/api/rooms` | 公开房间列表 |
+| GET | `/api/rooms/:id` | 房间快照 |
+| POST | `/api/rooms/:id/join` | 邀请码加入 |
+| GET | `/api/rooms/:id/messages` | 最近 50 条聊天 |
+| POST | `/api/admin/acquisitions` | 磁力 / RSS 入库 |
+| GET | `/api/admin/tasks` | 任务列表 / SSE 订阅 |
+| POST | `/api/admin/tasks/:id/retry` | 重试 |
+| POST | `/api/admin/scrapes/:id/confirm` | 人工确认匹配 |
+| GET | `/api/admin/feeds` | RSS 列表 |
+| POST | `/api/admin/feeds` | 添加订阅 |
+
+媒体本身不走 API：
+
+- `/media/hls/{animeId}/{episodeId}/master.m3u8`
+- `/media/covers/{animeId}.jpg`
+- `/media/trickplay/{episodeId}/index.vtt`
+
+Caddy 在转发前调用 `GET /api/auth/verify`（`forward_auth`），未登录直接 401；静态响应加 `Cache-Control: public, max-age=31536000, immutable`（HLS 分片按内容哈希或版本目录命名）。
+
+> 如果部署环境里 Caddy 的 `forward_auth` 不便使用，可以把媒体鉴权改成 **短期签名 URL**：API 生成 `?exp=...&sig=HMAC(path|exp)`，由一个 30 行的中间件校验；或者直接用 Nginx 的 `auth_request`。
+
+### 6.5 进度与追番的一致性
+
+- 进度写入幂等：`upsert`，客户端带 `clientUpdatedAt`，服务端与 `updatedAt` 比较，旧数据不覆盖新数据。
+- 完成判定：`positionSec / durationSec >= 0.95` 或播到 `ended`，写 `completed=true`。
+- 追番状态变化只由显式操作或首次播放触发（首次播放自动进 `WATCHING`）。
+- “继续观看”取每个 anime 最新一条进度；列表按 `updatedAt DESC`。
+- 多端并发时以服务端时间为准；不做 CRDT，视频进度不是协同编辑。
+
+---
+
+## 7. 番剧刮削
+
+### 7.1 数据源
+
+| 来源 | 用途 | 说明 |
+| --- | --- | --- |
+| **Bangumi API** | 主数据源 | 中文名、日文名、简介、评分、分集标题、放送星期、日历 |
+| AniList GraphQL | 备用匹配 | 罗马音、英文艺名、跨语言别名 |
+| TMDB TV | 非日番备用 | 欧美动画/剧集 |
+| 本地文件信息 | 校验 | 分辨率、字幕组、集数、片源版本 |
+
+### 7.2 匹配流程
+
+```mermaid
+flowchart TD
+  A["下载完成"] --> B["扫描视频文件<br/>过滤 sample / NCOP / 广告"]
+  B --> C["Anitomy 解析<br/>标题 · 季 · 集 · 分辨率 · 字幕组"]
+  C --> D{"手动指定了 animeId?"}
+  D -->|是| E["直接绑定"]
+  D -->|否| F["Bangumi 搜索<br/>中文 / 日文 / 罗马音"]
+  F --> G["候选评分<br/>标题 60% + 年份 15%<br/>+ 集数 15% + 制作 10%"]
+  G --> H{"置信度 ≥ 0.90?"}
+  H -->|是| I["自动匹配"]
+  H -->|否| J["进入待确认队列"]
+  J --> K["前端确认 / 选择正确条目"]
+  I --> L["写入 Episode + 封面 + 分集"]
+  K --> L
+  L --> M["触发转码"]
+```
+
+- 请求必须带可识别的 User-Agent，控制 **≤1 req/s**；所有元数据落库并本地缓存封面，避免每次打开页面回源。
+- 分集数据按 `subject_id + type=0` 拉取，保留 `airdate`；未播出的集数显示“未播出”。
+- 排期每天同步一次；追番更新提醒可以在放送日 20:00 检查一次。
+- 封面下载到 `/srv/media/covers/{animeId}.jpg`，统一压缩到 800px 宽，避免外链失效和隐私泄漏。
+
+### 7.3 文件命名与目录
+
+```text
+/srv/media/
+├── covers/{animeId}.jpg
+├── originals/
+│   └── {animeId}/S01/{releaseGroup}-E01.mkv     # 可选，保留做种
+└── hls/
+    └── {animeId}/S01/EP01/
+        ├── master.m3u8
+        ├── 1080p/index.m3u8 + seg_00001.m4s ...
+        ├── 720p/index.m3u8 + ...
+        ├── thumbnails.vtt + sprite.jpg
+        └── subtitles/zh-Hans.ass / .vtt
+```
+
+- 原片是否保留：默认保留 7 天用于做种，之后按策略删除；HLS 长期保留。
+- 所有路径来自数据库 ID，**永远不用用户提交的文件名拼路径**。
+
+---
+
+## 8. 磁力链与自动下载
+
+### 8.1 链路
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as 前端
+  participant A as API
+  participant Q as BullMQ
+  participant W as Worker
+  participant B as qBittorrent
+  participant F as ffmpeg
+  participant G as Bangumi
+
+  U->>A: POST /acquisitions { magnet }
+  A->>A: 校验 scheme / infohash / 去重
+  A->>Q: enqueue acquire
+  A-->>U: 202 + taskId
+  Q->>W: acquire
+  W->>B: /torrents/add (category=fanyu)
+  loop 每 3s
+    W->>B: /torrents/info
+    W->>A: 更新进度
+  end
+  B-->>W: 下载完成
+  W->>W: Anitomy 识别 + 匹配
+  W->>G: 拉取条目 / 分集
+  W->>Q: enqueue transcode
+  Q->>W: transcode
+  W->>F: ffmpeg -hls_time 2 ...
+  F-->>W: master.m3u8
+  W->>A: MediaSource READY
+  U->>A: 轮询 / SSE 看到新集
+```
+
+### 8.2 qBittorrent 配置要点
+
+- WebUI 只监听 `127.0.0.1:8080` 或 Docker 内网；API 用随机强密码。
+- 固定分类 `fanyu`，固定保存目录 `/downloads`，开启“为所有文件创建子文件夹”。
+- 限速：上传给足（做种），下载按线路设置；连接数 200 左右即可。
+- API 使用 cookie 登录后调用 `/api/v2/torrents/add`、`/info`、`/files`、`/delete`。
+- 排序/去重：优先 `infohash`，没有 infohash 时用 `(title, size)` 做短期去重。
+- RSS：Mikan 的个人订阅 RSS 里每个 item 的 enclosure 是 `.torrent`；定时拉取 → 解析标题 → 匹配追番 → 自动添加。Nyaa 作为补充。
+
+### 8.3 识别与确认
+
+- Anitomy 解析失败时不要把文件名直接当标题；标记 `NEEDS_REVIEW`，前端展示候选。
+- 置信度 <0.9 的条目不自动入库，避免把“第二季 第 10 话”挂到第一季。
+- 同一个 infohash 只允许一个任务；重复提交直接返回已有任务。
+- 任务状态：`QUEUED → SCRAPING → DOWNLOADING → IDENTIFYING → TRANSCODING → READY / FAILED / NEEDS_REVIEW`。
+
+---
+
+## 9. 转码与播放
+
+### 9.1 决策树
+
+```text
+ffprobe
+├─ H.264 8bit + AAC + MP4 + faststart
+│   └─ 直接播放（directPath），不转码
+├─ H.264 + AAC + MKV
+│   └─ ffmpeg -c copy 重封装 MP4 / HLS（秒级）
+└─ HEVC / AV1 / 10bit / 多音轨 / ASS 特效
+    └─ 转码 HLS（QSV/NVENC，失败回退 libx264）
+```
+
+- 目标是**尽可能直连**。10 个用户的场景，转码只发生在入库时一次，不做 per-session 转码。
+- HLS 参数：
+  - 分片 2s，`-hls_playlist_type vod`，fMP4；
+  - GOP 对齐 2s，`-force_key_frames expr:gte(t,n_forced*2)`；
+  - 1080p 5 Mbps + 720p 2.8 Mbps 两档；低端手机或弱网自动切 720p；
+  - 音频 AAC 128kbps，保留日语原声；多音轨先做默认轨，后续再扩。
+- 硬件加速：Intel N100/N305 用 `h264_qsv`；有 NVIDIA 用 `h264_nvenc`；否则 `libx264 -preset veryfast`。
+- Worker 并发建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。
+- 字幕：
+  - ASS 保留原文件，前端用 JASSUB 渲染（效果最好）；
+  - 同时用 `ffmpeg` 转 WebVTT 作为通用回退；
+  - 内嵌字幕先提取，不要直接烧录（除非用户选择）。
+- 缩略图：每 10s 一张 160×90，10×10 雪碧图，生成 `thumbnails.vtt`。
+- 转码完成写 `MediaSource.state=READY`，并把 `hlsPath` 返回前端。
+
+### 9.2 带宽估算
+
+| 场景 | 码率 | 4 路并发 |
+| --- | --- | --- |
+| 1080p H.264 | 5 Mbps | 20 Mbps |
+| 720p | 2.8 Mbps | 11.2 Mbps |
+| 直连原片 | 8–12 Mbps | 32–48 Mbps |
+
+家用宽带建议 **上传 ≥100 Mbps**；如果只有 30 Mbps 上传，默认 720p 并限制同时播放人数，或把媒体放对象存储 + CDN。10 人小圈通常不会 4 人同时看，实际压力更小。
+
+### 9.3 存储估算
+
+- 单集 1080p H.264：约 350–600 MB；HLS 增加 10–20%。
+- 12 话一季：约 5–8 GB；50 部番约 300–400 GB。
+- 原片 + HLS 双份时翻倍；8 TB 盘足够容纳几年。
+- 元数据、封面、数据库：<5 GB。
+
+---
+
+## 10. 放映室同步协议
+
+### 10.1 目标
+
+- 同一房间的所有人，画面偏差 **P95 < 300ms**。
+- 支持暂停、拖动、迟到加入、主持人掉线、聊天。
+- 服务端是唯一权威；客户端不互相 P2P 同步。
+
+### 10.2 状态模型
+
+```ts
+type RoomState = {
+  roomId: string
+  episodeId: string
+  hostId: string
+  currentTime: number      // 服务端时间轴上的秒数
+  playing: boolean
+  updatedAt: number        // 服务端毫秒时间戳
+  version: number          // 每次控制 +1，用于丢弃乱序消息
+  status: 'playing' | 'paused' | 'buffering'
+}
+```
+
+加入房间时，服务端返回快照 + 服务器时间：
+
+```ts
+type Snapshot = {
+  state: RoomState
+  serverNow: number
+  members: Member[]
+}
+```
+
+客户端用 4 次 ping 估算 `offset = serverNow - clientNow`（取 RTT 最小样本），之后：
+
+```text
+if playing:
+  target = state.currentTime + (serverNow() - state.updatedAt) / 1000
+else:
+  target = state.currentTime
+```
+
+### 10.3 事件
+
+| 方向 | 事件 | 载荷 | 说明 |
+| --- | --- | --- | --- |
+| C→S | `room:join` | `{ code, episodeId? }` | 加入并拿快照 |
+| C→S | `room:control` | `{ action, time, version }` | 仅 host/co-host |
+| C→S | `room:ping` | `{ t0 }` | 时钟同步 |
+| C→S | `room:chat` | `{ text }` | 聊天，限长 200 |
+| S→C | `room:snapshot` | `{ state, serverNow, members }` | 首次全量 |
+| S→C | `room:state` | `{ state, serverNow }` | 控制或心跳 |
+| S→C | `room:presence` | `{ members }` | 成员变化 |
+| S→C | `room:chat` | `{ message }` | 广播 |
+| S→C | `room:error` | `{ code }` | 房间关闭/无权限 |
+
+控制事件只允许主持人；其他人想控制可以“申请接管”，服务端把 host 转交。当前前端 Demo 让每个标签页都能操作，是为了方便验证，生产应收敛权限。
+
+### 10.4 纠偏策略
+
+| 偏差 | 行为 |
+| --- | --- |
+| < 150 ms | 忽略，避免抖动 |
+| 150–800 ms | 微调 `playbackRate` 到 1.03 / 0.97，持续 3–5 秒后恢复 1.0 |
+| > 800 ms | 硬 seek 到目标时间；若正在缓冲，先显示“同步中” |
+| 暂停状态不一致 | 以服务端为准 pause/play |
+| 主持人缓冲 | 服务端广播 `buffering`，所有人暂停并显示“等待主持人”；恢复后统一 seek 到新时间 |
+
+当前前端 `useRoomSync` 使用 **BroadcastChannel** 模拟同一套消息语义：
+
+- 主持锁写在 localStorage，2.2 秒心跳；
+- 每 2.2 秒广播 state；
+- 偏差 >0.8s 时 seek，否则保持本地平滑播放；
+- 聊天通过 `chat` 消息广播；
+- 生产替换为 Socket.IO 时，保留 `notifyPlay / notifyPause / notifySeek / sendChat` 接口即可。
+
+### 10.5 迟到加入与自动播放限制
+
+- 迟到者拿到快照后，先 `seek(target)`，再尝试 `play()`。
+- 浏览器自动播放策略可能拦截；此时显示“点击加入同步放映”遮罩，用户点击后再播放，并立即用最新快照校准。
+- 主持人离开：服务端在 10 秒后把 host 转给最早加入的成员，并广播新状态。
+- 房间无人 30 分钟后自动关闭；聊天落库保留 7 天。
+
+---
+
+## 11. 性能与容量
+
+这个规模不需要复杂优化，但以下几点必须有：
+
+1. **媒体走文件服务**，不要用 Node 读流（Caddy `file_server` / Nginx sendfile）。
+2. **尽量直连/重封装**，避免实时转码；转码只在入库时发生。
+3. **API 响应 <100ms**：单机 Postgres，所有查询走索引；列表分页 24–48 条。
+4. **缓存**：番剧详情/日历用 60s 内存缓存；封面 immutable；HLS 分片长缓存。
+5. **前端分包**：播放器 hls.js 动态加载；路由级 lazy 可进一步拆分（当前首页 JS 约 138KB gzip）。
+6. **图片**：封面本地 800px JPEG，列表懒加载，避免原图直接进页面。
+7. **数据库连接**：Prisma 连接池 10 足够；不要每个请求新建客户端。
+8. **Redis**：只放队列、房间状态、presence；不要当主存储。
+9. **限流**：登录 5 次/分钟/IP、搜索引擎 30 次/分钟/用户、聊天 10 条/10 秒/用户。
+10. **转码队列**：并发 1–2，失败重试 2 次，保留 stderr 最后 200 行便于排障。
+
+### 容量基准
+
+| 指标 | 目标 |
+| --- | --- |
+| 注册用户 | ≤10 |
+| 日活 | 3–8 |
+| 峰值并发播放 | 4 |
+| API QPS | <10 |
+| 片库 | 100–300 部 / 2–5 TB |
+| 转码延迟 | 单集 3–8 分钟（QSV） |
+| 房间同步 P95 | <300 ms |
+| 恢复目标 | 数据库 RPO 24h、RTO 1h |
+
+---
+
+## 12. 部署方案
+
+### 12.1 硬件选择
+
+| 方案 | 配置 | 适合 |
+| --- | --- | --- |
+| 家用小主机（推荐） | N100/N305、16GB、256GB SSD + 8–16TB HDD、千兆内网 | 已有 NAS/家庭宽带；成本最低；iGPU 转码 |
+| VPS | 4 vCPU / 8GB / 500GB NVMe / 大带宽 | 不方便家庭公网；注意流量费与版权风险 |
+| NAS Docker | Synology/QNAP + Docker | 已有设备；注意 ARM 兼容与 ffmpeg 硬件加速 |
+
+- 系统盘 SSD 放 Postgres/Redis/代码；媒体盘单独 HDD。
+- 内存 16GB 足够：Postgres 2GB、Redis 512MB、Node 1GB、其余给系统和页缓存。
+- 配 UPS 或至少定时备份；家庭断电对数据库不友好。
+
+### 12.2 Docker Compose 草图
+
+```yaml
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web/dist:/srv/web:ro
+      - /srv/media:/srv/media:ro
+      - caddy_data:/data
+    depends_on: [api]
+
+  api:
+    build: ./server
+    command: node dist/api/main.js
+    env_file: .env
+    volumes:
+      - /srv/media:/srv/media
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  worker:
+    build: ./server
+    command: node dist/worker/main.js
+    env_file: .env
+    volumes:
+      - /srv/media:/srv/media
+      - /srv/downloads:/downloads
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fanyu
+      POSTGRES_USER: fanyu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fanyu"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    environment:
+      WEBUI_PORT: 8080
+      PUID: 1000
+      PGID: 1000
+    volumes:
+      - ./qbittorrent:/config
+      - /srv/downloads:/downloads
+    # 不映射 8080 到公网，只给 Docker 内网/本机访问
+    restart: unless-stopped
+
+volumes:
+  pg_data:
+  redis_data:
+  caddy_data:
+```
+
+Caddy 草图：
+
+```caddyfile
+fanyu.example.com {
+  encode zstd gzip
+
+  handle /api/* {
+    reverse_proxy api:3000
+  }
+
+  handle /socket.io/* {
+    reverse_proxy api:3000
+  }
+
+  handle /media/* {
+    forward_auth api:3000 {
+      uri /api/auth/verify
+      copy_headers X-User-Id
+    }
+    root * /srv/media
+    file_server
+    header Cache-Control "public, max-age=31536000, immutable"
+  }
+
+  handle {
+    root * /srv/web
+    try_files {path} /index.html
+    file_server
+  }
+}
+```
+
+### 12.3 域名、访问与 TLS
+
+- 首选：**Cloudflare Tunnel** 或 **Tailscale Funnel** 暴露站点，源站不开放端口。
+- 私人小圈建议 **Tailscale**：朋友装 Tailscale 后直接访问内网域名，安全、无公网攻击面。
+- 若走公网：Cloudflare 代理 + 仅允许邀请邮箱的 Access 策略；Caddy 只接受 Cloudflare IP。
+- 不要在公网暴露 qBittorrent WebUI；不要把 API 的直接端口映射出去。
+- 备份文件不要放在 Web 根目录。
+
+### 12.4 备份与恢复
+
+| 数据 | 频率 | 方式 | 保留 |
+| --- | --- | --- | --- |
+| PostgreSQL | 每日 03:30 | `pg_dump -Fc` → 本地 + 异地 | 30 天 |
+| 配置/密钥 | 变更时 | 加密后存密码管理器 | 长期 |
+| 封面/元数据 | 每周 | restic 增量 | 8 周 |
+| 媒体/HLS | 不备份 | 可从原片重转（或放弃） | - |
+| qBittorrent 配置 | 每周 | 配置目录打包 | 8 周 |
+
+恢复演练：新机器拉代码 → 起 Postgres → `pg_restore` → 起 API/Worker → 挂媒体盘；目标 1 小时内恢复。
+
+---
+
+## 13. 安全与合规
+
+- 站点完全私有：邀请制、关闭注册、`robots.txt` 拒绝索引，必要时加 Access 层。
+- 密码 Argon2id；登录失败限速；会话可撤销；管理员操作记审计日志。
+- 所有写接口校验 Zod schema；禁止把用户输入拼进 ffmpeg 参数或文件路径。
+- 磁力/RSS 只允许 `magnet:` 和 `http(s):`；限制解析域名（可选），避免 SSRF 访问内网。
+- qBittorrent、Postgres、Redis 不暴露公网；Redis 设密码并只监听容器网络。
+- CSP：`default-src 'self'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self' wss:;`。
+- 日志不记录密码、cookie、完整磁力链接（可记录 infohash）。
+- 私人使用，不对外分发；请遵守当地版权法规，控制访问范围。
+
+---
+
+## 14. 可观测性
+
+- **日志**：pino JSON；请求 ID 贯穿 API → Worker；转码保留 stderr 尾部。
+- **健康检查**：`/health`（API）、`/health/worker`（最近心跳）、Caddy 探活。
+- **任务面板**：BullMQ Board（仅内网）或自建任务页（当前前端 `/manage` 已有 UI）。
+- **指标**：Uptime Kuma 监控站点/API；资源用 `docker stats` + Netdata 足够。
+- **告警**：磁盘 >85%、备份失败、任务连续失败、站点 5 分钟不可用 → Telegram/邮件。
+- 不需要 Prometheus + Grafana 全家桶，除非以后扩容。
+
+---
+
+## 15. 开发与上线路线
+
+### Phase 0 · 前端原型（已完成）
+
+- [x] 首页 / 番剧库 / 详情 / 播放 / 放映室 / 追番 / 入库管理
+- [x] 响应式布局、深色设计系统
+- [x] 自定义播放器（HLS 动态加载、快捷键、进度、画中画、弹幕）
+- [x] 本地追番与进度持久化
+- [x] BroadcastChannel 多标签同步放映
+- [x] Bangumi 真实数据与本地封面
+
+### Phase 1 · 可用的最小后端（约 1 周）
+
+- [ ] 邀请码注册、登录、会话
+- [ ] Prisma schema + 迁移；导入种子番剧
+- [ ] 番剧列表/详情/搜索、追番、进度 API
+- [ ] Caddy + 静态媒体直连；播放页接真实数据
+- [ ] HLS 转码脚本（先用 CLI 手动跑）
+
+### Phase 2 · 自动化入库（约 1–2 周）
+
+- [ ] qBittorrent 集成、磁力任务、去重
+- [ ] Anitomy 识别 + Bangumi 匹配 + 人工确认
+- [ ] BullMQ Worker、任务状态 SSE/轮询
+- [ ] RSS 订阅与自动下载
+- [ ] ffmpeg HLS 流水线、字幕提取、缩略图
+
+### Phase 3 · 放映室与打磨（约 1 周）
+
+- [ ] Socket.IO 房间、快照、控制权限、时钟同步
+- [ ] 迟到加入、主持人转移、缓冲处理
+- [ ] 前端替换 BroadcastChannel
+- [ ] 聊天落库、敏感词/长度限制
+- [ ] 备份脚本、健康检查、Uptime Kuma
+
+### 验收标准
+
+- 新番从磁力链到可播放入库 <10 分钟（直连/重封装）或 <30 分钟（转码）。
+- 任意已入库剧集，首帧 <2 秒（局域网/同城）。
+- 连续播放 2 小时无内存增长、无音画不同步。
+- 放映室 4 人同时观看，P95 偏差 <300ms；断线重连后 5 秒内追平。
+- 每日备份成功，恢复演练通过。
+
+---
+
+## 16. 前端与本方案的对应关系
+
+| 架构能力 | 当前实现位置 | 替换点 |
+| --- | --- | --- |
+| 路由与页面骨架 | `web/src/App.tsx`、`pages/` | 保持 |
+| 设计系统 | `web/src/styles/*.css` | 保持 |
+| 播放器 | `web/src/components/player/VideoPlayer.tsx` | `src` 换成 API 返回 |
+| 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 弹幕接口化后可接 WebSocket |
+| 同步逻辑 | `web/src/lib/useRoomSync.ts` | BroadcastChannel → Socket.IO |
+| 追番/进度 | `web/src/context/LibraryContext.tsx` | localStorage → API + 乐观更新 |
+| 番剧数据 | `web/src/data/bangumi.seed.json` | Bangumi 抓取结果入库 |
+| 入库 UI | `web/src/pages/ManagePage.tsx` | 接真实任务 API |
+| 封面 | `web/public/covers/*.jpg` | `/media/covers/*` + Caddy |
+
+### 上线前必须删掉的演示内容
+
+- `DEMO_HLS` / `DEMO_MP4`（Big Buck Bunny 测试流）。
+- `bangumi.seed.json` 与 mock 任务/评论/房间（或作为 demo 模式保留开关）。
+- 右上角 `DEMO` 标识、演示文案与假数据。
+- `docs/` 里的示例域名和密钥。
+
+---
+
+## 17. 常见问题
+
+**Q：为什么不用 Jellyfin / Emby / Plex？**
+A：它们适合媒体库浏览，但“追番日历、Bangumi 评分、磁力自动入库、同步放映室、自定义 UI”很难无缝集成。可以用 Jellyfin 做兜底播放端，但本项目的体验重点是自己掌控的 Web 端。
+
+**Q：为什么不用 WebRTC 同步？**
+A：片源已经在服务器上，浏览器各自拉 HLS 即可，只需要同步时间轴。WebRTC 会引入 NAT 穿透、带宽和复杂度，完全不划算。
+
+**Q：为什么不用 P2P 做种？**
+A：qBittorrent 已经很成熟；再写一个 BT 客户端是巨大的工程量。API 只负责调度。
+
+**Q：10 个用户需要 Redis 吗？**
+A：严格说可以只用一个 Postgres（pg-boss）和内存房间；但 Redis 让队列、presence、房间快照更简单，单机资源占用很小，推荐保留。
+
+**Q：可以用 SQLite 吗？**
+A：可以，10 个用户完全够。但 Prisma + SQLite 在并发写入（进度、任务、房间）和迁移上不如 Postgres 稳；如果确定永远单机，SQLite 也是合理选择。本文默认 Postgres，方便备份和未来迁移。
+
+**Q：视频放对象存储还是本地？**
+A：片库不大、朋友固定，本地 HDD 最便宜；VPS 部署时用 S3 兼容存储 + 预签名 URL 或 CDN。播放器只认 URL，切换成本低。
+
+---
+
+## 18. 参考资料
+
+- Bangumi API：<https://bangumi.github.io/api/>
+- hls.js：<https://github.com/video-dev/hls.js/>
+- qBittorrent WebAPI：<https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-4.1)>
+- ffmpeg HLS：<https://ffmpeg.org/ffmpeg-formats.html#hls-2>
+- Anitomy：<https://github.com/erengy/anitomy>
+- Socket.IO：<https://socket.io/docs/v4/>
+- Caddy `forward_auth`：<https://caddyserver.com/docs/caddyfile/directives/forward_auth>
+
+---
+
+> 架构不是一次性写死的。先让“能稳定看番”这条主链路跑通，再逐步加入自动化和同步房间；这个规模最重要的是**简单、可恢复、一个人能维护**。

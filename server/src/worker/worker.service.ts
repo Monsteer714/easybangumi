@@ -1,0 +1,87 @@
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common'
+import { Worker } from 'bullmq'
+import { env } from '../common/env'
+import { JOB_NAMES, QUEUE_NAMES } from '../jobs/contracts'
+import { JobsService } from '../jobs/jobs.service'
+import { PipelineService } from './pipeline.service'
+
+@Injectable()
+export class WorkerService implements OnApplicationShutdown {
+  private readonly logger = new Logger(WorkerService.name)
+  private readonly workers: Worker[] = []
+  private reconcileTimer: ReturnType<typeof setInterval> | null = null
+
+  constructor(
+    private readonly jobs: JobsService,
+    private readonly pipeline: PipelineService,
+  ) {}
+
+  async start(): Promise<void> {
+    const connection = this.jobs.redis
+    const acquisition = new Worker(
+      QUEUE_NAMES.acquisition,
+      async (job) => {
+        if (job.name !== JOB_NAMES.acquire) return
+        await this.pipeline.processAcquire(job.data.taskId)
+      },
+      { connection, concurrency: 1 },
+    )
+
+    const transcode = new Worker(
+      QUEUE_NAMES.transcode,
+      async (job) => {
+        if (job.name !== JOB_NAMES.transcode) return
+        await this.pipeline.processTranscode(
+          job.data.taskId,
+          job.data.episodeId,
+          job.data.sourcePath,
+        )
+      },
+      { connection, concurrency: env.TRANSCODE_CONCURRENCY },
+    )
+
+    const maintenance = new Worker(
+      QUEUE_NAMES.maintenance,
+      async (job) => {
+        if (job.name !== JOB_NAMES.rssSync) return
+        await this.pipeline.processRss(job.data.feedId)
+      },
+      { connection, concurrency: 1 },
+    )
+
+    this.workers.push(acquisition, transcode, maintenance)
+    for (const worker of this.workers) {
+      worker.on('completed', (job) => {
+        this.logger.log(`${worker.name} job ${job.id} (${job.name}) completed`)
+      })
+      worker.on('failed', (job, error) => {
+        this.logger.error(
+          `${worker.name} job ${job?.id ?? 'unknown'} (${job?.name ?? 'unknown'}) failed: ${error.message}`,
+        )
+      })
+    }
+
+    this.logger.log('Worker started for acquisition, transcode, and maintenance queues')
+
+    try {
+      await this.pipeline.reconcileQueuedTasks()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Task reconciliation failed: ${message}`)
+    }
+
+    this.reconcileTimer = setInterval(() => {
+      void this.pipeline.reconcileQueuedTasks().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error)
+        this.logger.warn(`Periodic task reconciliation failed: ${message}`)
+      })
+    }, 5 * 60_000)
+    this.reconcileTimer.unref?.()
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    if (this.reconcileTimer) clearInterval(this.reconcileTimer)
+    this.reconcileTimer = null
+    await Promise.allSettled(this.workers.map((worker) => worker.close()))
+  }
+}

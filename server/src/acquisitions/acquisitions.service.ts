@@ -71,7 +71,10 @@ export class AcquisitionsService {
     const existing = await this.prisma.downloadTask.findUnique({
       where: { infohash: magnet.infohash },
     })
-    if (existing) return existing
+    if (existing) {
+      await this.resumeQueuedTask(existing)
+      return existing
+    }
 
     let task: DownloadTask
     try {
@@ -88,7 +91,10 @@ export class AcquisitionsService {
         const raced = await this.prisma.downloadTask.findUnique({
           where: { infohash: magnet.infohash },
         })
-        if (raced) return raced
+        if (raced) {
+          await this.resumeQueuedTask(raced)
+          return raced
+        }
       }
       throw error
     }
@@ -129,8 +135,20 @@ export class AcquisitionsService {
 
   async retryTask(id: string): Promise<DownloadTask> {
     const task = await this.getTask(id)
-    if (task.state !== 'FAILED' && task.state !== 'NEEDS_REVIEW') {
-      throw new ConflictException('Only failed or review tasks can be retried')
+    if (task.state === 'QUEUED') {
+      // Repair a task whose enqueue was lost between commit and Redis.
+      await this.enqueueAcquire(task)
+      return task
+    }
+    const retryable = new Set<TaskState>([
+      TaskState.FAILED,
+      TaskState.NEEDS_REVIEW,
+      TaskState.SCRAPING,
+      TaskState.DOWNLOADING,
+      TaskState.TRANSCODING,
+    ])
+    if (!retryable.has(task.state)) {
+      throw new ConflictException('Only failed, review, or stuck tasks can be retried')
     }
 
     const updated = await this.prisma.downloadTask.update({
@@ -138,7 +156,7 @@ export class AcquisitionsService {
       data: {
         state: 'QUEUED',
         error: null,
-        needsReview: false,
+        needsReview: task.needsReview,
         progress: 0,
       },
     })
@@ -283,6 +301,10 @@ export class AcquisitionsService {
       byState,
       feeds: { total: feedTotal, active: feedActive },
     }
+  }
+
+  private async resumeQueuedTask(task: DownloadTask): Promise<void> {
+    if (task.state === 'QUEUED') await this.enqueueAcquire(task)
   }
 
   private async enqueueAcquire(task: DownloadTask): Promise<void> {

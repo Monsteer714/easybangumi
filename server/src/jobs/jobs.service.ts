@@ -18,6 +18,19 @@ const JOB_OPTIONS = {
   removeOnFail: 500,
 }
 
+function acquireJobId(taskId: string): string {
+  return `acquire-${taskId}`
+}
+
+function transcodeJobId(taskId: string): string {
+  return `transcode-${taskId}`
+}
+
+interface StableJob {
+  getState(): Promise<string>
+  remove(): Promise<void>
+}
+
 @Injectable()
 export class JobsService implements JobsPort, OnModuleDestroy {
   private readonly logger = new Logger(JobsService.name)
@@ -51,16 +64,35 @@ export class JobsService implements JobsPort, OnModuleDestroy {
   }
 
   async enqueueAcquire(taskId: string): Promise<void> {
+    const jobId = acquireJobId(taskId)
     try {
-      await this.acquisition.add(JOB_NAMES.acquire, { taskId }, JOB_OPTIONS)
+      await this.addStableJob(
+        (id) => this.acquisition.getJob(id),
+        (id) => this.acquisition.add(JOB_NAMES.acquire, { taskId }, { ...JOB_OPTIONS, jobId: id }),
+        jobId,
+      )
     } catch (error) {
       this.queueError('acquisition', error)
     }
   }
 
-  async enqueueTranscode(episodeId: string, sourcePath: string): Promise<void> {
+  async enqueueTranscode(
+    taskId: string,
+    episodeId: string,
+    sourcePath: string,
+  ): Promise<void> {
+    const jobId = transcodeJobId(taskId)
     try {
-      await this.transcode.add(JOB_NAMES.transcode, { episodeId, sourcePath }, JOB_OPTIONS)
+      await this.addStableJob(
+        (id) => this.transcode.getJob(id),
+        (id) =>
+          this.transcode.add(
+            JOB_NAMES.transcode,
+            { taskId, episodeId, sourcePath },
+            { ...JOB_OPTIONS, jobId: id },
+          ),
+        jobId,
+      )
     } catch (error) {
       this.queueError('transcode', error)
     }
@@ -72,6 +104,25 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     } catch (error) {
       this.queueError('maintenance', error)
     }
+  }
+
+  /**
+   * Adds a job with a deterministic id. BullMQ already de-duplicates queued
+   * jobs by id, but finished jobs are retained for inspection, so they must be
+   * removed before a retry can create fresh work under the same id.
+   */
+  private async addStableJob(
+    findExisting: (jobId: string) => Promise<StableJob | null | undefined>,
+    add: (jobId: string) => Promise<unknown>,
+    jobId: string,
+  ): Promise<void> {
+    const existing = await findExisting(jobId)
+    if (existing) {
+      const state = await existing.getState()
+      if (state !== 'completed' && state !== 'failed') return
+      await existing.remove()
+    }
+    await add(jobId)
   }
 
   private queueError(queue: string, error: unknown): never {

@@ -1,18 +1,31 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
 import { ScheduleModule } from '@nestjs/schedule'
+import { AcquisitionsModule } from './acquisitions/acquisitions.module'
 import { AuthModule } from './auth/auth.module'
 import { CatalogModule } from './catalog/catalog.module'
-import { LibraryModule } from './library/library.module'
-import { PlaybackModule } from './playback/playback.module'
-import { RoomsModule } from './rooms/rooms.module'
-import { AcquisitionsModule } from './acquisitions/acquisitions.module'
 import { HealthController } from './health/health.controller'
 import { JobsModule } from './jobs/jobs.module'
+import { LibraryModule } from './library/library.module'
+import { MediaModule } from './media/media.module'
+import { PlaybackModule } from './playback/playback.module'
 import { PrismaModule } from './prisma/prisma.module'
+import { RoomsModule } from './rooms/rooms.module'
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), ScheduleModule.forRoot(), PrismaModule, JobsModule, AuthModule, CatalogModule, LibraryModule, PlaybackModule, RoomsModule, AcquisitionsModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
+    PrismaModule,
+    JobsModule,
+    AuthModule,
+    CatalogModule,
+    LibraryModule,
+    PlaybackModule,
+    RoomsModule,
+    MediaModule,
+    AcquisitionsModule,
+  ],
   controllers: [HealthController],
 })
 export class AppModule {}

@@ -130,6 +130,8 @@ flowchart LR
 4. 完成后读取文件列表 → Anitomy 识别 → 匹配 Bangumi → 落库 → 触发转码任务。
 5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
 
+Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时以及每 5 分钟回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
+
 **放映室**：
 1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。
 2. 所有人加入后，主持人控制播放；服务端广播权威状态。
@@ -220,7 +222,7 @@ flowchart LR
 ### 6.1 模块划分
 
 ```text
-apps/api/src/
+server/src/
 ├── auth/            登录、会话、邀请码
 ├── users/           个人资料、管理员
 ├── catalog/         番剧、分集、标签、排期
@@ -232,14 +234,12 @@ apps/api/src/
 ├── jobs/            BullMQ 队列定义与调度
 └── common/          配置、日志、错误、守卫
 
-apps/worker/src/
-├── processors/
-│   ├── acquire.ts        qBittorrent 添加/轮询
-│   ├── identify.ts       anitomy + 标题匹配
-│   ├── scrape.ts         Bangumi / AniList
-│   ├── transcode.ts      ffprobe + ffmpeg HLS
-│   └── cleanup.ts        临时文件、过期源
-└── main.ts
+server/src/worker/
+├── pipeline.service.ts   qBittorrent 添加/轮询、识别、转码调度
+├── worker.service.ts     BullMQ Worker 生命周期与定期回收
+└── torrent-match.ts      任务标签匹配，避免 hashless 任务认领无关种子
+
+server/src/worker.ts      独立 Worker 入口
 ```
 
 ### 6.2 认证与权限
@@ -772,7 +772,7 @@ services:
 
   api:
     build: ./server
-    command: node dist/api/main.js
+    command: node dist/main.js
     env_file: .env
     volumes:
       - /srv/media:/srv/media
@@ -783,7 +783,7 @@ services:
 
   worker:
     build: ./server
-    command: node dist/worker/main.js
+    command: node dist/worker.js
     env_file: .env
     volumes:
       - /srv/media:/srv/media

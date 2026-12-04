@@ -34,6 +34,7 @@ export interface QbittorrentTorrent {
   num_leechs: number
   added_on: number
   completion_on: number
+  tags?: string
 }
 
 export interface QbittorrentFile {
@@ -78,7 +79,12 @@ export class QbittorrentService {
     await this.ensureCookie(true)
   }
 
-  async addTorrent(source: string, savePath?: string, category?: string): Promise<void> {
+  async addTorrent(
+    source: string,
+    savePath?: string,
+    category?: string,
+    tags?: string,
+  ): Promise<void> {
     this.ensureEnabled()
 
     const value = source.trim()
@@ -92,6 +98,7 @@ export class QbittorrentService {
     body.set('urls', value)
     const targetCategory = category?.trim() || this.defaultCategory
     if (targetCategory) body.set('category', targetCategory)
+    if (tags?.trim()) body.set('tags', tags.trim())
     if (savePath?.trim()) {
       body.set('savepath', savePath.trim())
       body.set('autoTMM', 'false')

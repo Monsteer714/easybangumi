@@ -1,0 +1,13 @@
+import { Module } from '@nestjs/common'
+import { AcquisitionsModule } from '../acquisitions/acquisitions.module'
+import { JobsModule } from '../jobs/jobs.module'
+import { MediaModule } from '../media/media.module'
+import { PrismaModule } from '../prisma/prisma.module'
+import { PipelineService } from './pipeline.service'
+import { WorkerService } from './worker.service'
+
+@Module({
+  imports: [PrismaModule, JobsModule, AcquisitionsModule, MediaModule],
+  providers: [PipelineService, WorkerService],
+})
+export class WorkerModule {}

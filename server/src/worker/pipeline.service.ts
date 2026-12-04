@@ -1,0 +1,400 @@
+import { stat } from 'node:fs/promises'
+import path from 'node:path'
+import { Injectable, Logger } from '@nestjs/common'
+import { TaskState } from '@prisma/client'
+import { QbittorrentService, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
+import { IdentifyService } from '../acquisitions/identify.service'
+import { RssService } from '../acquisitions/rss.service'
+import { JobsService } from '../jobs/jobs.service'
+import { TranscodeService } from '../media/transcode.service'
+import { PrismaService } from '../prisma/prisma.service'
+import { selectTaskTorrent, taskTorrentTag } from './torrent-match'
+
+const VIDEO_EXTENSION = /\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts)$/i
+const DOWNLOAD_POLL_MS = 5_000
+const DOWNLOAD_MAX_MS = 12 * 60 * 60 * 1_000
+const AUTO_MATCH_THRESHOLD = 0.9
+const REQUEUE_LIMIT = 1_000
+const STALE_SCRAPING_MS = 10 * 60_000
+const STALE_DOWNLOADING_MS = 15 * 60_000
+const STALE_TRANSCODING_MS = 6 * 60 * 60_000
+
+/**
+ * States that already have in-flight work, or no further automatic work.
+ * IDENTIFYING is deliberately excluded: manual confirmation uses it as the
+ * signal to run identification/transcoding again.
+ */
+const BLOCKED_ACQUIRE_STATES: ReadonlySet<TaskState> = new Set([
+  TaskState.SCRAPING,
+  TaskState.DOWNLOADING,
+  TaskState.TRANSCODING,
+  TaskState.SEEDING,
+  TaskState.READY,
+  TaskState.NEEDS_REVIEW,
+])
+
+const STARTABLE_TRANSCODE_STATES: TaskState[] = [
+  TaskState.QUEUED,
+  TaskState.SCRAPING,
+  TaskState.DOWNLOADING,
+  TaskState.FAILED,
+  TaskState.IDENTIFYING,
+]
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, ms))
+}
+
+function isTorrentComplete(torrent: QbittorrentTorrent): boolean {
+  if (torrent.progress >= 0.9999) return true
+  return ['uploading', 'pausedUP', 'queuedUP', 'stalledUP', 'forcedUP'].includes(torrent.state)
+}
+
+function chooseVideoFile(files: QbittorrentFile[]): QbittorrentFile | null {
+  return (
+    files
+      .filter((file) => VIDEO_EXTENSION.test(file.name) && !/(?:^|\/)(?:sample|trailer)\b/i.test(file.name))
+      .filter((file) => file.progress >= 0.999)
+      .sort((left, right) => right.size - left.size)[0] ?? null
+  )
+}
+
+function truncate(value: string, max = 1_000): string {
+  return value.length > max ? `${value.slice(0, max)}…` : value
+}
+
+function errorMessage(error: unknown): string {
+  return truncate(error instanceof Error ? error.message : String(error))
+}
+
+@Injectable()
+export class PipelineService {
+  private readonly logger = new Logger(PipelineService.name)
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly qbittorrent: QbittorrentService,
+    private readonly identify: IdentifyService,
+    private readonly transcode: TranscodeService,
+    private readonly rss: RssService,
+    private readonly jobs: JobsService,
+  ) {}
+
+  async processAcquire(taskId: string): Promise<void> {
+    const task = await this.prisma.downloadTask.findUnique({ where: { id: taskId } })
+    if (!task || BLOCKED_ACQUIRE_STATES.has(task.state)) return
+
+    // A manual scrape confirmation can arrive before or after the download.
+    if (!task.needsReview && task.animeId && task.episodeId && task.savePath) {
+      await this.startTranscode(task.id, task.episodeId, task.savePath)
+      return
+    }
+
+    if (!this.qbittorrent.isEnabled()) {
+      await this.failTask(task.id, 'qBittorrent is not configured; set QBITTORRENT_PASSWORD')
+      return
+    }
+
+    const source = task.magnet ?? task.sourceUrl
+    if (!source) {
+      await this.failTask(task.id, 'Task has no magnet or source URL')
+      return
+    }
+
+    // Claim the task atomically so a duplicated or retried delivery cannot
+    // start a second download while the first one is still running.
+    const claimed = await this.prisma.downloadTask.updateMany({
+      where: {
+        id: task.id,
+        state: { in: [TaskState.QUEUED, TaskState.FAILED, TaskState.IDENTIFYING] },
+      },
+      data: { state: TaskState.SCRAPING, error: null },
+    })
+    if (claimed.count === 0) return
+
+    try {
+      // A retry/reconciliation may run after the torrent was already added.
+      // qBittorrent rejects a duplicate add with "Fails.", so look it up first
+      // and treat a duplicate rejection as success only when the torrent is
+      // now present.
+      const existing = await this.findExistingTorrent(task.id, task.infohash)
+      if (!existing) {
+        try {
+          await this.qbittorrent.addTorrent(source, undefined, undefined, taskTorrentTag(task.id))
+        } catch (error) {
+          const afterAdd = await this.findExistingTorrent(task.id, task.infohash)
+          if (!afterAdd) throw error
+        }
+      }
+      const torrent = await this.waitForTorrent(task.id, task.infohash)
+      const files = await this.qbittorrent.getFiles(torrent.hash)
+      const video = chooseVideoFile(files)
+      if (!video) {
+        await this.failTask(task.id, 'Download finished but no video file was found')
+        return
+      }
+
+      const sourcePath = path.resolve(torrent.save_path, video.name)
+      const downloadRoot = path.resolve(process.env.DOWNLOAD_ROOT ?? '/downloads')
+      const relativeSource = path.relative(downloadRoot, sourcePath)
+      if (
+        relativeSource.length === 0 ||
+        relativeSource.startsWith('..') ||
+        path.isAbsolute(relativeSource)
+      ) {
+        await this.failTask(task.id, 'Downloaded file is outside the download root')
+        return
+      }
+      const fileStat = await stat(sourcePath).catch(() => null)
+      if (!fileStat?.isFile()) {
+        await this.failTask(task.id, 'Downloaded video file is missing on disk')
+        return
+      }
+
+      const match = await this.identify.identify(video.name, {
+        // A review retry must re-identify without biasing the search toward
+        // the tentative match that a human has not confirmed yet.
+        animeId: task.needsReview ? undefined : task.animeId ?? undefined,
+        title: task.title,
+      })
+
+      if (match.animeId && match.episodeNumber != null) {
+        const episode = await this.prisma.episode.findUnique({
+          where: {
+            animeId_number: { animeId: match.animeId, number: match.episodeNumber },
+          },
+          select: { id: true },
+        })
+        if (episode) {
+          const auto =
+            !task.needsReview &&
+            match.confidence >= AUTO_MATCH_THRESHOLD &&
+            !match.needsReview
+          await this.prisma.downloadTask.update({
+            where: { id: task.id },
+            data: {
+              animeId: match.animeId,
+              episodeId: episode.id,
+              matchedEpisode: match.episodeNumber,
+              matchConfidence: match.confidence,
+              needsReview: !auto,
+              fileName: video.name,
+              savePath: sourcePath,
+              ...(auto
+                ? {}
+                : {
+                    state: TaskState.NEEDS_REVIEW,
+                    error: 'Match needs review before transcoding',
+                  }),
+            },
+          })
+          if (auto) {
+            await this.startTranscode(task.id, episode.id, sourcePath)
+          }
+          return
+        }
+      }
+
+      await this.prisma.downloadTask.update({
+        where: { id: task.id },
+        data: {
+          fileName: video.name,
+          savePath: sourcePath,
+          state: TaskState.NEEDS_REVIEW,
+          needsReview: true,
+          matchConfidence: match.confidence,
+          matchedEpisode: match.episodeNumber,
+          error: match.animeId
+            ? `Episode ${match.episodeNumber ?? '?'} is not in the catalog`
+            : 'Could not match this release to an anime',
+        },
+      })
+    } catch (error) {
+      await this.failTask(task.id, errorMessage(error))
+      throw error
+    }
+  }
+
+  async processTranscode(
+    taskId: string,
+    episodeId: string,
+    sourcePath: string,
+  ): Promise<void> {
+    const task = await this.prisma.downloadTask.findUnique({
+      where: { id: taskId },
+      select: { state: true, episodeId: true },
+    })
+    if (!task) return
+    if (task.state !== TaskState.TRANSCODING && task.state !== TaskState.FAILED) {
+      // A stale delivery must not run after a manual retry moved the task
+      // back to QUEUED or after another attempt already published READY.
+      return
+    }
+    if (task.episodeId && task.episodeId !== episodeId) {
+      throw new Error(
+        `Transcode task ${taskId} is bound to episode ${task.episodeId}, not ${episodeId}`,
+      )
+    }
+
+    const updatableStates = { in: [TaskState.TRANSCODING, TaskState.FAILED] }
+    try {
+      await this.transcode.transcodeEpisode({ episodeId, sourcePath })
+      await this.prisma.downloadTask.updateMany({
+        where: { id: taskId, state: updatableStates },
+        data: { state: TaskState.READY, progress: 100, error: null },
+      })
+    } catch (error) {
+      await this.prisma.downloadTask.updateMany({
+        where: { id: taskId, state: updatableStates },
+        data: { state: TaskState.FAILED, error: errorMessage(error) },
+      })
+      throw error
+    }
+  }
+
+  /**
+   * Requeues tasks that were persisted as QUEUED but whose enqueue was lost
+   * in a crash. Stable job ids make this safe to run on every worker start.
+   */
+  async reconcileQueuedTasks(): Promise<void> {
+    // A crash after the atomic state claim leaves SCRAPING/DOWNLOADING or
+    // TRANSCODING tasks with no live job. Reset stale rows before the queued
+    // scan so they can be reclaimed. `updatedAt` polling during downloads
+    // keeps live work fresh; the conditional update below loses safely if a
+    // worker updates the row between the read and the reset.
+    await this.resetStaleTasks(TaskState.SCRAPING, STALE_SCRAPING_MS)
+    await this.resetStaleTasks(TaskState.DOWNLOADING, STALE_DOWNLOADING_MS)
+    await this.resetStaleTasks(TaskState.TRANSCODING, STALE_TRANSCODING_MS)
+
+    const tasks = await this.prisma.downloadTask.findMany({
+      where: { state: TaskState.QUEUED },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+      take: REQUEUE_LIMIT,
+    })
+    const results = await Promise.allSettled(
+      tasks.map((task) => this.jobs.enqueueAcquire(task.id)),
+    )
+    const failed = results.filter((result) => result.status === 'rejected').length
+    if (failed > 0) {
+      this.logger.warn(`Could not requeue ${failed} of ${tasks.length} queued task(s)`)
+    }
+  }
+
+  private async resetStaleTasks(state: TaskState, ageMs: number): Promise<void> {
+    const cutoff = new Date(Date.now() - ageMs)
+    const stale = await this.prisma.downloadTask.findMany({
+      where: { state, updatedAt: { lt: cutoff } },
+      select: { id: true },
+      take: REQUEUE_LIMIT,
+    })
+    let reset = 0
+    for (const task of stale) {
+      const result = await this.prisma.downloadTask.updateMany({
+        where: { id: task.id, state, updatedAt: { lt: cutoff } },
+        data: {
+          state: TaskState.QUEUED,
+          progress: 0,
+          error: `Recovered stale ${state.toLowerCase()} task`,
+        },
+      })
+      reset += result.count
+    }
+    if (reset > 0) {
+      this.logger.warn(`Recovered ${reset} stale ${state.toLowerCase()} task(s)`)
+    }
+  }
+
+  async processRss(feedId?: string): Promise<void> {
+    try {
+      await this.rss.syncFeed(feedId)
+    } catch (error) {
+      this.logger.error(`RSS sync failed: ${errorMessage(error)}`)
+      throw error
+    }
+  }
+
+  private async findExistingTorrent(
+    taskId: string,
+    knownHash: string | null,
+  ): Promise<QbittorrentTorrent | null> {
+    if (knownHash) {
+      const matches = await this.qbittorrent.listTorrents({ hashes: [knownHash] })
+      return (
+        matches.find((item) => item.hash.toLowerCase() === knownHash.toLowerCase()) ?? null
+      )
+    }
+    return selectTaskTorrent(await this.qbittorrent.listTorrents(), taskId)
+  }
+
+  private async waitForTorrent(
+    taskId: string,
+    knownHash: string | null,
+  ): Promise<QbittorrentTorrent> {
+    const startedAt = Date.now()
+    let torrent: QbittorrentTorrent | null = null
+
+    while (Date.now() - startedAt < DOWNLOAD_MAX_MS) {
+      if (knownHash) {
+        const hash = knownHash
+        const matches = await this.qbittorrent.listTorrents({ hashes: [hash] })
+        torrent =
+          matches.find((item) => item.hash.toLowerCase() === hash.toLowerCase()) ?? null
+      } else {
+        // Hashless RSS/HTTP tasks must only adopt a torrent tagged for this
+        // task; picking the newest torrent can bind an unrelated download.
+        torrent = selectTaskTorrent(await this.qbittorrent.listTorrents(), taskId)
+      }
+
+      if (torrent) {
+        if (!knownHash) {
+          knownHash = torrent.hash
+          await this.prisma.downloadTask.update({
+            where: { id: taskId },
+            data: { infohash: torrent.hash },
+          })
+        }
+        await this.prisma.downloadTask.update({
+          where: { id: taskId },
+          data: {
+            state: TaskState.DOWNLOADING,
+            progress: Math.max(0, Math.min(100, Math.round(torrent.progress * 100))),
+            speedBps: BigInt(Math.max(0, Math.round(torrent.dlspeed))),
+            etaSec: torrent.eta > 0 && torrent.eta < 86_400 ? torrent.eta : null,
+          },
+        })
+        if (isTorrentComplete(torrent)) return torrent
+      }
+
+      await sleep(DOWNLOAD_POLL_MS)
+    }
+
+    throw new Error('Torrent download timed out after 12 hours')
+  }
+
+  private async startTranscode(
+    taskId: string,
+    episodeId: string,
+    sourcePath: string,
+  ): Promise<void> {
+    const claimed = await this.prisma.downloadTask.updateMany({
+      where: { id: taskId, state: { in: STARTABLE_TRANSCODE_STATES } },
+      data: { state: TaskState.TRANSCODING, error: null },
+    })
+    if (claimed.count === 0) return
+
+    try {
+      await this.jobs.enqueueTranscode(taskId, episodeId, sourcePath)
+    } catch (error) {
+      await this.failTask(taskId, `Failed to enqueue transcode: ${errorMessage(error)}`)
+      throw error
+    }
+  }
+
+  private async failTask(taskId: string, message: string): Promise<void> {
+    await this.prisma.downloadTask.update({
+      where: { id: taskId },
+      data: { state: TaskState.FAILED, error: truncate(message, 1_000) },
+    })
+  }
+}

@@ -17,6 +17,7 @@ export interface AcquireJobData {
 }
 
 export interface TranscodeJobData {
+  taskId: string
   episodeId: string
   sourcePath: string
 }
@@ -27,7 +28,7 @@ export interface RssSyncJobData {
 
 export interface JobsPort {
   enqueueAcquire(taskId: string): Promise<void>
-  enqueueTranscode(episodeId: string, sourcePath: string): Promise<void>
+  enqueueTranscode(taskId: string, episodeId: string, sourcePath: string): Promise<void>
   enqueueRssSync(feedId?: string): Promise<void>
 }
 

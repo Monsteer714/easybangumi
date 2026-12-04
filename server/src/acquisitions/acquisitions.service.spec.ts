@@ -151,7 +151,9 @@ function createHarness(initialTasks: DownloadTask[] = []) {
   const enqueueAcquire = vi.fn(async (_taskId: string): Promise<void> => undefined)
   const jobs: JobsPort = {
     enqueueAcquire,
-    enqueueTranscode: vi.fn(async (_episodeId: string, _sourcePath: string): Promise<void> => undefined),
+    enqueueTranscode: vi.fn(
+      async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> => undefined,
+    ),
     enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
   }
 
@@ -231,11 +233,12 @@ describe('AcquisitionsService', () => {
       expect(enqueueAcquire).not.toHaveBeenCalled()
     })
 
-    it('deduplicates by infohash and returns the existing task', async () => {
+    it('deduplicates by infohash and requeues an orphaned QUEUED task', async () => {
       const existing = makeTask({
         id: 'existing',
         infohash: '0123456789abcdef0123456789abcdef01234567',
         title: 'Existing',
+        state: 'QUEUED',
       })
       const { service, prisma, enqueueAcquire } = createHarness([existing])
 
@@ -244,6 +247,20 @@ describe('AcquisitionsService', () => {
       expect(task.id).toBe('existing')
       expect(task.title).toBe('Existing')
       expect(prisma.downloadTask.create).not.toHaveBeenCalled()
+      expect(enqueueAcquire).toHaveBeenCalledTimes(1)
+      expect(enqueueAcquire).toHaveBeenCalledWith('existing')
+    })
+
+    it('does not enqueue an existing task that is already running or finished', async () => {
+      const existing = makeTask({
+        id: 'existing',
+        infohash: '0123456789abcdef0123456789abcdef01234567',
+        state: 'TRANSCODING',
+      })
+      const { service, enqueueAcquire } = createHarness([existing])
+
+      await service.createMagnet({ magnet: MAGNET })
+
       expect(enqueueAcquire).not.toHaveBeenCalled()
     })
   })
@@ -264,6 +281,46 @@ describe('AcquisitionsService', () => {
       expect(prisma.downloadTask.update).toHaveBeenCalledWith({
         where: { id: 'task-1' },
         data: expect.objectContaining({ state: 'QUEUED' }),
+      })
+      expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
+    })
+
+    it('reconciles a QUEUED task whose enqueue was lost', async () => {
+      const queued = makeTask({ state: 'QUEUED', error: null })
+      const { service, enqueueAcquire } = createHarness([queued])
+
+      const updated = await service.retryTask('task-1')
+
+      expect(updated.state).toBe('QUEUED')
+      expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
+    })
+
+    it('keeps needsReview when retrying a review task', async () => {
+      const review = makeTask({
+        state: 'NEEDS_REVIEW',
+        needsReview: true,
+        animeId: 'anime-1',
+        episodeId: 'episode-1',
+        savePath: '/downloads/video.mkv',
+      })
+      const { service, enqueueAcquire } = createHarness([review])
+
+      const updated = await service.retryTask('task-1')
+
+      expect(updated.needsReview).toBe(true)
+      expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
+    })
+
+    it('recovers a stuck TRANSCODING task', async () => {
+      const stuck = makeTask({ state: 'TRANSCODING', error: null, progress: 100 })
+      const { service, enqueueAcquire } = createHarness([stuck])
+
+      const updated = await service.retryTask('task-1')
+
+      expect(updated).toMatchObject({
+        state: 'QUEUED',
+        progress: 0,
+        error: null,
       })
       expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
     })
@@ -571,7 +628,10 @@ describe('RssService.syncFeed', () => {
     const enqueueAcquire = vi.fn(async (_taskId: string): Promise<void> => undefined)
     const jobs: JobsPort = {
       enqueueAcquire,
-      enqueueTranscode: vi.fn(async (_episodeId: string, _sourcePath: string): Promise<void> => undefined),
+      enqueueTranscode: vi.fn(
+        async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> =>
+          undefined,
+      ),
       enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
     }
     const items: RssItem[] = [

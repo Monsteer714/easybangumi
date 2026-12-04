@@ -93,7 +93,5 @@ it.
 
 ```sh
 bash .githooks/install-hooks.sh
-node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs scripts/commit-review/hook.test.mjs
 ```
-
-The exhaustive `hook.test.mjs` regression suite is added in the follow-up test commit.

@@ -58,7 +58,7 @@ node scripts/fetch-bangumi.mjs
 Commit review gate tests:
 
 ```sh
-node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs scripts/commit-review/hook.test.mjs
 ```
 
 ## Engineering Workflow

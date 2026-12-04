@@ -423,10 +423,11 @@ The gate has three test layers:
 
 - `scripts/commit-review/lib.test.mjs` covers command parsing, skip detection, docs classification, diff binding, dossier validation, and message formatting.
 - `.opencode/plugins/commit-review/index.test.js` covers the OpenCode adapter with fake permission and prompt hooks. It exercises the first denial, the task file, PASS handoff, FAIL denial, binding mismatch, unsupported commands, recursion protection, `--no-verify` skip, docs exemption, mixed docs/code, compound-command rejection, and the user-issued split waiver.
-- `scripts/commit-review/hook-smoke.test.mjs` covers the staged Git-hook smoke paths. The exhaustive `hook.test.mjs` regression suite is added in the follow-up test commit.
+- `scripts/commit-review/hook-smoke.test.mjs` covers the staged Git-hook smoke paths.
+- `scripts/commit-review/hook.test.mjs` covers handoff validation, dossier freshness and newest-evidence selection, malformed FAIL handling, equal-mtime ties, receipts, root commits, message binding, `prepare-commit-msg`, and a real Git integration test.
 
 Run them with:
 
 ```sh
-node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs
+node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs scripts/commit-review/hook.test.mjs
 ```

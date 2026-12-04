@@ -321,13 +321,13 @@ function splitPromptMessage(id, diffBytes, sourceLines) {
   if (diffBytes > MAX_DIFF_BYTES) {
     reasons.push(`the staged diff is ${diffBytes.toLocaleString("en-US")} bytes, above the ${MAX_DIFF_BYTES.toLocaleString("en-US")}-byte cap`);
   }
-  if (sourceLines > MAX_SOURCE_LINES) {
-    reasons.push(
-      `the staged diff changes ${sourceLines.toLocaleString("en-US")} source lines, above the ${MAX_SOURCE_LINES.toLocaleString("en-US")}-line cap`,
-    );
-  }
+  const sourceNote =
+    sourceLines > MAX_SOURCE_LINES
+      ? `Source lines: ${sourceLines.toLocaleString("en-US")}; this is a non-blocking guideline, not a split reason.`
+      : "";
   return [
-    `Commit review gate: ${reasons.join("; ") || "the staged diff is too large"}. This exceeds the split threshold.`,
+    `Commit review gate: ${reasons.join("; ") || "the staged diff is too large"}. This exceeds the 512 KiB split threshold.`,
+    sourceNote,
     "",
     "Option A: split the commit into smaller commits and review each one.",
     "Option B: have the user send this prompt to waive the split check for this exact diff:",
@@ -335,7 +335,9 @@ function splitPromptMessage(id, diffBytes, sourceLines) {
     `  /commit-review waive split ${id} <one-line reason>`,
     "",
     `The request expires in 10 minutes. It skips only the split check; the independent review still runs.`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 const COMMIT_WRAPPERS = new Set([
@@ -568,7 +570,14 @@ async function gateCommit(event, command, repoRoot) {
 
   const diffBytes = Buffer.byteLength(binding.diff, "utf8");
   const sourceLines = countSourceLines(binding.diff);
-  const oversized = diffBytes > MAX_DIFF_BYTES || sourceLines > MAX_SOURCE_LINES;
+  // The source-line budget is a non-blocking guideline. Only the total diff
+  // size remains a hard split threshold.
+  const oversized = diffBytes > MAX_DIFF_BYTES;
+  if (sourceLines > MAX_SOURCE_LINES) {
+    console.log(
+      `[commit-review] WARN source lines ${sourceLines} exceed the ${MAX_SOURCE_LINES} guideline (non-blocking)`,
+    );
+  }
 
   const existing = await findMatchingDossier(repoRoot, binding);
   if (existing) {

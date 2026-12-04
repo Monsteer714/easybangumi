@@ -90,7 +90,7 @@ The first denial is not a failure. It is the normal handoff. The author agent mu
 
 ### 4.1 Oversized diff
 
-The gate does not split the commit and does not split the review artifact automatically. When the staged diff exceeds 512 KiB **or 2,000 changed source lines**:
+The gate does not split the commit and does not split the review artifact automatically. When the staged diff exceeds **512 KiB**:
 
 1. The gate writes a pending split request and denies.
 2. The denial names a prompt the user must send:
@@ -100,7 +100,7 @@ The gate does not split the commit and does not split the review artifact automa
 3. The prompt hook validates the request against the current branch, HEAD, diff, and command, records a split waiver, and rewrites the prompt to tell the author to retry the commit.
 4. The retry proceeds to the normal review handoff. The waiver skips only the size check; the reviewer still reviews the full diff, read in slices.
 
-The pending request expires after ten minutes. A waiver is valid for thirty minutes and only for the exact binding. A changed diff requires a new request. Source-line counts exclude documentation, generated lockfiles, data files, and binary assets.
+The pending request expires after ten minutes. A waiver is valid for thirty minutes and only for the exact binding. A changed diff requires a new request. Source-line counts above 2,000 are logged as a non-blocking advisory; they exclude documentation, generated lockfiles, data files, and binary assets.
 
 ## 5. Components
 
@@ -285,7 +285,7 @@ A docs-only commit records a `docs` waiver with the changed files and binding, t
 
 ### 7.3 Split waiver
 
-A diff above 512 KiB **or 2,000 changed source lines** is not split automatically. The gate writes a pending request and tells the user to choose:
+A diff above **512 KiB** is not split automatically. The gate writes a pending request and tells the user to choose:
 
 - split the commit into smaller commits, or
 - send the waiver prompt:
@@ -294,6 +294,8 @@ A diff above 512 KiB **or 2,000 changed source lines** is not split automaticall
   ```
 
 The prompt hook validates the pending request against the current branch, HEAD, diff, and command, records a `split` waiver, and rewrites the prompt into a retry instruction. The waiver skips only the size check. The reviewer still reviews the full diff, with instructions to read it in slices.
+
+A commit above 2,000 changed source lines is not blocked; it is logged as a non-blocking advisory and reviewed normally.
 
 Pending requests expire after ten minutes and are single-use. A changed diff invalidates the request. A waiver is valid for thirty minutes and only for the exact binding.
 
@@ -359,8 +361,9 @@ flowchart LR
 | Newer FAIL dossier than PASS dossier | Newest evidence wins; commit is denied with the newer findings |
 | `git commit -F`, `-c`, `-C`, or an editor commit | Denied; only a bound `-m`/`--message` commit is supported |
 | Agent amend, merge, squash, cherry-pick, or revert | `prepare-commit-msg` denies when Git exposes the history source or marker |
-| Diff above 512 KiB or 2,000 source lines, no waiver | Denied with a user waiver prompt |
-| Diff above 512 KiB or 2,000 source lines, waiver present | Reviewed as one oversized diff |
+| Diff above 512 KiB, no waiver | Denied with a user waiver prompt |
+| Diff above 512 KiB, waiver present | Reviewed as one oversized diff |
+| Source lines above 2,000 | Non-blocking advisory; normal review proceeds |
 | Split waiver request expired | Retry the commit to create a new request |
 | Split waiver binding changed | Rejected; retry the commit for a new request |
 | Empty staged diff | Allowed; Git reports the empty commit |
@@ -392,7 +395,7 @@ The boxlite design tracks repeated `FAIL` cycles, reflections, referees, and a d
 
 - The host hook only runs inside OpenCode. Once `.githooks` is installed, Git gates all commits in the checkout, including terminal and other-agent commits. `--no-verify` remains the explicit bypass, and a checkout without the hooks is ungated.
 - The reviewer is an LLM. It can miss a bug or report a false positive.
-- The diff cap is 512 KiB and the source-line cap is 2,000. Larger commits need a user-issued split waiver and are reviewed as one oversized diff.
+- The 512 KiB diff cap is hard and needs a user-issued split waiver. The 2,000-source-line budget is a non-blocking guideline; larger source diffs are reviewed normally.
 - `--no-verify` skips review entirely. It requires a reason and leaves a local waiver, but it is still a bypass.
 - Documentation-only commits are exempt automatically. The docs allowlist is intentionally narrow.
 - The host hook reviews the staged diff, not the final commit object. It accepts only one plain `git commit -m ...` command; `--amend`, `-a`, clustered short flags, abbreviated dangerous options, compound or wrapped shell commands, command substitutions, arbitrary environment prefixes, global Git options, `-F`/editor messages, and pathspec commits are rejected because they cannot be bound reliably.

@@ -106,7 +106,7 @@ Rules:
 - The reviewer runs with fresh context and sees only the staged diff, request bindings, and repository.
 - `findings` are critical/high and always block. `advisories` are low/nit and never block.
 - A PASS is valid only for the exact branch, HEAD, staged diff, and command. One PASS is consumed by one commit.
-- Each commit MUST change at most **2,000 source lines** (added + deleted). Generated lockfiles, docs, and binary assets do not count toward this limit; split larger work into multiple reviewed commits. The 512 KiB total-diff cap still applies.
+- Prefer at most **2,000 source lines** (added + deleted). Exceeding it is a non-blocking advisory, not a gate failure; generated lockfiles, docs, and binary assets do not count toward this guideline. The 512 KiB total-diff cap remains hard.
 - Do not bypass the gate, edit the reviewer verdict, or edit `.agents/state/` by hand.
 - If review fails, fix the findings, stage the changes, and retry. Re-running an unchanged failed commit is forbidden.
 - `.agents/state/` is local runtime state. Never commit it.
@@ -116,7 +116,7 @@ Allowed exemptions:
 
 - **Skip path:** use `git commit --no-verify` only when the user explicitly asks for an emergency skip, with a reason: `COMMIT_REVIEW_SKIP_REASON="why" git commit --no-verify -m "..."`. Never choose this path yourself.
 - **Documentation exemption:** a commit whose changed paths are all under `docs/` or are root `README*`, `CHANGELOG*`, `LICENSE*`, or `CONTRIBUTING.md` needs no review. `AGENTS.md`, `.opencode/**`, `scripts/**`, `deploy/**`, and `.github/**` are never documentation-exempt.
-- **Split waiver:** a diff above 512 KiB or 2,000 source lines requires the user to send the exact `/commit-review waive split <id> <reason>` prompt named in the denial. The agent must not generate or infer that waiver.
+- **Split waiver:** a diff above 512 KiB requires the user to send the exact `/commit-review waive split <id> <reason>` prompt named in the denial. Source lines above 2,000 are advisory only. The agent must not generate or infer the waiver.
 
 Rejected commit forms: `git commit -a`/`--all`, clustered `-a` flags, `git commit --amend` and its abbreviations, compound/wrapped shell commands, command substitutions, arbitrary environment prefixes (only `COMMIT_REVIEW_SKIP_REASON=...` is allowed), global Git options, `-F`/editor commits, and path-limited commits. Stage exact files and use one plain `git commit -m ...`.
 

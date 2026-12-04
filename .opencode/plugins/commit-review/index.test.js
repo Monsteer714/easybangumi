@@ -686,7 +686,7 @@ test("path-qualified wrappers, aliases, and split words are denied", async () =>
   }
 });
 
-test("a commit above the 2,000-source-line cap asks for a split waiver", async () => {
+test("a commit above the 2,000-source-line guideline enters normal review", async () => {
   const source = Array.from({ length: 2_100 }, (_, index) => `export const value${index} = ${index};`).join("\n");
   const repo = await makeRepoWith({ "src/large.ts": `${source}\n` });
   try {
@@ -694,8 +694,8 @@ test("a commit above the 2,000-source-line cap asks for a split waiver", async (
     const event = commitEvent();
     await hooks.permission(event);
     assert.equal(event.effect, "deny");
-    assert.match(event.message, /2,000-line cap/);
-    assert.match(event.message, /waive split/);
+    assert.match(event.message, /Commit review required/);
+    assert.doesNotMatch(event.message, /waive split/);
   } finally {
     await rm(repo, { recursive: true, force: true });
   }

@@ -178,7 +178,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 ```
 
 首次 commit 被拒绝是正常流程；不要绕过门禁，也不要把 `.agents/state/` 提交进仓库。
-每个 commit 的源代码变更不得超过 2,000 行（新增 + 删除）；生成文件、文档和二进制资源不计入该上限，超过时拆成多个可审查的 commit。
+每个 commit 建议不超过 2,000 行源代码（新增 + 删除）；超过只是非阻塞提示，不阻止提交。512 KiB 总 diff 仍是硬上限，超过需要用户签发 split waiver。生成文件、文档和二进制资源不计入源代码行数。
 仓库已初始化并推送到 [Monsteer714/easybangumi](https://github.com/Monsteer714/easybangumi)。
 
 ---

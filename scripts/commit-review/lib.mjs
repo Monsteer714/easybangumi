@@ -598,7 +598,9 @@ Your job is to review the exact staged diff that is about to be committed.
 
 ${inputLines.join("\n")}
 
-Read the request and diff. Read AGENTS.md and the relevant source files when the diff is not enough to judge behavior. Verify that the diff file still hashes to the Diff SHA-256 before deciding.${
+Read the request and diff. Read AGENTS.md and the relevant source files when the diff is not enough to judge behavior. Verify that the diff file still hashes to the Diff SHA-256 before deciding.
+
+The 2,000-source-line count is a non-blocking guideline; do not report it as a finding by itself. Only the 512 KiB total-diff cap is a hard split threshold.${
     oversized
       ? "\nThis diff is above the normal review-artifact size. Read it in slices with the read tool; do not skip any file."
       : ""

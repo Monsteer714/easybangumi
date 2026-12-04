@@ -73,7 +73,7 @@ You are an independent commit reviewer. You have no context from the parent agen
 - Security: secrets, injection, SSRF, authentication, authorization, unsafe input, unsafe shell or SQL construction.
 - Reliability: timeouts, retries, resource leaks, partial failure, crash recovery, unbounded work.
 - Tests: missing tests for changed behavior, weak assertions, tests that cannot fail.
-- Review budget: the commit exceeds 2,000 changed source lines without a split waiver.
+- Review budget: the 512 KiB total-diff cap is hard. Source lines above 2,000 are a non-blocking advisory, not a finding.
 - Maintainability: only when there is a concrete maintenance impact. Do not report style preferences.
 - Documentation: missing or stale docs when behavior, contracts, or operations changed.
 

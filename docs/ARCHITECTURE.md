@@ -121,7 +121,7 @@ flowchart LR
 1. 前端请求 `/api/episodes/:id/sources`。
 2. API 返回 `{ hlsUrl, poster, subtitles, duration, qualities }` 或 `{ directUrl }`。
 3. hls.js 拉取 `master.m3u8`，分片由 Caddy 直接文件服务。
-4. 播放中每 5 秒 `PUT /api/progress/:episodeId`，本地先合并，服务端幂等 upsert。
+4. 播放中每 5 秒 `PUT /api/progress/:episodeId`，带 `clientUpdatedAt`，本地先合并，服务端按客户端时间戳条件写入。
 
 **入库**：
 1. 前端提交磁力链 → `POST /api/admin/acquisitions`。
@@ -200,7 +200,7 @@ flowchart LR
 - **服务端状态**：番剧、分集、追番、进度、房间、任务 → TanStack Query。
 - **播放器瞬时状态**：currentTime、volume、全屏 → 组件内部 ref/state，不放进全局。
 - **本地 UI 状态**：弹幕开关、筛选条件、主题 → URL 参数或 localStorage。
-- **进度写入**：本地节流 5s + `visibilitychange`/`beforeunload` 强制 flush；服务端按 `(userId, episodeId)` upsert。
+- **进度写入**：本地节流 5s + `visibilitychange`/`beforeunload` 强制 flush；服务端按 `(userId, episodeId)` 和 `clientUpdatedAt` 条件写入。
 
 ### 5.4 播放器要点
 
@@ -344,12 +344,13 @@ model LibraryEntry {
 }
 
 model WatchProgress {
-  userId       String
-  episodeId    String
-  positionSec  Int
-  durationSec  Int
-  completed    Boolean @default(false)
-  updatedAt    DateTime @updatedAt
+  userId          String
+  episodeId       String
+  positionSec     Int
+  durationSec     Int
+  completed       Boolean  @default(false)
+  clientUpdatedAt DateTime @default(now())
+  updatedAt       DateTime @updatedAt
   @@id([userId, episodeId])
   @@index([userId, updatedAt])
 }
@@ -429,7 +430,7 @@ model RoomMessage {
 | PUT | `/api/library/:animeId` | 修改状态 |
 | DELETE | `/api/library/:animeId` | 取消追番 |
 | GET | `/api/progress/continue` | 继续观看列表 |
-| PUT | `/api/progress/:episodeId` | `{ positionSec, durationSec }` |
+| PUT | `/api/progress/:episodeId` | `{ positionSec, durationSec, completed?, clientUpdatedAt? }` |
 | POST | `/api/rooms` | 创建房间 |
 | GET | `/api/rooms` | 公开房间列表 |
 | GET | `/api/rooms/:id` | 房间快照 |
@@ -458,11 +459,11 @@ model RoomMessage {
 
 ### 6.5 进度与追番的一致性
 
-- 进度写入幂等：`upsert`，客户端带 `clientUpdatedAt`，服务端与 `updatedAt` 比较，旧数据不覆盖新数据。
+- 进度写入幂等：客户端带 `clientUpdatedAt`，服务端与 `WatchProgress.clientUpdatedAt` 比较；旧时间戳不覆盖新时间戳（响应返回当前已存储的进度），相同时间戳视为重复写入。未带时间戳的请求按服务端当前时间处理。
 - 完成判定：`positionSec / durationSec >= 0.95` 或播到 `ended`，写 `completed=true`。
 - 追番状态变化只由显式操作或首次播放触发（首次播放自动进 `WATCHING`）。
-- “继续观看”取每个 anime 最新一条进度；列表按 `updatedAt DESC`。
-- 多端并发时以服务端时间为准；不做 CRDT，视频进度不是协同编辑。
+- “继续观看”只取存在 `LibraryEntry` 的 anime 最新一条进度，并排除 `completed` 或 `positionSec / durationSec >= 0.95` 的条目；列表按 `updatedAt DESC`。
+- 多端并发时写入顺序以 `clientUpdatedAt` 为准，展示排序仍用服务端 `updatedAt`；客户端时钟需基本同步，严重偏快的时钟会压制其他设备的写入。不做 CRDT，视频进度不是协同编辑。
 
 ---
 

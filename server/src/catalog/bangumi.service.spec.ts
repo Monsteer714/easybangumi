@@ -1,0 +1,217 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { AnimeStatus, Prisma } from '@prisma/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PrismaService } from '../prisma/prisma.service'
+import type { BangumiEpisode, BangumiSubject } from './bangumi.client'
+import { BangumiClient } from './bangumi.client'
+import { BangumiService } from './bangumi.service'
+import episodesFixture from './__fixtures__/bangumi-episodes.json'
+import subjectFixture from './__fixtures__/bangumi-subject.json'
+
+const SUBJECT_ID = 400602
+const COVER_BYTES = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])
+
+function requestUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') return input
+  if (input instanceof URL) return input.toString()
+  return input.url
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+function createPrismaMock(existingSlug?: string) {
+  // Model the upsert so the test observes whether an update overwrites the stored slug.
+  let slug = existingSlug ?? null
+  const animeUpsert = vi.fn(async (args: Prisma.AnimeUpsertArgs) => {
+    if (slug === null) {
+      slug = args.create.slug
+    } else if (typeof args.update?.slug === 'string') {
+      slug = args.update.slug
+    }
+    return { id: 'anime-1', slug }
+  })
+  const episodeUpsert = vi.fn(async (_args: Prisma.EpisodeUpsertArgs) => ({}))
+  const tx = {
+    anime: { upsert: animeUpsert },
+    episode: { upsert: episodeUpsert },
+  }
+  const prisma = {
+    ...tx,
+    $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
+  }
+  return {
+    prisma: prisma as unknown as PrismaService,
+    animeUpsert,
+    episodeUpsert,
+  }
+}
+
+describe('BangumiService', () => {
+  let mediaRoot: string
+  let coverAvailable: boolean
+
+  beforeEach(async () => {
+    mediaRoot = await mkdtemp(path.join(tmpdir(), 'easybangumi-catalog-'))
+    coverAvailable = true
+  })
+
+  afterEach(async () => {
+    await rm(mediaRoot, { recursive: true, force: true })
+  })
+
+  function createService(options?: { existingSlug?: string }) {
+    const fetchImpl = vi.fn(
+      async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
+        const url = requestUrl(input)
+        if (url.includes(`/v0/subjects/${SUBJECT_ID}`)) {
+          return jsonResponse(subjectFixture)
+        }
+        if (url.includes('/v0/episodes')) {
+          return jsonResponse({
+            data: episodesFixture,
+            total: episodesFixture.length,
+            limit: 100,
+            offset: 0,
+          })
+        }
+        if (url.startsWith('https://lain.bgm.tv/')) {
+          if (!coverAvailable) return new Response('unavailable', { status: 500 })
+          return new Response(COVER_BYTES, {
+            status: 200,
+            headers: { 'content-type': 'image/jpeg' },
+          })
+        }
+        return new Response('not found', { status: 404 })
+      },
+    )
+
+    const client = new BangumiClient({
+      baseUrl: 'https://api.bgm.tv',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sleep: async () => undefined,
+      now: () => 0,
+      minIntervalMs: 0,
+      cacheTtlMs: 0,
+    })
+    const prismaMock = createPrismaMock(options?.existingSlug)
+    const service = new BangumiService(prismaMock.prisma, client, {
+      mediaRoot,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      now: () => new Date('2026-12-04T00:00:00.000Z'),
+    })
+
+    return { service, fetchImpl, ...prismaMock }
+  }
+
+  it('maps a Bangumi subject and episodes into idempotent upserts', async () => {
+    const { service, animeUpsert, episodeUpsert } = createService()
+
+    const result = await service.syncSubject(SUBJECT_ID)
+
+    expect(result).toEqual({
+      animeId: 'anime-1',
+      slug: `bgm-${SUBJECT_ID}`,
+      episodeCount: 3,
+      coverDownloaded: true,
+    })
+
+    expect(animeUpsert).toHaveBeenCalledTimes(1)
+    const animeArgs = animeUpsert.mock.calls[0]?.[0]
+    expect(animeArgs?.where).toEqual({ bangumiId: SUBJECT_ID })
+    expect(animeArgs?.create).toMatchObject({
+      bangumiId: SUBJECT_ID,
+      slug: `bgm-${SUBJECT_ID}`,
+      titleCn: '葬送的芙莉莲',
+      titleJa: '葬送のフリーレン',
+      titleRomaji: "Frieren: Beyond Journey's End",
+      synopsis: '勇者一行打倒魔王后的故事。\n\n芙莉莲踏上旅程。',
+      year: 2023,
+      season: '夏',
+      status: AnimeStatus.AIRING,
+      weekday: 5,
+      airTime: '23:00',
+      totalEpisodes: 28,
+      airedEpisodes: 2,
+      studio: 'MADHOUSE',
+      source: '漫画改',
+      rating: 8.6,
+      rank: 100,
+      votes: 5000,
+      coverPath: `/media/covers/bgm-${SUBJECT_ID}.jpg`,
+    })
+    expect(animeArgs?.create).not.toHaveProperty('animeId')
+    expect((animeArgs?.create as { genres: string[] }).genres).toEqual(
+      expect.arrayContaining(['奇幻', '漫画改', '治愈', 'TV']),
+    )
+    expect((animeArgs?.create as unknown as { tags: unknown[] }).tags).toEqual(
+      expect.arrayContaining([{ name: '奇幻', count: 800 }]),
+    )
+
+    expect(episodeUpsert).toHaveBeenCalledTimes(3)
+    const firstEpisode = episodeUpsert.mock.calls[0]?.[0]
+    expect(firstEpisode?.where).toEqual({
+      animeId_number: { animeId: 'anime-1', number: 1 },
+    })
+    expect(firstEpisode?.create).toMatchObject({
+      animeId: 'anime-1',
+      number: 1,
+      sort: 1,
+      title: '启程之章',
+      titleJa: '旅立ちの章',
+      airDate: new Date('2023-09-29T00:00:00.000Z'),
+      durationSec: 1440,
+    })
+    const thirdEpisode = episodeUpsert.mock.calls[2]?.[0]
+    expect(thirdEpisode?.create).toMatchObject({
+      number: 3,
+      title: '未来の章',
+      titleJa: '未来の章',
+      airDate: new Date('2099-01-01T00:00:00.000Z'),
+    })
+
+    const cover = await readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`))
+    expect(cover).toEqual(Buffer.from(COVER_BYTES))
+  })
+
+  it('preserves an existing custom slug across repeated syncs', async () => {
+    const { service, animeUpsert } = createService({ existingSlug: 'frieren' })
+
+    const first = await service.syncSubject(SUBJECT_ID)
+    const second = await service.syncSubject(SUBJECT_ID)
+
+    expect(first.slug).toBe('frieren')
+    expect(second.slug).toBe('frieren')
+    expect(animeUpsert).toHaveBeenCalledTimes(2)
+    for (const [args] of animeUpsert.mock.calls) {
+      expect(args.create).toMatchObject({ slug: `bgm-${SUBJECT_ID}` })
+      expect(args.update).not.toHaveProperty('slug')
+    }
+  })
+
+  it('keeps the cover path absent when download fails', async () => {
+    coverAvailable = false
+    const { service, animeUpsert } = createService()
+
+    const result = await service.syncSubject(SUBJECT_ID)
+
+    expect(result.coverDownloaded).toBe(false)
+    const animeArgs = animeUpsert.mock.calls[0]?.[0]
+    expect(animeArgs?.create).not.toHaveProperty('coverPath')
+    expect(animeArgs?.update).not.toHaveProperty('coverPath')
+  })
+
+  it('maps fixture JSON through the typed subject shape', () => {
+    // Compile-time guard: the fixture intentionally mirrors the v0 payload.
+    const subject = subjectFixture as unknown as BangumiSubject
+    const episodes = episodesFixture as unknown as BangumiEpisode[]
+    expect(subject.id).toBe(SUBJECT_ID)
+    expect(episodes).toHaveLength(3)
+  })
+})

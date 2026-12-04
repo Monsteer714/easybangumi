@@ -1,0 +1,53 @@
+{
+  "id": 400602,
+  "type": 2,
+  "name": "葬送のフリーレン",
+  "name_cn": "葬送的芙莉莲",
+  "summary": "<p>勇者一行打倒魔王后的故事。</p>\r\n\r\n芙莉莲踏上旅程。",
+  "date": "2023-09-29",
+  "platform": "TV",
+  "eps": 28,
+  "total_episodes": 28,
+  "images": {
+    "large": "https://lain.bgm.tv/pic/cover/l/frieren.jpg",
+    "common": "https://lain.bgm.tv/pic/cover/c/frieren.jpg",
+    "medium": "https://lain.bgm.tv/pic/cover/m/frieren.jpg",
+    "small": "https://lain.bgm.tv/pic/cover/s/frieren.jpg",
+    "grid": "https://lain.bgm.tv/pic/cover/g/frieren.jpg"
+  },
+  "rating": {
+    "rank": 100,
+    "total": 5000,
+    "count": {
+      "10": 100,
+      "9": 200
+    },
+    "score": 8.6
+  },
+  "collection": {
+    "wish": 200,
+    "collect": 2000,
+    "doing": 1000,
+    "on_hold": 20,
+    "dropped": 10
+  },
+  "tags": [
+    { "name": "奇幻", "count": 800 },
+    { "name": "漫画改", "count": 600 },
+    { "name": "治愈", "count": 500 },
+    { "name": "TV", "count": 400 }
+  ],
+  "infobox": [
+    { "key": "放送星期", "value": "星期五" },
+    { "key": "放送时间", "value": "23:00" },
+    { "key": "动画制作", "value": "MADHOUSE" },
+    {
+      "key": "别名",
+      "value": [
+        { "v": "Frieren: Beyond Journey's End" },
+        { "v": "葬送的芙莉莲" }
+      ]
+    },
+    { "key": "原作", "value": "漫画" }
+  ]
+}

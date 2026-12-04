@@ -1,3 +1,47 @@
+import { useEffect } from 'react'
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { AppShell } from './components/AppShell'
+import { LibraryProvider } from './context/LibraryContext'
+import { ToastProvider } from './context/ToastContext'
+import { HomePage } from './pages/HomePage'
+import { BrowsePage } from './pages/BrowsePage'
+import { AnimePage } from './pages/AnimePage'
+import { WatchPage } from './pages/WatchPage'
+import { RoomsPage } from './pages/RoomsPage'
+import { RoomPage } from './pages/RoomPage'
+import { LibraryPage } from './pages/LibraryPage'
+import { ManagePage } from './pages/ManagePage'
+import { NotFoundPage } from './pages/NotFoundPage'
+
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+  return null
+}
+
 export default function App() {
-  return <main className="page">EasyBangumi</main>
+  return (
+    <BrowserRouter>
+      <LibraryProvider>
+        <ToastProvider>
+          <ScrollToTop />
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route index element={<HomePage />} />
+              <Route path="browse" element={<BrowsePage />} />
+              <Route path="anime/:slug" element={<AnimePage />} />
+              <Route path="watch/:slug/:ep" element={<WatchPage />} />
+              <Route path="rooms" element={<RoomsPage />} />
+              <Route path="rooms/:roomId" element={<RoomPage />} />
+              <Route path="library" element={<LibraryPage />} />
+              <Route path="manage" element={<ManagePage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+          </Routes>
+        </ToastProvider>
+      </LibraryProvider>
+    </BrowserRouter>
+  )
 }

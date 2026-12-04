@@ -1,0 +1,1296 @@
+/* ---------- Search extras ---------- */
+
+.search__suggest-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--pink);
+  background: rgba(255, 107, 157, 0.06);
+}
+
+.search__item-rating {
+  color: var(--gold);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.search__all {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--pink-bright);
+  font-size: 11px;
+  text-align: center;
+}
+
+.search__all:hover {
+  color: #ffc0d5;
+}
+
+/* ---------- Sidebar extras ---------- */
+
+.side-watching__empty {
+  padding: 8px 10px;
+  color: var(--muted-dim);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.sidebar__promo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background:
+    linear-gradient(120deg, rgba(255, 107, 157, 0.1), rgba(255, 107, 157, 0.02));
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.sidebar__promo:hover {
+  border-color: rgba(255, 107, 157, 0.25);
+  background:
+    linear-gradient(120deg, rgba(255, 107, 157, 0.16), rgba(255, 107, 157, 0.04));
+}
+
+.sidebar__promo-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--pink-bright);
+  background: rgba(255, 107, 157, 0.12);
+}
+
+.sidebar__promo strong {
+  display: block;
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sidebar__promo small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-dim);
+  font-size: 9.5px;
+}
+
+/* ---------- Anime card ---------- */
+
+.anime-card {
+  min-width: 0;
+}
+
+.anime-card__poster {
+  position: relative;
+  aspect-ratio: 3 / 4.05;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 15px;
+  overflow: hidden;
+  background: #12141d;
+  isolation: isolate;
+}
+
+.anime-card__hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.anime-card__hit img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition:
+    transform 0.65s var(--ease-out),
+    filter 0.35s ease;
+}
+
+.anime-card:hover .anime-card__hit img {
+  transform: scale(1.045);
+  filter: brightness(0.72) saturate(1.05);
+}
+
+.anime-card__badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.76);
+  background: rgba(6, 7, 11, 0.58);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.anime-card__badge.is-live {
+  color: #ffc4d8;
+}
+
+.anime-card__badge.is-live::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--pink);
+  box-shadow: 0 0 6px var(--pink);
+}
+
+.anime-card__rating {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  color: var(--gold);
+  background: rgba(6, 7, 11, 0.58);
+  backdrop-filter: blur(10px);
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.anime-card__rank {
+  position: absolute;
+  top: 35px;
+  left: 8px;
+  z-index: 3;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: rgba(242, 200, 121, 0.8);
+  background: rgba(6, 7, 11, 0.42);
+  font-family: var(--font-display);
+  font-size: 7.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.anime-card__hover {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  opacity: 0;
+  background: linear-gradient(to top, rgba(5, 6, 10, 0.58), transparent 58%);
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+
+.anime-card:hover .anime-card__hover,
+.anime-card:focus-within .anime-card__hover {
+  opacity: 1;
+}
+
+.anime-card:hover .anime-card__play,
+.anime-card:hover .anime-card__follow,
+.anime-card:focus-within .anime-card__play,
+.anime-card:focus-within .anime-card__follow {
+  pointer-events: auto;
+}
+
+.anime-card__play {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: #240b14;
+  background: linear-gradient(135deg, #ffb1c8, #ff6b9d);
+  box-shadow: 0 10px 24px -8px rgba(255, 107, 157, 0.8);
+  transform: translateY(6px) scale(0.9);
+  transition:
+    transform 0.3s var(--ease-spring),
+    box-shadow 0.2s ease;
+}
+
+.anime-card__play svg {
+  margin-left: 2px;
+}
+
+.anime-card:hover .anime-card__play {
+  transform: none;
+}
+
+.anime-card__play:hover {
+  box-shadow: 0 14px 30px -8px rgba(255, 107, 157, 0.95);
+}
+
+.anime-card__follow {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(12, 14, 20, 0.62);
+  backdrop-filter: blur(10px);
+  transform: translateY(6px) scale(0.9);
+  transition:
+    transform 0.3s var(--ease-spring),
+    background 0.2s ease;
+}
+
+.anime-card:hover .anime-card__follow {
+  transform: none;
+}
+
+.anime-card__follow:hover {
+  background: rgba(255, 107, 157, 0.35);
+}
+
+.anime-card__follow.is-followed {
+  color: var(--pink-bright);
+}
+
+.anime-card__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.anime-card__progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--pink-deep), var(--pink-bright));
+}
+
+.anime-card__body {
+  padding: 10px 2px 0;
+}
+
+.anime-card__title {
+  display: block;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.anime-card__title:hover {
+  color: var(--pink-bright);
+}
+
+.anime-card__sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted-dim);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.anime-card__sub span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.anime-card__dot {
+  opacity: 0.5;
+}
+
+.anime-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--muted-dim);
+  font-size: 9px;
+}
+
+.anime-card__meta > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.anime-card__ep {
+  flex: none;
+  color: var(--pink);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+/* ---------- Resume card ---------- */
+
+.resume-card {
+  position: relative;
+  display: block;
+  min-height: 172px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.3s var(--ease-out),
+    border-color 0.25s ease,
+    box-shadow 0.3s ease;
+}
+
+.resume-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.17);
+  box-shadow: 0 22px 45px -24px rgba(0, 0, 0, 0.9);
+}
+
+.resume-card__bg {
+  position: absolute;
+  inset: -18px;
+  z-index: -3;
+  background-size: cover;
+  background-position: center 30%;
+  filter: blur(16px) brightness(0.48) saturate(1.15);
+  transform: scale(1.06);
+  transition: transform 0.6s var(--ease-out);
+}
+
+.resume-card:hover .resume-card__bg {
+  transform: scale(1.11);
+}
+
+.resume-card__shade {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    linear-gradient(90deg, rgba(7, 8, 12, 0.92) 0%, rgba(7, 8, 12, 0.62) 58%, rgba(7, 8, 12, 0.18) 100%),
+    linear-gradient(to top, rgba(7, 8, 12, 0.8), transparent 55%);
+}
+
+.resume-card__ghost {
+  position: absolute;
+  right: 2px;
+  bottom: -34px;
+  z-index: -1;
+  color: rgba(255, 255, 255, 0.065);
+  font-family: var(--font-display);
+  font-size: 142px;
+  font-weight: 800;
+  letter-spacing: -0.08em;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.resume-card__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 172px;
+  padding: 20px 65px 20px 20px;
+}
+
+.resume-card__kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pink-bright);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.resume-card__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--pink);
+  box-shadow: 0 0 7px var(--pink);
+}
+
+.resume-card__content h3 {
+  margin-top: 8px;
+  overflow: hidden;
+  color: #f5f7fb;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume-card__content p {
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 10px;
+}
+
+.resume-card__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 9px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 9.5px;
+  transition: color 0.2s ease;
+}
+
+.resume-card:hover .resume-card__cta {
+  color: var(--pink-bright);
+}
+
+.resume-card__play {
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(10, 12, 18, 0.4);
+  backdrop-filter: blur(10px);
+  transform: translateY(-50%);
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.25s var(--ease-spring);
+}
+
+.resume-card__play svg {
+  margin-left: 2px;
+}
+
+.resume-card:hover .resume-card__play {
+  background: var(--pink);
+  border-color: var(--pink);
+  color: #220a13;
+  transform: translateY(-50%) scale(1.06);
+}
+
+.resume-card__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.resume-card__progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--pink-deep), var(--pink-bright));
+  box-shadow: 0 0 8px rgba(255, 107, 157, 0.6);
+}
+
+/* ---------- Video player ---------- */
+
+.player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 17px;
+  overflow: hidden;
+  background: #040508;
+  outline: none;
+  isolation: isolate;
+  user-select: none;
+  box-shadow: 0 30px 70px -32px rgba(0, 0, 0, 0.9);
+  transition: border-radius 0.2s ease;
+}
+
+.player.is-fullscreen {
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
+
+.player:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 3px;
+  box-shadow:
+    inset 0 0 0 2px var(--pink),
+    0 30px 70px -32px rgba(0, 0, 0, 0.9);
+}
+
+.player.is-idle {
+  cursor: none;
+}
+
+.player__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.player__vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(to top, rgba(0, 0, 0, 0.5), transparent 22%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.32), transparent 16%);
+}
+
+.player__top {
+  position: absolute;
+  top: 13px;
+  left: 13px;
+  right: 13px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.player__top.is-faded {
+  opacity: 0;
+}
+
+.player__top-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.player__source {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.6);
+  background: rgba(5, 6, 9, 0.46);
+  backdrop-filter: blur(12px);
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.player__poster-card {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff;
+  background: #07080d;
+  cursor: pointer;
+  isolation: isolate;
+}
+
+.player__poster-card:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: -4px;
+}
+
+.player__poster-bg {
+  position: absolute;
+  inset: -50px;
+  z-index: -3;
+  background-size: cover;
+  background-position: center 30%;
+  filter: blur(56px) brightness(0.72) saturate(1.35);
+  opacity: 0.45;
+  transform: scale(1.15);
+}
+
+.player__poster-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(560px 320px at 68% 50%, rgba(255, 255, 255, 0.035), transparent 70%),
+    linear-gradient(90deg, rgba(4, 5, 8, 0.74) 0%, rgba(4, 5, 8, 0.44) 52%, rgba(4, 5, 8, 0.5) 100%),
+    linear-gradient(to top, rgba(4, 5, 8, 0.8), transparent 62%);
+}
+
+.player__poster-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.25;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+
+.player__poster-art {
+  position: absolute;
+  top: 50%;
+  right: 7%;
+  z-index: -1;
+  width: 19%;
+  max-width: 168px;
+  aspect-ratio: 3 / 4.12;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 26px 60px -20px rgba(0, 0, 0, 0.95);
+  transform: translateY(-50%) rotate(2.4deg);
+}
+
+.player__poster-resume {
+  position: absolute;
+  top: calc(50% + 47px);
+  left: 50%;
+  z-index: 2;
+  color: rgba(255, 255, 255, 0.48);
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.player__poster-play {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  color: #250c15;
+  background: linear-gradient(135deg, #ffc0d5, #ff6b9d);
+  box-shadow:
+    0 20px 50px -14px rgba(255, 107, 157, 0.7),
+    0 0 0 10px rgba(255, 255, 255, 0.04);
+  transition: transform 0.3s var(--ease-spring);
+}
+
+.player__poster-play svg {
+  margin-left: 3px;
+}
+
+.player__poster-card:hover .player__poster-play {
+  transform: scale(1.07);
+}
+
+.player__poster-text {
+  position: absolute;
+  left: 22px;
+  bottom: 20px;
+  text-align: left;
+}
+
+.player__poster-text strong {
+  display: block;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.player__poster-text small {
+  display: block;
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.45);
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.player__loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(8, 9, 13, 0.68);
+  backdrop-filter: blur(14px);
+  font-size: 10px;
+  transform: translate(-50%, -50%);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.player__error {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--muted);
+  background: rgba(5, 6, 9, 0.88);
+  text-align: center;
+}
+
+.player__error strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.player__error span {
+  margin-bottom: 6px;
+  font-size: 11px;
+}
+
+.player__center-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(9, 11, 16, 0.52);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 36px -10px rgba(0, 0, 0, 0.8);
+  transform: translate(-50%, -50%);
+  transition:
+    background 0.2s ease,
+    transform 0.25s var(--ease-spring);
+}
+
+.player__center-play svg {
+  margin-left: 3px;
+}
+
+.player__center-play:hover {
+  background: var(--pink);
+  border-color: var(--pink);
+  color: #230b14;
+  transform: translate(-50%, -50%) scale(1.05);
+}
+
+.player__ended {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 30px;
+  background:
+    radial-gradient(600px 300px at center, rgba(255, 107, 157, 0.08), transparent),
+    rgba(4, 5, 9, 0.82);
+  backdrop-filter: blur(8px);
+  text-align: center;
+}
+
+.player__ended h3 {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.player__ended p {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.player__ended-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.player__controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 7;
+  padding: 30px 16px 10px;
+  background: linear-gradient(to top, rgba(3, 4, 7, 0.94), rgba(3, 4, 7, 0.4) 62%, transparent);
+  visibility: visible;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease,
+    visibility 0.25s ease;
+}
+
+.player__controls.is-hidden {
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.player__seek-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 16px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.player__seek-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: height 0.15s ease;
+}
+
+.player__seek-wrap:hover .player__seek-track,
+.player__seek-wrap:active .player__seek-track {
+  height: 5px;
+}
+
+.player__seek-buffer,
+.player__seek-played {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.player__seek-buffer {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.player__seek-played {
+  background: linear-gradient(90deg, var(--pink-deep), var(--pink-bright));
+  box-shadow: 0 0 10px rgba(255, 107, 157, 0.45);
+}
+
+.player__seek-thumb {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 107, 157, 0.22);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.15s ease;
+}
+
+.player__seek-wrap:hover .player__seek-thumb,
+.player__seek-wrap:active .player__seek-thumb {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.player__seek-tooltip {
+  position: absolute;
+  bottom: 20px;
+  z-index: 3;
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(8, 9, 13, 0.88);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.player__control-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 3px;
+  color: #fff;
+}
+
+.player__btn {
+  display: grid;
+  place-items: center;
+  width: 33px;
+  height: 33px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.78);
+  transition:
+    color 0.18s ease,
+    background 0.18s ease;
+}
+
+.player__btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.player__btn.is-off {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.player__btn.is-active {
+  color: var(--pink-bright);
+  background: rgba(255, 107, 157, 0.12);
+}
+
+.player__time {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  margin-left: 5px;
+  color: rgba(255, 255, 255, 0.38);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.player__time strong {
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 600;
+}
+
+.player__spacer {
+  flex: 1;
+}
+
+.player__volume {
+  display: flex;
+  align-items: center;
+}
+
+.player__volume-range {
+  width: 0;
+  height: 3px;
+  margin: 0;
+  opacity: 0;
+  overflow: hidden;
+  accent-color: var(--pink);
+  transition:
+    width 0.25s ease,
+    opacity 0.2s ease,
+    margin 0.25s ease;
+  cursor: pointer;
+}
+
+.player__volume:hover .player__volume-range,
+.player__volume-range:focus-visible {
+  width: 60px;
+  margin: 0 8px 0 2px;
+  opacity: 1;
+}
+
+.player__settings {
+  position: relative;
+}
+
+.player__menu {
+  position: absolute;
+  right: -12px;
+  bottom: 42px;
+  z-index: 20;
+  width: 222px;
+  padding: 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: rgba(14, 16, 24, 0.96);
+  box-shadow: 0 22px 50px -18px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(20px);
+  animation: pop-in 0.18s var(--ease-out);
+}
+
+.player__menu-section {
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.player__menu-label {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--muted-dim);
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.player__speeds {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+}
+
+.player__speeds button {
+  height: 24px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 9px;
+}
+
+.player__speeds button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.player__speeds button.is-active {
+  color: #240b14;
+  background: var(--pink);
+  font-weight: 700;
+}
+
+.player__menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 9px;
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.player__menu-row span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.player__menu-row strong {
+  color: var(--text-soft);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.player.is-fullscreen .player__poster-text {
+  left: 4vw;
+  bottom: 4vh;
+}
+
+.player.is-fullscreen .player__controls {
+  padding: 46px 3vw 2vh;
+}
+
+/* ---------- Danmaku ---------- */
+
+.danmaku-layer {
+  position: absolute;
+  inset: 0 0 58px;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.danmaku-item {
+  position: absolute;
+  left: 100%;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.85),
+    0 0 4px rgba(0, 0, 0, 0.6);
+  animation-name: danmaku-move;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+  will-change: transform;
+}
+
+.danmaku-layer.is-paused .danmaku-item {
+  animation-play-state: paused;
+}
+
+@keyframes danmaku-move {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-100vw - 100%));
+  }
+}
+
+.player.is-fullscreen .danmaku-item {
+  font-size: 18px;
+}
+
+@media (max-width: 900px) {
+
+
+
+}
+
+@media (max-width: 760px) {
+
+
+
+
+
+
+
+
+
+  .resume-card__content {
+    padding-right: 62px;
+  }
+}
+
+@media (max-width: 560px) {
+
+
+
+
+
+
+
+
+
+  .anime-card__title {
+    font-size: 12px;
+  }
+
+  .resume-card,
+  .resume-card__content {
+    min-height: 150px;
+  }
+
+  .resume-card__content {
+    padding: 16px 58px 16px 16px;
+  }
+
+  .resume-card__content h3 {
+    font-size: 13.5px;
+  }
+
+  .resume-card__play {
+    right: 14px;
+    width: 34px;
+    height: 34px;
+  }
+
+  .player {
+    border-radius: 12px;
+  }
+
+  .player__controls {
+    padding: 22px 8px 6px;
+  }
+
+  .player__control-row {
+    gap: 0;
+  }
+
+  .player__btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .player__time span {
+    display: none;
+  }
+
+  .player__volume {
+    display: none;
+  }
+
+  .player__pip {
+    display: none;
+  }
+
+  .player__poster-text {
+    left: 14px;
+    bottom: 14px;
+  }
+
+  .player__poster-text strong {
+    font-size: 12px;
+  }
+
+  .player__poster-art {
+    right: 14px;
+    width: 58px;
+    border-radius: 7px;
+  }
+
+  .player__poster-play {
+    width: 52px;
+    height: 52px;
+  }
+
+  .danmaku-layer {
+      bottom: 44px;
+  }
+
+  .danmaku-item {
+    font-size: 11px;
+  }
+}

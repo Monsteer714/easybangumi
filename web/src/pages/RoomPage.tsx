@@ -1,0 +1,392 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  Check,
+  Clock3,
+  Copy,
+  Crown,
+  Link2,
+  MessageSquare,
+  Radio,
+  Send,
+  ShieldCheck,
+  Users,
+  Wifi,
+} from 'lucide-react'
+import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoPlayer'
+import { Avatar } from '../components/Avatar'
+import { getAnime } from '../data/anime'
+import { initialChat, ME } from '../data/mock'
+import { getRoom } from '../lib/rooms'
+import { useRoomSync } from '../lib/useRoomSync'
+import { useToast } from '../context/ToastContext'
+import { useLibrary } from '../context/LibraryContext'
+import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
+import type { ChatMessage } from '../types'
+import { cx, episodeLabel, relativeTime } from '../lib/format'
+
+const ROLE_LABEL: Record<string, string> = {
+  connecting: '正在连接同步',
+  host: '本机同步基准',
+  guest: '同步访客',
+  solo: '单机演示',
+}
+
+export function RoomPage() {
+  const { roomId } = useParams()
+  const room = getRoom(roomId)
+
+  if (!room) {
+    return (
+      <div className="page">
+        <div className="empty-state">
+          <h3>放映室不存在或已经散场</h3>
+          <p>向房主要一个新的邀请码，或者自己开一间。</p>
+          <Link to="/rooms" className="btn btn--primary btn--sm">
+            回到放映室
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  return <RoomContent key={room.id} room={room} />
+}
+
+function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }) {
+  const anime = getAnime(room.animeSlug)
+  const { toast } = useToast()
+  const { saveProgress } = useLibrary()
+  const playerRef = useRef<VideoPlayerHandle>(null)
+  const chatListRef = useRef<HTMLDivElement>(null)
+  const [chatText, setChatText] = useState('')
+
+  const seedMessages = useMemo<ChatMessage[]>(() => {
+    if (!room.custom) return initialChat
+    return [
+      {
+        id: `welcome-${room.id}`,
+        author: '系统',
+        color: '#8d94a6',
+        text: '放映室已创建。把邀请码发给朋友，打开另一个标签页就能测试同步。',
+        time: Date.now(),
+      },
+    ]
+  }, [room.custom, room.id])
+
+  const sync = useRoomSync(room.id, playerRef, seedMessages)
+  const elapsedRaw = (Date.now() - room.startedAt) / 60_000
+  const elapsedMinutes = Math.max(1, Math.round(elapsedRaw))
+  const roomStartTime = room.custom ? 0 : Math.min(elapsedMinutes * 60, 600)
+
+  const members = Array.from(
+    new Map([room.host, ...room.participants, ME].map((person) => [person.name, person])).values(),
+  )
+
+  useEffect(() => {
+    const list = chatListRef.current
+    if (!list) return
+    list.scrollTop = list.scrollHeight
+  }, [sync.messages.length])
+
+  if (!anime) {
+    return (
+      <div className="page">
+        <div className="empty-state">
+          <h3>这场放映的片源不见了</h3>
+          <p>番剧可能已经被移出媒体库。</p>
+          <Link to="/rooms" className="btn btn--ghost btn--sm">
+            返回放映室
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  const episode = anime.episodes.find((item) => item.number === room.episode) ?? anime.episodes[0]
+  if (!episode) return null
+
+  const invitation = `${window.location.origin}/rooms/${room.id} 邀请码 ${room.code}`
+
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(invitation)
+      toast('邀请码和链接已复制')
+    } catch {
+      toast('复制失败，请手动复制邀请码', 'info')
+    }
+  }
+
+  const sendChat = () => {
+    if (!chatText.trim()) return
+    sync.sendChat(chatText)
+    setChatText('')
+  }
+
+  return (
+    <div className="page room-page">
+      <div className="room-topbar">
+        <Link to="/rooms" className="back-link">
+          <ArrowLeft size={14} /> 所有放映室
+        </Link>
+        <div className="room-topbar__right">
+          <span className="room-topbar__code">
+            ROOM · {room.code}
+            <button type="button" onClick={() => void copyInvite()} aria-label="复制邀请码">
+              <Copy size={11} />
+            </button>
+          </span>
+          <Link to={`/watch/${anime.slug}/${episode.number}`} className="room-topbar__link">
+            普通播放页
+          </Link>
+        </div>
+      </div>
+
+      <div className="room-title-row">
+        <div className="room-title-row__main">
+          <div className="eyebrow">Live room · 开场于 {relativeTime(room.startedAt)}</div>
+          <h1>{room.name}</h1>
+          <p>
+            {anime.title} · {episodeLabel(episode.number)}「{episode.title}」 · 房主 {room.host.name}
+          </p>
+        </div>
+        <div className="room-title-row__actions">
+          <span className={cx('room-sync-chip', sync.role === 'host' && 'is-host')}>
+            <i />
+            {ROLE_LABEL[sync.role]}
+            {sync.role === 'guest' && <em>{sync.latency} ms</em>}
+          </span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copyInvite()}>
+            <Link2 size={13} /> 邀请朋友
+          </button>
+        </div>
+      </div>
+
+      <div className="room-stage">
+        <div className="room-stage__main">
+          <div className="room-player">
+            <VideoPlayer
+              ref={playerRef}
+              src={DEMO_HLS}
+              fallbackSrc={DEMO_MP4}
+              poster={anime.cover}
+              title={`${anime.title} · ${episodeLabel(episode.number)}`}
+              startTime={roomStartTime}
+              hideResumeHint
+              sourceLabel="ROOM SYNC · HLS"
+              syncBadge={
+                <span className="player-sync-badge">
+                  <span className={cx('sync-dot', sync.role === 'host' ? 'is-host' : 'is-live')} />
+                  {sync.role === 'host' ? '你的时间轴是基准' : `同步偏差 ${sync.latency}ms`}
+                </span>
+              }
+              danmakuEnabled={false}
+              onPlay={() => {
+                if (!sync.isApplying()) sync.notifyPlay()
+              }}
+              onPause={() => {
+                if (!sync.isApplying()) sync.notifyPause()
+              }}
+              onSeeked={(time) => {
+                if (!sync.isApplying()) sync.notifySeek(time)
+              }}
+              onProgress={(seconds, duration) =>
+                saveProgress(anime.slug, episode.number, seconds, duration)
+              }
+            />
+          </div>
+
+          <div className="room-underbar">
+            <div className="room-underbar__people">
+              <div className="avatar-stack">
+                {members.slice(0, 4).map((person) => (
+                  <Avatar key={person.name} name={person.name} color={person.color} size="sm" />
+                ))}
+              </div>
+              <div>
+                <strong>{members.length} 人正在看</strong>
+                <span>{members.map((person) => person.name).join('、')}</span>
+              </div>
+            </div>
+            <div className="room-underbar__now">
+              <Clock3 size={12} />
+              <span>
+                {elapsedRaw < 1 ? '刚刚开场' : `已放映 ${elapsedMinutes} 分钟`} · 片长约{' '}
+                {Math.round(episode.duration / 60)} 分钟
+              </span>
+            </div>
+            <button type="button" className="room-underbar__invite" onClick={() => void copyInvite()}>
+              <Copy size={12} /> {room.code}
+            </button>
+          </div>
+
+          <div className="room-notice">
+            <Wifi size={14} />
+            <p>
+              <strong>本地演示：</strong>播放、暂停与进度通过 BroadcastChannel 同步；正式版由 WebSocket 房间服务接管。
+            </p>
+          </div>
+        </div>
+
+        <aside className="room-chat">
+          <div className="room-chat__head">
+            <div>
+              <span className="eyebrow">Live chat</span>
+              <h2>
+                <MessageSquare size={15} /> 放映室聊天
+              </h2>
+            </div>
+            <span className="room-chat__online">
+              <i /> {members.length}
+            </span>
+          </div>
+
+          <div className="room-chat__pinned">
+            <SparklePin />
+            <span>
+              本房间固定播放 <strong>{episodeLabel(episode.number)}</strong>，剧透请自觉折叠。
+            </span>
+          </div>
+
+          <div className="room-chat__list" ref={chatListRef}>
+            {sync.messages.map((message) => (
+              <div
+                key={message.id}
+                className={cx(
+                  'chat-message',
+                  message.author === '系统' && 'is-system',
+                  message.self && 'is-self',
+                )}
+              >
+                {message.author !== '系统' && (
+                  <Avatar name={message.author} color={message.color} size="sm" />
+                )}
+                <div className="chat-message__body">
+                  <div className="chat-message__top">
+                    <strong>{message.author === '阿屿' ? '你' : message.author}</strong>
+                    <span>{relativeTime(message.time)}</span>
+                  </div>
+                  <p>{message.text}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <form
+            className="room-chat__form"
+            onSubmit={(event) => {
+              event.preventDefault()
+              sendChat()
+            }}
+          >
+            <input
+              value={chatText}
+              placeholder="说点什么，别剧透…"
+              onChange={(event) => setChatText(event.target.value)}
+              aria-label="发送聊天消息"
+            />
+            <button type="submit" aria-label="发送" disabled={!chatText.trim()}>
+              <Send size={15} />
+            </button>
+          </form>
+        </aside>
+      </div>
+
+      <div className="room-info-grid">
+        <section className="room-info-card panel">
+          <div className="room-info-card__head">
+            <div>
+              <span className="eyebrow">Members</span>
+              <h3>房间成员</h3>
+            </div>
+            <span>
+              <Users size={12} /> {members.length} 人
+            </span>
+          </div>
+          <div className="room-member-list">
+            {members.map((person) => (
+              <div key={person.name} className="room-member">
+                <Avatar name={person.name} color={person.color} />
+                <div>
+                  <strong>{person.name === '阿屿' ? '阿屿（你）' : person.name}</strong>
+                  <span>
+                    {person.name === room.host.name ? (
+                      <>
+                        <Crown size={10} /> 房主
+                      </>
+                    ) : person.name === ME.name ? (
+                      sync.role === 'host' ? '本机同步基准' : '通过邀请加入'
+                    ) : (
+                      '已加入'
+                    )}
+                  </span>
+                </div>
+                <span className="room-member__status">
+                  <i /> 在线
+                </span>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="room-member room-member--invite"
+              onClick={() => void copyInvite()}
+            >
+              <span className="room-member__plus">+</span>
+              <div>
+                <strong>邀请更多朋友</strong>
+                <span>分享链接或邀请码 {room.code}</span>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        <section className="room-info-card panel">
+          <div className="room-info-card__head">
+            <div>
+              <span className="eyebrow">Sync protocol</span>
+              <h3>同步状态</h3>
+            </div>
+            <ShieldCheck size={15} />
+          </div>
+          <div className="sync-metrics">
+            <div>
+              <span>当前偏差</span>
+              <strong>{sync.role === 'host' ? '基准' : `${sync.latency} ms`}</strong>
+            </div>
+            <div>
+              <span>纠偏阈值</span>
+              <strong>800 ms</strong>
+            </div>
+            <div>
+              <span>心跳间隔</span>
+              <strong>2.2 s</strong>
+            </div>
+          </div>
+          <div className="sync-visual">
+            {[18, 34, 22, 52, 28, 40, 24, 60, 30, 44, 26, 48].map((height, index) => (
+              <span key={index} style={{ height }} />
+            ))}
+          </div>
+          <p className="sync-explainer">
+            主持人定期广播权威时间轴；访客偏离超过 0.8 秒时 seek，未超过时保持本地平滑播放。
+            生产环境会在服务端维护 room state，并用 ping 估算单向延迟。
+          </p>
+          <div className="sync-role-row">
+            <Radio size={13} />
+            <span>{ROLE_LABEL[sync.role]}</span>
+            <Check size={12} />
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
+function SparklePin() {
+  return (
+    <span className="pin-icon">
+      <MessageSquare size={11} />
+    </span>
+  )
+}

@@ -19,7 +19,7 @@
 - hls.js for HLS playback; custom CSS with design tokens; no UI framework.
 - Bangumi seed data and local cover assets; no backend in this repository.
 - Node.js 20.19+ and npm.
-- The commit review gate uses Node's built-in test runner and Git.
+- Gate tests use Node's built-in test runner.
 
 ## Project Structure
 
@@ -74,25 +74,25 @@ Every change follows: **understand → design → implement → verify → commi
 ### Design
 
 - For non-trivial work, record the problem, constraints, chosen approach, and tradeoffs in `docs/`.
-- Behavior, contract, or operational changes MUST update the matching doc in the same change; record deliberate limitations.
-- Prefer updating an existing doc; complete setup before irreversible operations.
-- Do not add a production dependency without user approval.
+- Behavior/contract/ops changes MUST update matching docs and record limitations.
+- Prefer existing docs; complete setup before irreversible operations.
+- No production dependency without user approval.
 - Prefer the smallest change that solves the stated problem.
 
 ### Implement
 
-- Keep changes inside the request. Do not perform adjacent refactors.
-- Remove superseded code, styles, comments, and docs in the same change.
-- Comments describe current contracts, not history or the editing process.
-- Never assume a working directory; resolve paths from the repository root.
-- Keep demo-only behavior isolated and visibly labeled. Never present mocks as real functionality.
+- Stay inside the request; no adjacent refactors.
+- Remove superseded code, styles, and docs in the same change.
+- Comments describe current contracts, not history.
+- Resolve paths from the repository root; never assume cwd.
+- Isolate and label demo behavior; never present mocks as production.
 
 ### Verify
 
 - Run `npm run typecheck` and `npm run build` before every commit that changes frontend code.
-- Exercise the affected routes in a browser; check responsive behavior at desktop and mobile widths, console errors, and broken assets.
-- For gate changes, run the gate test command above and add a test for every new binding, failure, or bypass path.
-- Test failure boundaries, not values the test itself constructed.
+- Browser-check affected routes, desktop/mobile, console, and assets.
+- Gate changes: run gate tests and cover every binding, failure, and bypass.
+- Test failure boundaries, not values the test constructed.
 - Report exactly what was verified and what was not. An unverified claim is a defect.
 - Never weaken a test, a check, or the gate to make a change pass.
 
@@ -115,9 +115,9 @@ Allowed exemptions:
 
 - **Skip path:** use `git commit --no-verify` only when the user explicitly asks for an emergency skip, with a reason: `COMMIT_REVIEW_SKIP_REASON="why" git commit --no-verify -m "..."`. Never choose this path yourself.
 - **Documentation exemption:** a commit whose changed paths are all under `docs/` or are root `README*`, `CHANGELOG*`, `LICENSE*`, or `CONTRIBUTING.md` needs no review. `AGENTS.md`, `.opencode/**`, `scripts/**`, `deploy/**`, and `.github/**` are never documentation-exempt.
-- **Split waiver:** a diff above 512 KiB requires the user to send the exact `/commit-review waive split <id> <reason>` prompt named in the denial. The agent must not generate or infer that waiver.
+- **Split waiver:** a diff above 512 KiB or 2,000 source lines requires the user to send the exact `/commit-review waive split <id> <reason>` prompt named in the denial. The agent must not generate or infer that waiver.
 
-Rejected commit forms: `git commit -a`/`--all`, `git commit --amend`, and path-limited commits. Stage exact files and use a plain `git commit -m ...`.
+Rejected commit forms: `git commit -a`/`--all`, clustered short flags containing `-a`, `git commit --amend`, compound shell commands, and path-limited commits. Stage exact files and use a plain `git commit -m ...`.
 
 The gate checks code review, not commit-message prose.
 

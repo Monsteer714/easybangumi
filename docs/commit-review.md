@@ -90,7 +90,7 @@ The first denial is not a failure. It is the normal handoff. The author agent mu
 
 ### 4.1 Oversized diff
 
-The gate does not split the commit and does not split the review artifact automatically. When the staged diff exceeds 512 KiB:
+The gate does not split the commit and does not split the review artifact automatically. When the staged diff exceeds 512 KiB **or 2,000 changed source lines**:
 
 1. The gate writes a pending split request and denies.
 2. The denial names a prompt the user must send:
@@ -100,7 +100,7 @@ The gate does not split the commit and does not split the review artifact automa
 3. The prompt hook validates the request against the current branch, HEAD, diff, and command, records a split waiver, and rewrites the prompt to tell the author to retry the commit.
 4. The retry proceeds to the normal review handoff. The waiver skips only the size check; the reviewer still reviews the full diff, read in slices.
 
-The pending request expires after ten minutes. A waiver is valid for thirty minutes and only for the exact binding. A changed diff requires a new request.
+The pending request expires after ten minutes. A waiver is valid for thirty minutes and only for the exact binding. A changed diff requires a new request. Source-line counts exclude documentation, generated lockfiles, data files, and binary assets.
 
 ## 5. Components
 
@@ -146,7 +146,7 @@ This is the only path that bypasses the split threshold. The agent cannot grant 
 `.opencode/agents/commit-reviewer.md` defines a `subagent`-only agent.
 
 - It has read access to the repository.
-- It may run only a small set of read-only Git commands.
+- It may run only the read-only `shasum`/`sha256sum` commands needed to verify the diff hash; it cannot run Git commands.
 - It cannot read `.env`, private keys, or files outside the repository.
 - It cannot fetch the web, launch another subagent, ask the parent, or load skills.
 - It may write only `.agents/state/commit-review/`.
@@ -224,7 +224,7 @@ A verdict is valid only for the exact review input.
 | --- | --- | --- |
 | `branch` | `git symbolic-ref --short -q HEAD` | Prevents a verdict from another branch |
 | `head` | `git rev-parse HEAD`, or `ROOT` on the first commit | Prevents a verdict from another base |
-| `diff_hash` | SHA-256 of `git diff --cached --no-ext-diff --no-color --binary` | Prevents a verdict from another staged diff |
+| `diff_hash` | SHA-256 of `git diff --cached --no-ext-diff --no-color --binary --no-renames` | Prevents a verdict from another staged diff |
 | `command_hash` | SHA-256 of the exact shell command | Prevents a verdict from another commit command |
 
 The diff is written to `diff.patch` and the reviewer is asked to verify its hash before deciding. The gate revalidates the dossier on the retry.
@@ -274,7 +274,7 @@ A docs-only commit records a `docs` waiver with the changed files and binding, t
 
 ### 7.3 Split waiver
 
-A diff above 512 KiB is not split automatically. The gate writes a pending request and tells the user to choose:
+A diff above 512 KiB **or 2,000 changed source lines** is not split automatically. The gate writes a pending request and tells the user to choose:
 
 - split the commit into smaller commits, or
 - send the waiver prompt:
@@ -331,15 +331,16 @@ flowchart LR
 | Dossier is malformed | Retry is denied with the review task |
 | Dossier binding does not match | Retry is denied with the review task |
 | Reviewer reports `FAIL` | Retry is denied with findings |
-| `git commit -a` | Denied before review; stage explicitly |
+| `git commit -a`, clustered `-a` flags | Denied before review; stage explicitly |
 | `git commit --amend` | Denied before review |
-| Path-limited commit | Denied before review; stage explicitly |
+| Compound shell command with a commit | Denied; run one plain commit command |
+| Path-limited commit or `--pathspec-from-file` | Denied before review; stage explicitly |
 | `--no-verify` without a reason | Denied with the exact skip form |
 | `--no-verify` with a reason | Allowed; `skip` waiver recorded |
 | Documentation-only diff | Allowed; `docs` waiver recorded |
 | Mixed docs and code | Reviewed as code |
-| Diff above 512 KiB, no waiver | Denied with a user waiver prompt |
-| Diff above 512 KiB, waiver present | Reviewed as one oversized diff |
+| Diff above 512 KiB or 2,000 source lines, no waiver | Denied with a user waiver prompt |
+| Diff above 512 KiB or 2,000 source lines, waiver present | Reviewed as one oversized diff |
 | Split waiver request expired | Retry the commit to create a new request |
 | Split waiver binding changed | Rejected; retry the commit for a new request |
 | Empty staged diff | Allowed; Git reports the empty commit |
@@ -371,10 +372,10 @@ The boxlite design tracks repeated `FAIL` cycles, reflections, referees, and a d
 
 - The gate only runs inside OpenCode. A human or another agent can commit from a terminal and bypass it.
 - The reviewer is an LLM. It can miss a bug or report a false positive.
-- The diff cap is 512 KiB. Larger commits need a user-issued split waiver and are reviewed as one oversized diff.
+- The diff cap is 512 KiB and the source-line cap is 2,000. Larger commits need a user-issued split waiver and are reviewed as one oversized diff.
 - `--no-verify` skips review entirely. It requires a reason and leaves a local waiver, but it is still a bypass.
 - Documentation-only commits are exempt automatically. The docs allowlist is intentionally narrow.
-- The gate reviews the staged diff, not the final commit object. `--amend`, `-a`, and pathspec commits are rejected because they cannot be bound reliably.
+- The gate reviews the staged diff, not the final commit object. `--amend`, `-a`, clustered short flags, compound shell commands, and pathspec commits are rejected because they cannot be bound reliably.
 - The gate does not review commit message quality, author identity, signatures, or generated code provenance.
 - The state directory is local and not tamper-evident. Waivers are evidence, not signed approvals.
 - A stale PASS is rejected after five hours. A split waiver expires after thirty minutes. The author must re-review.
@@ -394,7 +395,7 @@ The boxlite design tracks repeated `FAIL` cycles, reflections, referees, and a d
 The gate has two test layers:
 
 - `scripts/commit-review/lib.test.mjs` covers command parsing, skip detection, docs classification, diff binding, dossier validation, and message formatting.
-- `.opencode/plugins/commit-review/index.test.js` covers the OpenCode adapter with fake permission and prompt hooks. It exercises the first denial, the task file, PASS consumption, FAIL denial, binding mismatch, unsupported commands, recursion protection, `--no-verify` skip, docs exemption, mixed docs/code, and the user-issued split waiver.
+- `.opencode/plugins/commit-review/index.test.js` covers the OpenCode adapter with fake permission and prompt hooks. It exercises the first denial, the task file, PASS consumption, FAIL denial, binding mismatch, unsupported commands, recursion protection, `--no-verify` skip, docs exemption, mixed docs/code, compound-command rejection, and the user-issued split waiver.
 
 Run them with:
 

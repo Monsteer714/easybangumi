@@ -293,6 +293,38 @@ test("mixed documentation and code still requires review", async () => {
   }
 });
 
+
+test("compound shell commands containing a commit are rejected", async () => {
+  const repo = await makeRepo();
+  try {
+    const hooks = await setup(repo);
+    const event = {
+      ...commitEvent(),
+      resources: ['git add src/index.ts && git commit -m "feat: add index"'],
+    };
+    await hooks.permission(event);
+    assert.equal(event.effect, "deny");
+    assert.match(event.message, /only command|only one/i);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+test("a commit above the 2,000-source-line cap asks for a split waiver", async () => {
+  const source = Array.from({ length: 2_100 }, (_, index) => `export const value${index} = ${index};`).join("\n");
+  const repo = await makeRepoWith({ "src/large.ts": `${source}\n` });
+  try {
+    const hooks = await setup(repo);
+    const event = commitEvent();
+    await hooks.permission(event);
+    assert.equal(event.effect, "deny");
+    assert.match(event.message, /2,000-line cap/);
+    assert.match(event.message, /waive split/);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
 test("an oversized commit asks the user for a split waiver, then reviews", async () => {
   const repo = await makeRepoWith({
     "a.txt": "a".repeat(300 * 1024),

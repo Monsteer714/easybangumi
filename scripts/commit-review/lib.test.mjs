@@ -8,6 +8,7 @@ import test from "node:test";
 import {
   assessCommitCommand,
   computeBinding,
+  countSourceLines,
   formatReviewMessage,
   hasNoVerify,
   isDocsOnly,
@@ -15,8 +16,14 @@ import {
   isGitCommit,
   parseSkipReason,
   sha256,
+  splitShellSegments,
   validateDossier,
 } from "./lib.mjs";
+
+test("shell splitting respects quoted separators", () => {
+  assert.equal(splitShellSegments('git commit -m "feat: a; b"').length, 1);
+  assert.equal(splitShellSegments('git add . && git commit -m "feat: a"').length, 2);
+});
 
 test("isGitCommit recognizes commit invocations and ignores lookalikes", () => {
   assert.equal(isGitCommit('git commit -m "feat: add API"'), true);
@@ -31,11 +38,23 @@ test("isGitCommit recognizes commit invocations and ignores lookalikes", () => {
 test("assessCommitCommand rejects commit forms the gate cannot bind", () => {
   assert.deepEqual(assessCommitCommand('git commit -m "fix"'), { ok: true });
   assert.equal(assessCommitCommand('git commit -am "fix"').ok, false);
+  assert.equal(assessCommitCommand('git commit -na -m "fix"').ok, false);
+  assert.equal(assessCommitCommand('git commit -qa -m "fix"').ok, false);
   assert.equal(assessCommitCommand('git commit --all -m "fix"').ok, false);
   assert.equal(assessCommitCommand("git commit --amend --no-edit").ok, false);
   assert.equal(assessCommitCommand("git commit src/App.tsx").ok, false);
   assert.equal(assessCommitCommand("git commit -- src/App.tsx").ok, false);
+  assert.equal(assessCommitCommand("git commit --pathspec-from-file=paths.txt -m x").ok, false);
+  assert.equal(assessCommitCommand("git commit --pathspec-from-file paths.txt -m x").ok, false);
+  assert.equal(assessCommitCommand("git commit --only src/App.tsx -m x").ok, false);
   assert.deepEqual(assessCommitCommand("git commit --dry-run"), { ok: true, skipped: true });
+});
+
+test("global Git options with separate values still expose the commit", () => {
+  assert.equal(isGitCommit("git --git-dir .git commit -m x"), true);
+  assert.equal(isGitCommit("git --work-tree . commit -m x"), true);
+  assert.equal(isGitCommit("git -C repo commit -m x"), true);
+  assert.deepEqual(assessCommitCommand("git --git-dir .git commit -m x"), { ok: true });
 });
 
 test("computeBinding binds the staged diff and hashes it", async () => {
@@ -54,6 +73,9 @@ test("computeBinding binds the staged diff and hashes it", async () => {
     assert.match(binding.commandHash, /^[0-9a-f]{64}$/);
     assert.match(binding.diff, /index\.ts/);
     assert.equal(binding.diffHash, sha256(binding.diff));
+    const other = computeBinding(repo, 'git commit -m "feat: different"');
+    assert.notEqual(binding.commandHash, other.commandHash);
+    assert.equal(binding.commandHash, sha256('git commit -m "feat: add index"'));
   } finally {
     await rm(repo, { recursive: true, force: true });
   }
@@ -127,12 +149,43 @@ test("formatReviewMessage keeps advisories non-blocking", () => {
 test("skip path requires --no-verify and an explicit reason", () => {
   assert.equal(hasNoVerify('git commit --no-verify -m "skip"'), true);
   assert.equal(hasNoVerify('git commit -n -m "skip"'), true);
+  assert.equal(hasNoVerify('git commit -na -m "skip"'), true);
   assert.equal(hasNoVerify('git commit -m "skip"'), false);
+  assert.equal(hasNoVerify('git commit -m "-n"'), false);
   assert.equal(
     parseSkipReason('COMMIT_REVIEW_SKIP_REASON="emergency rollback" git commit --no-verify -m x'),
     "emergency rollback",
   );
   assert.equal(parseSkipReason('git commit --no-verify -m x'), "");
+  assert.equal(
+    parseSkipReason('git commit --no-verify -m "COMMIT_REVIEW_SKIP_REASON=not-a-waiver"'),
+    "",
+  );
+});
+
+test("source-line counting excludes docs, lockfiles, data, and binary assets", () => {
+  const diff = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "+const a = 1",
+    "-const old = 1",
+    "diff --git a/src/style.css b/src/style.css",
+    "--- a/src/style.css",
+    "+++ b/src/style.css",
+    "+.a { color: red; }",
+    "diff --git a/README.md b/README.md",
+    "--- a/README.md",
+    "+++ b/README.md",
+    "+docs",
+    "diff --git a/package-lock.json b/package-lock.json",
+    "--- a/package-lock.json",
+    "+++ b/package-lock.json",
+    "+lock",
+    "diff --git a/public/a.png b/public/a.png",
+    "Binary files a/public/a.png and b/public/a.png differ",
+  ].join("\n");
+  assert.equal(countSourceLines(diff), 3);
 });
 
 test("documentation paths are a narrow allowlist", () => {

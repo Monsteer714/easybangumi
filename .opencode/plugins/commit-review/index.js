@@ -4,16 +4,20 @@ import path from "node:path";
 
 import {
   MAX_DIFF_BYTES,
+  MAX_SOURCE_LINES,
   REVIEW_AGENT,
   STATE_DIR,
   assessCommitCommand,
   buildPrompt,
   computeBinding,
+  countSourceLines,
   formatReviewMessage,
+  gitCommitInvocations,
   hasNoVerify,
   isDocsOnly,
   isGitCommit,
   parseSkipReason,
+  splitShellSegments,
   validateDossier,
 } from "../../../scripts/commit-review/lib.mjs";
 
@@ -216,10 +220,18 @@ async function readPendingSplitRequest(repoRoot, id) {
   }
 }
 
-function splitPromptMessage(id, diffBytes) {
+function splitPromptMessage(id, diffBytes, sourceLines) {
+  const reasons = [];
+  if (diffBytes > MAX_DIFF_BYTES) {
+    reasons.push(`the staged diff is ${diffBytes.toLocaleString("en-US")} bytes, above the ${MAX_DIFF_BYTES.toLocaleString("en-US")}-byte cap`);
+  }
+  if (sourceLines > MAX_SOURCE_LINES) {
+    reasons.push(
+      `the staged diff changes ${sourceLines.toLocaleString("en-US")} source lines, above the ${MAX_SOURCE_LINES.toLocaleString("en-US")}-line cap`,
+    );
+  }
   return [
-    `Commit review gate: the staged diff is ${diffBytes} bytes, above the ` +
-      `${MAX_DIFF_BYTES}-byte split threshold.`,
+    `Commit review gate: ${reasons.join("; ") || "the staged diff is too large"}. This exceeds the split threshold.`,
     "",
     "Option A: split the commit into smaller commits and review each one.",
     "Option B: have the user send this prompt to waive the split check for this exact diff:",
@@ -305,11 +317,12 @@ async function gateCommit(event, command, repoRoot) {
   }
 
   const diffBytes = Buffer.byteLength(binding.diff, "utf8");
-  if (diffBytes > MAX_DIFF_BYTES) {
+  const sourceLines = countSourceLines(binding.diff);
+  if (diffBytes > MAX_DIFF_BYTES || sourceLines > MAX_SOURCE_LINES) {
     const waiver = await findSplitWaiver(repoRoot, binding);
     if (!waiver) {
       const pending = await writePendingSplitRequest(repoRoot, binding, command);
-      return deny(event, splitPromptMessage(pending.id, diffBytes));
+      return deny(event, splitPromptMessage(pending.id, diffBytes, sourceLines));
     }
     const review = await writeReviewTask(repoRoot, binding, command, { oversized: true });
     return deny(event, handoffMessage(review));
@@ -386,8 +399,24 @@ export default {
       if (event.action !== "shell") return;
       if (event.agent === REVIEW_AGENT) return;
 
-      const command = (event.resources ?? []).find((resource) => isGitCommit(resource));
-      if (!command) return;
+      const commands = (event.resources ?? []).filter((resource) => isGitCommit(resource));
+      if (commands.length === 0) return;
+      if (commands.length > 1) {
+        deny(
+          event,
+          "Commit review gate: only one git commit is allowed per shell request. Run each commit as a separate command.",
+        );
+        return;
+      }
+
+      const command = commands[0];
+      if (splitShellSegments(command).length !== 1 || gitCommitInvocations(command).length !== 1) {
+        deny(
+          event,
+          "Commit review gate: a commit must be the only command in its shell request. Stage files first, then run a plain `git commit -m ...`.",
+        );
+        return;
+      }
 
       const repoRoot = ctx.location?.directory;
       if (!repoRoot) {

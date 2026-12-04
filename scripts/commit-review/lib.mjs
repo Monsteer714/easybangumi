@@ -6,6 +6,7 @@ export const REVIEW_AGENT = "commit-reviewer";
 export const STATE_DIR = ".agents/state/commit-review";
 export const DEFAULT_TIMEOUT_MS = 300_000;
 export const MAX_DIFF_BYTES = 512 * 1024;
+export const MAX_SOURCE_LINES = 2_000;
 export const MAX_ITEMS = 32;
 export const MAX_ITEM_CHARS = 512;
 
@@ -27,16 +28,114 @@ const VALUE_FLAGS = new Set([
   "--trailer",
 ]);
 
+const GLOBAL_VALUE_FLAGS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+  "--exec-path",
+  "--super-prefix",
+  "--attr-source",
+]);
+
+const PATH_LIMITING_FLAGS = new Set([
+  "--pathspec-from-file",
+  "--pathspec-file-nul",
+  "--only",
+  "-o",
+  "--include",
+  "-i",
+  "--patch",
+  "-p",
+  "--interactive",
+]);
+
+const SOURCE_EXTENSIONS = new Set([
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".ts",
+  ".tsx",
+  ".css",
+  ".scss",
+  ".sass",
+  ".html",
+  ".prisma",
+  ".sql",
+  ".sh",
+  ".bash",
+  ".yml",
+  ".yaml",
+  ".go",
+  ".rs",
+  ".py",
+]);
+
 export function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
 export function splitShellSegments(command) {
-  return String(command ?? "")
-    .replace(/\\\r?\n/g, " ")
-    .split(/\r?\n|;|&&|\|\||\|/)
-    .map((segment) => segment.trim())
-    .filter(Boolean);
+  const segments = [];
+  let current = "";
+  let quote = null;
+  let escaped = false;
+  const text = String(command ?? "").replace(/\\\r?\n/g, " ");
+
+  const flush = () => {
+    const value = current.trim();
+    if (value) segments.push(value);
+    current = "";
+  };
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (escaped) {
+      current += char;
+      escaped = false;
+      continue;
+    }
+    if (char === "\\") {
+      current += char;
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      current += char;
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      current += char;
+      quote = char;
+      continue;
+    }
+    if (char === "\n" || char === "\r" || char === ";") {
+      flush();
+      continue;
+    }
+    if (char === "&" && text[index + 1] === "&") {
+      flush();
+      index += 1;
+      continue;
+    }
+    if (char === "|" && text[index + 1] === "|") {
+      flush();
+      index += 1;
+      continue;
+    }
+    if (char === "|") {
+      flush();
+      continue;
+    }
+    current += char;
+  }
+
+  flush();
+  return segments;
 }
 
 /**
@@ -85,27 +184,75 @@ export function shellWords(segment) {
   return words;
 }
 
-/**
- * Return the arguments after `git commit`, or null when the command is not a
- * commit invocation. This intentionally accepts only simple command segments;
- * the host scanner is responsible for splitting compound commands.
- */
-export function gitCommitArgs(command) {
-  for (const segment of splitShellSegments(command)) {
-    const words = shellWords(segment);
-    let index = 0;
-    while (index < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index])) {
-      index += 1;
-    }
-    if (words[index] !== "git") continue;
+function argsForGitSegment(words) {
+  let index = 0;
+  while (index < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index])) {
     index += 1;
-    while (index < words.length && words[index].startsWith("-")) {
-      if (words[index] === "-C" || words[index] === "-c") index += 2;
+  }
+  if (words[index] !== "git") return null;
+  index += 1;
+
+  while (index < words.length) {
+    const token = words[index];
+    if (token === "commit") return words.slice(index + 1);
+    if (token === "--") return null;
+    if (token.startsWith("--")) {
+      if (GLOBAL_VALUE_FLAGS.has(token)) index += 2;
       else index += 1;
+      continue;
     }
-    if (words[index] === "commit") return words.slice(index + 1);
+    if (token.startsWith("-")) {
+      if (GLOBAL_VALUE_FLAGS.has(token)) index += 2;
+      else index += 1;
+      continue;
+    }
+    return null;
   }
   return null;
+}
+
+/**
+ * Return every commit invocation in a shell command. Compound commands are
+ * rejected by the gate, but the parser exposes all invocations so callers can
+ * detect attempts to hide a second commit behind the first.
+ */
+export function gitCommitInvocations(command) {
+  const invocations = [];
+  for (const segment of splitShellSegments(command)) {
+    const args = argsForGitSegment(shellWords(segment));
+    if (args !== null) invocations.push(args);
+  }
+  return invocations;
+}
+
+/**
+ * Return the arguments after `git commit`, or null when the command is not a
+ * commit invocation.
+ */
+export function gitCommitArgs(command) {
+  return gitCommitInvocations(command)[0] ?? null;
+}
+
+function shortFlags(args) {
+  const flags = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "--") break;
+    if (arg.startsWith("--")) {
+      if (VALUE_FLAGS.has(arg)) index += 1;
+      continue;
+    }
+    if (!arg.startsWith("-") || arg.length < 2) continue;
+    if (VALUE_FLAGS.has(arg)) {
+      index += 1;
+      continue;
+    }
+    const cluster = arg.slice(1);
+    // `-mfoo` carries its value in the same token; do not inspect the value.
+    if (VALUE_FLAGS.has(`-${cluster[0]}`)) continue;
+    flags.push(...cluster.split(""));
+  }
+  return flags;
 }
 
 export function isGitCommit(command) {
@@ -119,19 +266,24 @@ export function isGitCommit(command) {
 
 export function hasNoVerify(command) {
   const args = gitCommitArgs(command);
-  return Boolean(args && (args.includes("--no-verify") || args.includes("-n")));
+  return Boolean(args && (args.includes("--no-verify") || shortFlags(args).includes("n")));
 }
 
 /**
- * Read an explicit skip reason from the command, for example:
- *   COMMIT_REVIEW_SKIP_REASON="emergency rollback" git commit --no-verify -m ...
+ * Read an explicit skip reason from the command. Only environment assignments
+ * before `git` are accepted; text in the commit message is not a waiver.
  */
 export function parseSkipReason(command) {
   for (const segment of splitShellSegments(command)) {
-    for (const word of shellWords(segment)) {
-      const match = word.match(/^COMMIT_REVIEW_SKIP_REASON=(.*)$/s);
+    const words = shellWords(segment);
+    let index = 0;
+    while (index < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index])) {
+      const match = words[index].match(/^COMMIT_REVIEW_SKIP_REASON=(.*)$/s);
       if (match && match[1].trim()) return match[1].trim();
+      index += 1;
     }
+    if (words[index] !== "git") continue;
+    if (argsForGitSegment(words) !== null) return "";
   }
   return "";
 }
@@ -162,16 +314,61 @@ export function isDocsOnly(files) {
   return Array.isArray(files) && files.length > 0 && files.every(isDocumentationPath);
 }
 
+function isSourcePath(file) {
+  const lower = String(file).toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  if (dot < 0) return false;
+  if (lower.endsWith("package-lock.json") || lower.endsWith("pnpm-lock.yaml")) return false;
+  return SOURCE_EXTENSIONS.has(lower.slice(dot));
+}
+
+/**
+ * Count added and deleted source lines in a unified diff. Documentation,
+ * lockfiles, data files, and binary assets are excluded from the review budget.
+ */
+export function countSourceLines(diff) {
+  let currentFile = null;
+  let lines = 0;
+  for (const line of String(diff ?? "").split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      const match = line.match(/\sb\/(.+)$/);
+      currentFile = match ? match[1] : null;
+      continue;
+    }
+    if (line.startsWith("+++ ")) {
+      const value = line.slice(4).trim();
+      if (value !== "/dev/null") currentFile = value.replace(/^b\//, "");
+      continue;
+    }
+    if (!currentFile || !isSourcePath(currentFile)) continue;
+    if (line.startsWith("+") && !line.startsWith("+++")) lines += 1;
+    else if (line.startsWith("-") && !line.startsWith("---")) lines += 1;
+  }
+  return lines;
+}
+
 /**
  * Reject commit forms the review cannot bind to the staged diff.
  */
+function pathLimited(reason = "Path-limited commits are not supported by the review gate. Stage the exact files with `git add` and retry.") {
+  return { ok: false, reason };
+}
+
 export function assessCommitCommand(command) {
-  const args = gitCommitArgs(command);
-  if (!args) return { ok: false, reason: "not a git commit command" };
+  const invocations = gitCommitInvocations(command);
+  if (invocations.length === 0) return { ok: false, reason: "not a git commit command" };
+  if (invocations.length > 1) {
+    return {
+      ok: false,
+      reason:
+        "Only one git commit is allowed per shell command. Split compound commits into separate reviewed commands.",
+    };
+  }
+  const args = invocations[0];
   if (args.includes("--dry-run") || args.includes("--help") || args.includes("-h")) {
     return { ok: true, skipped: true };
   }
-  if (args.some((arg) => arg === "-a" || arg === "--all" || /^-a[a-zA-Z]+$/.test(arg))) {
+  if (args.includes("--all") || shortFlags(args).includes("a")) {
     return {
       ok: false,
       reason:
@@ -187,27 +384,26 @@ export function assessCommitCommand(command) {
   }
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (arg === "--") {
-      return {
-        ok: false,
-        reason:
-          "Path-limited commits are not supported by the review gate. Stage the exact files with `git add` and retry.",
-      };
-    }
+    if (arg === "--") return pathLimited();
     if (arg.startsWith("--")) {
+      const option = arg.split("=", 1)[0];
+      if (PATH_LIMITING_FLAGS.has(option)) return pathLimited();
       if (arg.includes("=")) continue;
       if (VALUE_FLAGS.has(arg)) index += 1;
       continue;
     }
     if (arg.startsWith("-")) {
-      if (VALUE_FLAGS.has(arg)) index += 1;
+      if (VALUE_FLAGS.has(arg)) {
+        index += 1;
+        continue;
+      }
+      const cluster = arg.slice(1);
+      if (cluster.split("").some((flag) => ["o", "i", "p"].includes(flag))) {
+        return pathLimited();
+      }
       continue;
     }
-    return {
-      ok: false,
-      reason:
-        "Path-limited commits are not supported by the review gate. Stage the exact files with `git add` and retry.",
-    };
+    return pathLimited();
   }
   return { ok: true };
 }

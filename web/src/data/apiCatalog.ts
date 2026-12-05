@@ -91,12 +91,13 @@ export function mapCatalogItems(
 export function mapAnimeDetail(detail: ApiAnimeDetail, seedBySlug: Map<string, Anime>): Anime {
   const seed = seedBySlug.get(detail.slug)
   const base = mapCatalogItem(detail, seed, 0)
+  const fallbackDuration = base.duration > 0 ? base.duration * 60 : 1440
   return {
     ...base,
     synopsis: detail.synopsis ?? base.synopsis,
     totalEpisodes: detail.totalEpisodes ?? base.totalEpisodes,
     episodes: [...detail.episodes]
       .sort((left, right) => left.number - right.number)
-      .map((episode) => mapEpisode(episode, base.duration)),
+      .map((episode) => mapEpisode(episode, fallbackDuration)),
   }
 }

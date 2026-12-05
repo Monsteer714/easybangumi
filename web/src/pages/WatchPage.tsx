@@ -19,9 +19,12 @@ import {
 import type { Anime, DanmakuItem } from '../types'
 import type { ApiPlaybackReady } from '../api/types'
 import { ApiError } from '../api/client'
+import { getAnime as fetchAnimeDetail } from '../api/catalog'
 import { getPlaybackByAnimeEpisode } from '../api/playback'
 import { saveProgress as saveProgressApi } from '../api/library'
-import { getAnime, isEpisodeAvailable } from '../data/anime'
+import { useCatalog } from '../context/CatalogContext'
+import { mapAnimeDetail } from '../data/apiCatalog'
+import { animeMap, getAnime as getSeedAnime, isEpisodeAvailable } from '../data/anime'
 import { FRIENDS, mockComments, mockDanmaku } from '../data/mock'
 import { useAuth } from '../context/AuthContext'
 import { useLibrary } from '../context/LibraryContext'
@@ -39,10 +42,52 @@ import {
 
 export function WatchPage() {
   const { slug, ep } = useParams()
-  const anime = getAnime(slug)
+  const { items } = useCatalog()
+  const fallback = items.find((item) => item.slug === slug) ?? getSeedAnime(slug)
+  const [remote, setRemote] = useState<Anime | null>(null)
+  const [detailLoading, setDetailLoading] = useState(Boolean(slug))
+  const anime = remote?.slug === slug ? remote : fallback
   const episodeNumber = Number(ep)
 
+  useEffect(() => {
+    setRemote(null)
+    setDetailLoading(Boolean(slug))
+    if (!slug) {
+      setDetailLoading(false)
+      return
+    }
+    let active = true
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 8_000)
+    fetchAnimeDetail(slug, controller.signal)
+      .then((detail) => {
+        if (active) setRemote(mapAnimeDetail(detail, animeMap))
+      })
+      .catch(() => {
+        if (active) setRemote(null)
+      })
+      .finally(() => {
+        window.clearTimeout(timer)
+        if (active) setDetailLoading(false)
+      })
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [slug])
+
   if (!anime) {
+    if (detailLoading) {
+      return (
+        <div className="page">
+          <div className="empty-state">
+            <h3>正在加载番剧…</h3>
+            <p>正在从目录读取分集信息。</p>
+          </div>
+        </div>
+      )
+    }
     return (
       <div className="page">
         <div className="empty-state">
@@ -75,7 +120,9 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   >('demo')
   const lastApiSave = useRef(0)
   const userId = user?.id
-  const episode = anime.episodes.find((item) => item.number === episodeNumber)
+  const episode = Number.isFinite(episodeNumber)
+    ? anime.episodes.find((item) => item.number === episodeNumber)
+    : undefined
   const available = episode ? isEpisodeAvailable(anime, episode.number) : false
 
   useEffect(() => {
@@ -115,7 +162,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [anime.slug, episodeNumber, userId, refresh, episode, available])
+  }, [anime.slug, episodeNumber, userId, refresh, available])
 
   const saved = progressFor(anime.slug, episodeNumber)
   const [initialStart, setInitialStart] = useState(0)

@@ -13,6 +13,7 @@ import type {
   ConfirmMatchInput,
   CreateFeedInput,
   CreateMagnetInput,
+  RssItemListQuery,
   TaskListQuery,
   UpdateFeedInput,
 } from './dto'
@@ -30,6 +31,32 @@ export interface TaskListResult {
 export interface DeleteResult {
   id: string
   deleted: true
+}
+
+export interface RssItemListResult {
+  items: Array<{
+    id: string
+    feedId: string
+    feedName: string
+    title: string
+    parsedTitle: string | null
+    season: number | null
+    episode: number | null
+    state: string
+    error: string | null
+    matchConfidence: number | null
+    animeId: string | null
+    animeTitle: string | null
+    animeSlug: string | null
+    taskId: string | null
+    taskState: string | null
+    createdAt: Date
+    updatedAt: Date
+  }>
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
 }
 
 export interface AcquisitionStats {
@@ -209,6 +236,7 @@ export class AcquisitionsService {
         episodeId: episode.id,
         matchedEpisode: episode.number,
         matchConfidence: 1,
+        matchSource: 'MANUAL',
         needsReview: false,
         error: null,
         state,
@@ -224,9 +252,19 @@ export class AcquisitionsService {
 
   async createFeed(input: CreateFeedInput): Promise<RssFeed> {
     const url = assertPublicHttpUrl(input.url, 'RSS feed URL').toString()
+    if (input.animeId) await this.assertAnimeExists(input.animeId)
     try {
       return await this.prisma.rssFeed.create({
-        data: { name: input.name.trim(), url },
+        data: {
+          name: input.name.trim(),
+          url,
+          kind: input.animeId ? 'SINGLE' : input.kind,
+          autoImport: input.autoImport,
+          episodeOffset: input.episodeOffset,
+          ...(input.animeId
+            ? { anime: { connect: { id: input.animeId } } }
+            : {}),
+        },
       })
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -239,6 +277,7 @@ export class AcquisitionsService {
   async updateFeed(id: string, input: UpdateFeedInput): Promise<RssFeed> {
     const feed = await this.prisma.rssFeed.findUnique({ where: { id } })
     if (!feed) throw new NotFoundException('RSS feed not found')
+    if (input.animeId) await this.assertAnimeExists(input.animeId)
 
     const data: Prisma.RssFeedUpdateInput = {}
     if (input.name !== undefined) data.name = input.name.trim()
@@ -246,6 +285,17 @@ export class AcquisitionsService {
       data.url = assertPublicHttpUrl(input.url, 'RSS feed URL').toString()
     }
     if (input.active !== undefined) data.active = input.active
+    if (input.kind !== undefined) data.kind = input.kind
+    if (input.autoImport !== undefined) data.autoImport = input.autoImport
+    if (input.episodeOffset !== undefined) data.episodeOffset = input.episodeOffset
+    if (input.animeId !== undefined) {
+      if (input.animeId) {
+        data.anime = { connect: { id: input.animeId } }
+        if (input.kind === undefined) data.kind = 'SINGLE'
+      } else {
+        data.anime = { disconnect: true }
+      }
+    }
 
     try {
       return await this.prisma.rssFeed.update({ where: { id }, data })
@@ -264,8 +314,68 @@ export class AcquisitionsService {
     return { id, deleted: true }
   }
 
-  syncFeed(feedId?: string): Promise<RssSyncSummary> {
-    return this.rss.syncFeed(feedId)
+  syncFeed(feedId?: string, limit?: number): Promise<RssSyncSummary> {
+    return this.rss.syncFeed(feedId, limit)
+  }
+
+  async listRssItems(query: RssItemListQuery): Promise<RssItemListResult> {
+    const page = Math.max(1, Math.trunc(query.page))
+    const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize)))
+    const where: Prisma.RssItemWhereInput = query.state ? { state: query.state } : {}
+
+    const [items, total] = await Promise.all([
+      this.prisma.rssItem.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          feed: { select: { name: true } },
+          task: { select: { state: true } },
+        },
+      }),
+      this.prisma.rssItem.count({ where }),
+    ])
+
+    const animeIds = [
+      ...new Set(items.map((item) => item.animeId).filter((id): id is string => Boolean(id))),
+    ]
+    const anime = animeIds.length
+      ? await this.prisma.anime.findMany({
+          where: { id: { in: animeIds } },
+          select: { id: true, titleCn: true, slug: true },
+        })
+      : []
+    const animeById = new Map(anime.map((entry) => [entry.id, entry]))
+
+    return {
+      items: items.map((item) => {
+        const local = item.animeId ? animeById.get(item.animeId) : null
+        return {
+          id: item.id,
+          feedId: item.feedId,
+          feedName: item.feed.name,
+          title: item.title,
+          parsedTitle: item.parsedTitle,
+          season: item.season,
+          episode: item.episode,
+          state: item.state,
+          error: item.error,
+          matchConfidence: item.matchConfidence,
+          animeId: item.animeId,
+          animeTitle: local?.titleCn ?? null,
+          animeSlug: local?.slug ?? null,
+          taskId: item.taskId,
+          taskState: item.task?.state ?? null,
+          createdAt: item.createdAt,
+          updatedAt: item.updatedAt,
+        }
+      }),
+      total,
+      page,
+      pageSize,
+      totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+    }
   }
 
   async stats(): Promise<AcquisitionStats> {
@@ -301,6 +411,14 @@ export class AcquisitionsService {
       byState,
       feeds: { total: feedTotal, active: feedActive },
     }
+  }
+
+  private async assertAnimeExists(animeId: string): Promise<void> {
+    const anime = await this.prisma.anime.findUnique({
+      where: { id: animeId },
+      select: { id: true },
+    })
+    if (!anime) throw new NotFoundException('Anime not found')
   }
 
   private async resumeQueuedTask(task: DownloadTask): Promise<void> {

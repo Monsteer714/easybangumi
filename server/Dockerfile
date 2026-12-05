@@ -16,6 +16,7 @@ RUN npm run build
 FROM node:22-alpine AS runtime
 RUN apk add --no-cache openssl tini ffmpeg
 ENV NODE_ENV=production \
+    NODE_USE_ENV_PROXY=1 \
     PORT=3000
 WORKDIR /app
 

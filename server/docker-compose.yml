@@ -9,6 +9,7 @@ x-app: &app
     - .env
   environment: &app-environment
     NODE_ENV: production
+    NODE_USE_ENV_PROXY: "1"
     DATABASE_URL: postgresql://${POSTGRES_USER:-easybangumi}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in server/.env}@postgres:5432/${POSTGRES_DB:-easybangumi}?schema=public
     REDIS_URL: redis://redis:6379
     MEDIA_ROOT: /srv/media

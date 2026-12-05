@@ -4,7 +4,9 @@ import { Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import type { JobsPort } from '../jobs/contracts'
 import type { PrismaService } from '../prisma/prisma.service'
+import type { CatalogImportService } from '../catalog/catalog-import.service'
 import { AcquisitionsService } from './acquisitions.service'
+import type { IdentifyService } from './identify.service'
 import { parseMagnet } from './magnet'
 import {
   assertPublicHttpUrl,
@@ -12,7 +14,7 @@ import {
   readBodyWithLimit,
   resolvePublicHttpUrl,
   RssService,
-  type RssItem,
+  type FeedItem,
 } from './rss.service'
 
 const DATE = new Date('2026-01-01T00:00:00.000Z')
@@ -36,6 +38,7 @@ function makeTask(overrides: Partial<DownloadTask> = {}): DownloadTask {
     matchConfidence: null,
     matchedEpisode: null,
     needsReview: false,
+    matchSource: null,
     createdAt: DATE,
     updatedAt: DATE,
     ...overrides,
@@ -161,6 +164,8 @@ function createHarness(initialTasks: DownloadTask[] = []) {
     feeds: [],
     created: 0,
     skipped: 0,
+    review: 0,
+    failed: 0,
   }))
   const rss = { syncFeed } as unknown as RssService
 
@@ -379,10 +384,22 @@ describe('AcquisitionsService', () => {
       const { service, prisma } = createHarness()
 
       await expect(
-        service.createFeed({ name: 'Local', url: 'http://127.0.0.1/feed.xml' }),
+        service.createFeed({
+          name: 'Local',
+          url: 'http://127.0.0.1/feed.xml',
+          kind: 'AGGREGATE',
+          autoImport: true,
+          episodeOffset: 0,
+        }),
       ).rejects.toBeInstanceOf(BadRequestException)
       await expect(
-        service.createFeed({ name: 'Local', url: 'http://localhost/feed.xml' }),
+        service.createFeed({
+          name: 'Local',
+          url: 'http://localhost/feed.xml',
+          kind: 'AGGREGATE',
+          autoImport: true,
+          episodeOffset: 0,
+        }),
       ).rejects.toBeInstanceOf(BadRequestException)
 
       expect(prisma.rssFeed.create).not.toHaveBeenCalled()
@@ -393,7 +410,7 @@ describe('AcquisitionsService', () => {
 
       await service.syncFeed('feed-1')
 
-      expect(syncFeed).toHaveBeenCalledWith('feed-1')
+      expect(syncFeed).toHaveBeenCalledWith('feed-1', undefined)
     })
   })
 
@@ -552,6 +569,19 @@ describe('parseRssItems', () => {
     ])
   })
 
+  it('accepts a magnet enclosure URL', () => {
+    const hash = '0123456789abcdef0123456789abcdef01234567'
+    const xml = `<rss version="2.0"><channel><item>
+      <title>Magnet release</title>
+      <enclosure url="magnet:?xt=urn:btih:${hash}&amp;dn=Release" />
+    </item></channel></rss>`
+
+    const items = parseRssItems(xml)
+
+    expect(items).toHaveLength(1)
+    expect(items[0]?.enclosureUrl).toContain(`urn:btih:${hash}`)
+  })
+
   it('extracts Atom enclosure links', () => {
     const xml = `<?xml version="1.0" encoding="utf-8"?>
       <feed xmlns="http://www.w3.org/2005/Atom">
@@ -589,139 +619,239 @@ class StubRssService extends RssService {
   constructor(
     prisma: PrismaService,
     jobs: JobsPort,
-    private readonly items: RssItem[],
+    identify: IdentifyService,
+    catalog: CatalogImportService,
+    private readonly items: FeedItem[],
   ) {
-    super(prisma, jobs)
+    super(prisma, jobs, identify, catalog)
   }
 
-  protected override async fetchFeedItems(_feedUrl: string): Promise<RssItem[]> {
+  protected override async fetchFeedItems(_feedUrl: string): Promise<FeedItem[]> {
     return this.items
   }
 }
 
-describe('RssService.syncFeed', () => {
-  it('creates tasks only for unseen enclosure URLs and enqueues them', async () => {
-    const feed: RssFeed = {
-      id: 'feed-1',
-      name: 'Test feed',
-      url: 'https://example.com/feed.xml',
-      active: true,
-      lastSyncAt: null,
-      lastError: null,
-      createdAt: DATE,
-      updatedAt: DATE,
-    }
-    const findMany = vi.fn(async () => [{ sourceUrl: 'https://example.com/existing.torrent' }])
-    const create = vi.fn(async (args: { data: Partial<DownloadTask> }) =>
-      makeTask({ id: 'task-new', ...args.data }),
-    )
-    const updateTask = vi.fn(async (args: { where: { id: string } }) =>
-      makeTask({ id: args.where.id }),
-    )
-    const prisma = {
-      rssFeed: {
-        findUnique: vi.fn(async () => feed),
-        update: vi.fn(async () => feed),
-      },
-      downloadTask: { findMany, create, update: updateTask },
-    }
-    const enqueueAcquire = vi.fn(async (_taskId: string): Promise<void> => undefined)
-    const jobs: JobsPort = {
-      enqueueAcquire,
-      enqueueTranscode: vi.fn(
-        async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> =>
-          undefined,
+function makeFeed(overrides: Partial<RssFeed> = {}): RssFeed {
+  return {
+    id: 'feed-1',
+    name: 'Test feed',
+    url: 'https://example.com/feed.xml',
+    kind: 'AGGREGATE',
+    animeId: null,
+    autoImport: true,
+    episodeOffset: 0,
+    active: true,
+    lastSyncAt: null,
+    lastError: null,
+    createdAt: DATE,
+    updatedAt: DATE,
+    ...overrides,
+  }
+}
+
+function makeRssService(
+  feed: RssFeed,
+  items: FeedItem[],
+  options: {
+    resolve?: unknown
+    parsed?: unknown
+    existingItem?: unknown
+    existingTask?: DownloadTask | null
+  } = {},
+) {
+  const createdTasks: DownloadTask[] = []
+  const rssItemCreate = vi.fn(async (args: { data: Record<string, unknown> }) => ({
+    id: 'rss-1',
+    ...args.data,
+  }))
+  const rssItemUpdate = vi.fn(async (args: { data: Record<string, unknown> }) => ({
+    id: 'rss-1',
+    ...args.data,
+  }))
+  const prisma = {
+    rssFeed: {
+      findUnique: vi.fn(async () => feed),
+      update: vi.fn(async () => feed),
+    },
+    rssItem: {
+      findUnique: vi.fn(async () => options.existingItem ?? null),
+      create: rssItemCreate,
+      update: rssItemUpdate,
+    },
+    downloadTask: {
+      findUnique: vi.fn(async () => options.existingTask ?? null),
+      create: vi.fn(async (args: { data: Partial<DownloadTask> }) => {
+        const task = makeTask({ id: `task-${createdTasks.length + 1}`, ...args.data })
+        createdTasks.push(task)
+        return task
+      }),
+      update: vi.fn(async (args: { where: { id: string }; data: Partial<DownloadTask> }) =>
+        makeTask({ id: args.where.id, ...args.data }),
       ),
-      enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
-    }
-    const items: RssItem[] = [
+    },
+  }
+  const enqueueAcquire = vi.fn(async (_taskId: string): Promise<void> => undefined)
+  const jobs: JobsPort = {
+    enqueueAcquire,
+    enqueueTranscode: vi.fn(
+      async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> =>
+        undefined,
+    ),
+    enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
+  }
+  const identify = {
+    parseReleaseName: vi.fn(
+      () =>
+        options.parsed ?? {
+          title: 'Frieren',
+          normalizedTitle: 'frieren',
+          season: null,
+          episode: 2,
+          resolution: '1080p',
+          group: 'Test',
+          year: null,
+        },
+    ),
+  } as unknown as IdentifyService
+  const catalog = {
+    resolveByTitle: vi.fn(async () =>
+      options.resolve === undefined
+        ? {
+            animeId: 'anime-1',
+            slug: 'frieren',
+            titleCn: 'Frieren',
+            confidence: 1,
+            imported: false,
+            source: 'local',
+          }
+        : options.resolve,
+    ),
+    ensureEpisode: vi.fn(async () => ({
+      id: 'episode-2',
+      number: 2,
+      provisional: true,
+    })),
+  } as unknown as CatalogImportService
+  const service = new StubRssService(
+    prisma as unknown as PrismaService,
+    jobs,
+    identify,
+    catalog,
+    items,
+  )
+  return { service, prisma, catalog, identify, enqueueAcquire, createdTasks }
+}
+
+describe('RssService.syncFeed', () => {
+  it('creates a pre-bound download task for a matched aggregate item', async () => {
+    const feed = makeFeed()
+    const { service, prisma, enqueueAcquire, createdTasks } = makeRssService(feed, [
       {
-        title: 'Existing',
-        enclosureUrl: 'https://example.com/existing.torrent',
-        guid: null,
-        pubDate: null,
+        title: '[Test] Frieren - 02 [1080p].mkv',
+        enclosureUrl: 'https://example.com/frieren-02.torrent',
+        guid: 'item-1',
+        pubDate: '2026-01-02T00:00:00.000Z',
       },
-      {
-        title: 'New',
-        enclosureUrl: 'https://example.com/new.torrent',
-        guid: null,
-        pubDate: null,
-      },
-    ]
-    const service = new StubRssService(prisma as unknown as PrismaService, jobs, items)
+    ])
+
+    const summary = await service.syncFeed('feed-1', 10)
+
+    expect(summary).toMatchObject({ created: 1, skipped: 0, review: 0, failed: 0 })
+    expect(createdTasks).toHaveLength(1)
+    expect(createdTasks[0]).toMatchObject({
+      animeId: 'anime-1',
+      episodeId: 'episode-2',
+      matchedEpisode: 2,
+      matchSource: 'RSS_BOUND',
+      sourceUrl: 'https://example.com/frieren-02.torrent',
+      state: 'QUEUED',
+    })
+    expect(prisma.downloadTask.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        animeId: 'anime-1',
+        episodeId: 'episode-2',
+        matchSource: 'RSS_BOUND',
+        sourceUrl: 'https://example.com/frieren-02.torrent',
+      }),
+    })
+    expect(prisma.rssItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          state: 'TASK_CREATED',
+          animeId: 'anime-1',
+          episodeId: 'episode-2',
+        }),
+      }),
+    )
+    expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
+  })
+
+  it('routes an unmatched item to review without creating a task', async () => {
+    const feed = makeFeed()
+    const { service, prisma } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Unknown Show - 03 [1080p].mkv',
+          enclosureUrl: 'https://example.com/unknown-03.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      { resolve: null },
+    )
 
     const summary = await service.syncFeed('feed-1')
 
-    expect(summary).toMatchObject({ created: 1, skipped: 1 })
-    expect(create).toHaveBeenCalledTimes(1)
-    expect(create).toHaveBeenCalledWith({
-      data: {
-        title: 'New',
-        sourceUrl: 'https://example.com/new.torrent',
-        state: 'QUEUED',
-      },
-    })
-    expect(enqueueAcquire).toHaveBeenCalledWith('task-new')
+    expect(summary).toMatchObject({ created: 0, skipped: 0, review: 1, failed: 0 })
+    expect(prisma.downloadTask.create).not.toHaveBeenCalled()
+    expect(prisma.rssItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ state: 'NEEDS_REVIEW' }),
+      }),
+    )
   })
 
-  it('skips a P2002 race instead of failing the sync or creating a duplicate', async () => {
-    const feed: RssFeed = {
-      id: 'feed-1',
-      name: 'Test feed',
-      url: 'https://example.com/feed.xml',
-      active: true,
-      lastSyncAt: null,
-      lastError: null,
-      createdAt: DATE,
-      updatedAt: DATE,
-    }
-    const tasks: DownloadTask[] = []
-    // Both concurrent syncs read before either insert, so the second create
-    // must observe the database unique constraint.
-    const findMany = vi.fn(async () => [])
-    const create = vi.fn(async (args: { data: Partial<DownloadTask> }) => {
-      if (tasks.some((task) => task.sourceUrl === args.data.sourceUrl)) {
-        throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
-      }
-      const task = makeTask({ id: `task-${tasks.length + 1}`, ...args.data })
-      tasks.push(task)
-      return task
-    })
-    const prisma = {
-      rssFeed: {
-        findUnique: vi.fn(async () => feed),
-        update: vi.fn(async () => feed),
-      },
-      downloadTask: {
-        findMany,
-        create,
-        update: vi.fn(async (args: { where: { id: string } }) => makeTask({ id: args.where.id })),
-      },
-    }
-    const enqueueAcquire = vi.fn(async (_taskId: string): Promise<void> => undefined)
-    const jobs: JobsPort = {
-      enqueueAcquire,
-      enqueueTranscode: vi.fn(async (_episodeId: string, _sourcePath: string): Promise<void> => undefined),
-      enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
-    }
-    const service = new StubRssService(prisma as unknown as PrismaService, jobs, [
+  it('binds a single-anime feed after the first successful match', async () => {
+    const feed = makeFeed({ kind: 'SINGLE', animeId: null })
+    const { service, prisma } = makeRssService(feed, [
       {
-        title: 'Concurrent',
-        enclosureUrl: 'https://example.com/same.torrent',
+        title: '[Test] Frieren - 02 [1080p].mkv',
+        enclosureUrl: 'https://example.com/frieren-02.torrent',
         guid: null,
         pubDate: null,
       },
     ])
 
-    const results = await Promise.all([
-      service.syncFeed('feed-1'),
-      service.syncFeed('feed-1'),
-    ])
+    const summary = await service.syncFeed('feed-1')
 
-    expect(tasks).toHaveLength(1)
-    expect(create).toHaveBeenCalledTimes(2)
-    expect(enqueueAcquire).toHaveBeenCalledTimes(1)
-    expect(results.reduce((total, result) => total + result.created, 0)).toBe(1)
-    expect(results.every((result) => result.feeds[0]?.error === undefined)).toBe(true)
+    expect(summary.created).toBe(1)
+    expect(prisma.rssFeed.update).toHaveBeenCalledWith({
+      where: { id: 'feed-1' },
+      data: { animeId: 'anime-1' },
+    })
+  })
+
+  it('skips an item whose task was already created', async () => {
+    const feed = makeFeed()
+    const { service, prisma, catalog, identify } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Frieren - 02 [1080p].mkv',
+          enclosureUrl: 'https://example.com/frieren-02.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      { existingItem: { id: 'rss-1', feedId: 'feed-1', state: 'TASK_CREATED', taskId: 'task-existing' }, existingTask: makeTask({ id: 'task-existing', state: 'READY' }) },
+    )
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 0, skipped: 1 })
+    expect(prisma.downloadTask.create).not.toHaveBeenCalled()
+    expect(catalog.resolveByTitle).not.toHaveBeenCalled()
+    expect(identify.parseReleaseName).not.toHaveBeenCalled()
   })
 })

@@ -232,6 +232,99 @@ describe('PipelineService', () => {
     }
   })
 
+  it('trusts an RSS-bound task instead of re-identifying the file', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-rss-'))
+    const previousRoot = process.env.DOWNLOAD_ROOT
+    process.env.DOWNLOAD_ROOT = dir
+    try {
+      await writeFile(path.join(dir, 'video.mkv'), 'x')
+      let state: TaskState = TaskState.QUEUED
+      const { pipeline, prisma, qbittorrent, identify, jobs } = makePipeline()
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([
+          {
+            hash: 'b'.repeat(40),
+            name: 'release.mkv',
+            state: 'uploading',
+            category: 'easybangumi',
+            save_path: dir,
+            progress: 1,
+            size: 1,
+            downloaded: 1,
+            uploaded: 0,
+            dlspeed: 0,
+            upspeed: 0,
+            eta: 0,
+            ratio: 0,
+            num_seeds: 0,
+            num_leechs: 0,
+            added_on: 1,
+            completion_on: 1,
+            tags: 'easybangumi:task-1',
+          },
+        ])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'video.mkv',
+          size: 1,
+          progress: 1,
+          priority: 1,
+          is_seed: true,
+          piece_range: [0, 0],
+          availability: 1,
+        },
+      ])
+      prisma.downloadTask.findUnique.mockResolvedValue(
+        queuedTask({
+          matchSource: 'RSS_BOUND',
+          animeId: 'anime-1',
+          episodeId: 'episode-2',
+        }),
+      )
+      prisma.episode.findUnique.mockResolvedValue({
+        id: 'episode-2',
+        animeId: 'anime-1',
+        number: 2,
+      })
+      prisma.downloadTask.update.mockImplementation(
+        async ({ data }: { data: { state?: TaskState } }) => {
+          if (data.state) state = data.state
+          return {}
+        },
+      )
+      prisma.downloadTask.updateMany.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: { state?: { in?: TaskState[] } }
+          data: { state?: TaskState }
+        }) => {
+          const allowed = where.state?.in
+          if (allowed && !allowed.includes(state)) return { count: 0 }
+          if (data.state) state = data.state
+          return { count: 1 }
+        },
+      )
+
+      await pipeline.processAcquire('task-1')
+
+      expect(identify.identify).not.toHaveBeenCalled()
+      expect(state).toBe(TaskState.TRANSCODING)
+      expect(jobs.enqueueTranscode).toHaveBeenCalledWith(
+        'task-1',
+        'episode-2',
+        path.join(dir, 'video.mkv'),
+      )
+    } finally {
+      if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT
+      else process.env.DOWNLOAD_ROOT = previousRoot
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('keeps a NEEDS_REVIEW retry in review instead of trusting a tentative match', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-review-'))
     const previousRoot = process.env.DOWNLOAD_ROOT

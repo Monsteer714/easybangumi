@@ -151,6 +151,33 @@ export class PipelineService {
         return
       }
 
+      // RSS-acquired tasks are already bound to an anime and episode. Trust
+      // that binding instead of re-running heuristic identification, which
+      // could silently move the download to a different title.
+      if (task.matchSource === 'RSS_BOUND' && task.animeId && task.episodeId) {
+        const episode = await this.prisma.episode.findUnique({
+          where: { id: task.episodeId },
+          select: { id: true, animeId: true, number: true },
+        })
+        if (!episode || episode.animeId !== task.animeId) {
+          await this.failTask(task.id, 'The RSS binding points to a missing episode')
+          return
+        }
+        await this.prisma.downloadTask.update({
+          where: { id: task.id },
+          data: {
+            fileName: video.name,
+            savePath: sourcePath,
+            matchedEpisode: episode.number,
+            matchConfidence: 1,
+            needsReview: false,
+            error: null,
+          },
+        })
+        await this.startTranscode(task.id, episode.id, sourcePath)
+        return
+      }
+
       const match = await this.identify.identify(video.name, {
         // A review retry must re-identify without biasing the search toward
         // the tentative match that a human has not confirmed yet.
@@ -177,6 +204,7 @@ export class PipelineService {
               episodeId: episode.id,
               matchedEpisode: match.episodeNumber,
               matchConfidence: match.confidence,
+              matchSource: 'HEURISTIC',
               needsReview: !auto,
               fileName: video.name,
               savePath: sourcePath,
@@ -203,6 +231,7 @@ export class PipelineService {
           state: TaskState.NEEDS_REVIEW,
           needsReview: true,
           matchConfidence: match.confidence,
+          matchSource: 'HEURISTIC',
           matchedEpisode: match.episodeNumber,
           error: match.animeId
             ? `Episode ${match.episodeNumber ?? '?'} is not in the catalog`

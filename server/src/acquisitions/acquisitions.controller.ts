@@ -20,6 +20,7 @@ import {
   CreateFeedSchema,
   CreateMagnetSchema,
   FeedIdParamsSchema,
+  RssItemListQuerySchema,
   SyncFeedsSchema,
   TaskIdParamsSchema,
   TaskListQuerySchema,
@@ -28,6 +29,7 @@ import {
   type CreateFeedInput,
   type CreateMagnetInput,
   type FeedIdParams,
+  type RssItemListQuery,
   type SyncFeedsInput,
   type TaskIdParams,
   type TaskListQuery,
@@ -88,7 +90,7 @@ export class AcquisitionsController {
   syncFeed(
     @Body(new ZodValidationPipe(SyncFeedsSchema)) body: SyncFeedsInput,
   ) {
-    return this.acquisitions.syncFeed(body.feedId)
+    return this.acquisitions.syncFeed(body.feedId, body.limit)
   }
 
   @Post('feeds')
@@ -109,6 +111,13 @@ export class AcquisitionsController {
   @Delete('feeds/:id')
   deleteFeed(@Param(new ZodValidationPipe(FeedIdParamsSchema)) params: FeedIdParams) {
     return this.acquisitions.deleteFeed(params.id)
+  }
+
+  @Get('rss/items')
+  listRssItems(
+    @Query(new ZodValidationPipe(RssItemListQuerySchema)) query: RssItemListQuery,
+  ) {
+    return this.acquisitions.listRssItems(query)
   }
 
   @Get('stats')

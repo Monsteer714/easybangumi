@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma, type Anime } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
+import { normalizeTitle, titleSimilarity } from './title-similarity'
 
 const AUTO_MATCH_THRESHOLD = 0.9
 const SAME_TITLE_THRESHOLD = 0.9
@@ -302,56 +303,6 @@ function cleanTitle(raw: string): string {
   value = value.replace(/^[\s\-–—~:]+|[\s\-–—~:]+$/g, '')
   value = value.replace(/\s+/g, ' ').trim()
   return value
-}
-
-function normalizeTitle(value: string): string {
-  return value
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-    .replace(/\s+/g, ' ')
-}
-
-function diceCoefficient(left: Set<string>, right: Set<string>): number {
-  if (left.size === 0 || right.size === 0) return 0
-  let intersection = 0
-  for (const value of left) {
-    if (right.has(value)) intersection += 1
-  }
-  return (2 * intersection) / (left.size + right.size)
-}
-
-function bigrams(value: string): Set<string> {
-  if (value.length === 0) return new Set()
-  if (value.length === 1) return new Set([value])
-  const result = new Set<string>()
-  for (let index = 0; index < value.length - 1; index += 1) {
-    result.add(value.slice(index, index + 2))
-  }
-  return result
-}
-
-function titleSimilarity(left: string, right: string): number {
-  if (!left || !right) return 0
-  if (left === right) return 1
-
-  const compactLeft = left.replace(/\s+/g, '')
-  const compactRight = right.replace(/\s+/g, '')
-  if (compactLeft === compactRight) return 1
-
-  const shorter = compactLeft.length <= compactRight.length ? compactLeft : compactRight
-  const longer = compactLeft.length <= compactRight.length ? compactRight : compactLeft
-  if (shorter.length >= 3 && longer.includes(shorter)) {
-    return Math.min(0.95, 0.75 + 0.2 * (shorter.length / longer.length))
-  }
-
-  const tokenScore = diceCoefficient(
-    new Set(left.split(' ').filter(Boolean)),
-    new Set(right.split(' ').filter(Boolean)),
-  )
-  const characterScore = diceCoefficient(bigrams(compactLeft), bigrams(compactRight))
-  return Math.max(tokenScore, characterScore)
 }
 
 function scoreYear(parsedYear: number | null, candidateYear: number | null): number {

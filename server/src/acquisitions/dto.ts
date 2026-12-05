@@ -1,4 +1,4 @@
-import { TaskState } from '@prisma/client'
+import { RssFeedKind, RssItemState, TaskState } from '@prisma/client'
 import { z } from 'zod'
 
 function emptyToUndefined(value: unknown): unknown {
@@ -66,6 +66,16 @@ export type ConfirmMatchInput = z.infer<typeof ConfirmMatchSchema>
 export const CreateFeedSchema = z.object({
   name: z.string().trim().min(1).max(100),
   url: feedUrlSchema,
+  kind: z.nativeEnum(RssFeedKind).default(RssFeedKind.AGGREGATE),
+  animeId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid anime id')
+    .optional(),
+  autoImport: z.boolean().default(true),
+  episodeOffset: z.coerce.number().int().min(-100).max(100).default(0),
 })
 
 export type CreateFeedInput = z.infer<typeof CreateFeedSchema>
@@ -75,9 +85,20 @@ export const UpdateFeedSchema = z
     name: z.string().trim().min(1).max(100).optional(),
     url: feedUrlSchema.optional(),
     active: z.boolean().optional(),
+    kind: z.nativeEnum(RssFeedKind).optional(),
+    animeId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid anime id')
+      .nullable()
+      .optional(),
+    autoImport: z.boolean().optional(),
+    episodeOffset: z.coerce.number().int().min(-100).max(100).optional(),
   })
   .refine(
-    (value) => value.name !== undefined || value.url !== undefined || value.active !== undefined,
+    (value) => Object.values(value).some((entry) => entry !== undefined),
     { message: 'At least one field must be provided' },
   )
 
@@ -93,10 +114,24 @@ export const SyncFeedsSchema = z.preprocess(
       .max(128)
       .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid feed id')
       .optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
   }),
 )
 
 export type SyncFeedsInput = z.infer<typeof SyncFeedsSchema>
+
+export const RssItemListQuerySchema = z.object({
+  state: z.preprocess(
+    emptyToUndefined,
+    z.nativeEnum(RssItemState, {
+      errorMap: () => ({ message: 'state must be a valid RSS item state' }),
+    }).optional(),
+  ),
+  page: pageQuery,
+  pageSize: pageSizeQuery,
+})
+
+export type RssItemListQuery = z.infer<typeof RssItemListQuerySchema>
 
 export const TaskIdParamsSchema = z.object({
   id: z

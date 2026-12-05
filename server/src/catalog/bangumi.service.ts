@@ -444,7 +444,7 @@ export class BangumiService {
         const update = this.episodeUpdateData(episode)
         await tx.episode.upsert({
           where: { animeId_number: { animeId: anime.id, number: episode.number } },
-          create: { animeId: anime.id, ...episode },
+          create: { animeId: anime.id, ...episode, provisional: false },
           update,
         })
       }
@@ -490,6 +490,7 @@ export class BangumiService {
       number: episode.number,
       sort: episode.sort,
       title: episode.title,
+      provisional: false,
     }
     if (episode.titleJa !== null) update.titleJa = episode.titleJa
     if (episode.airDate !== null) update.airDate = episode.airDate

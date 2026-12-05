@@ -12,9 +12,14 @@ import { lookup as dnsLookup } from 'node:dns/promises'
 import { request as httpRequest, type IncomingMessage } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
+import { connect as tlsConnect } from 'node:tls'
 import { env } from '../common/env'
+import { CatalogImportService } from '../catalog/catalog-import.service'
 import { JOBS_PORT, type JobsPort } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
+import { IdentifyService } from './identify.service'
+import { parseMagnet } from './magnet'
+import { proxyAuthorization, proxyResponse, proxyUrlFor } from './rss-proxy'
 
 const MAX_FEED_ITEMS = 100
 const MAX_FEED_BYTES = 5 * 1024 * 1024
@@ -62,7 +67,7 @@ export interface ResolvedHttpUrl {
   addresses: LookupAddress[]
 }
 
-export interface RssItem {
+export interface FeedItem {
   title: string
   enclosureUrl: string
   guid: string | null
@@ -74,6 +79,8 @@ export interface RssSyncFeedResult {
   feedName: string
   created: number
   skipped: number
+  review: number
+  failed: number
   error?: string
 }
 
@@ -81,6 +88,8 @@ export interface RssSyncSummary {
   feeds: RssSyncFeedResult[]
   created: number
   skipped: number
+  review: number
+  failed: number
 }
 
 const xmlParser = new XMLParser({
@@ -292,8 +301,10 @@ function createPinnedLookup(addresses: LookupAddress[]): LookupFunction {
   }
 }
 
+export type RssItem = FeedItem
+
 /** Parses RSS 2.0, Atom and RSS 1.0 documents into a bounded item list. */
-export function parseRssItems(xml: string): RssItem[] {
+export function parseRssItems(xml: string): FeedItem[] {
   let document: unknown
   try {
     document = xmlParser.parse(xml)
@@ -317,7 +328,7 @@ export function parseRssItems(xml: string): RssItem[] {
         ? toArray(rdf.item)
         : []
 
-  const items: RssItem[] = []
+  const items: FeedItem[] = []
   const seen = new Set<string>()
 
   for (const raw of rawItems) {
@@ -327,20 +338,23 @@ export function parseRssItems(xml: string): RssItem[] {
     const enclosure = enclosureUrlOf(item)
     if (!enclosure) continue
 
-    let enclosureUrl: URL
-    try {
-      enclosureUrl = assertPublicHttpUrl(enclosure, 'RSS enclosure URL')
-    } catch {
-      continue
+    let enclosureUrl: string
+    if (parseMagnet(enclosure)) {
+      enclosureUrl = enclosure.slice(0, 4096)
+    } else {
+      try {
+        enclosureUrl = assertPublicHttpUrl(enclosure, 'RSS enclosure URL').toString()
+      } catch {
+        continue
+      }
     }
 
-    const normalized = enclosureUrl.toString()
-    if (seen.has(normalized)) continue
-    seen.add(normalized)
+    if (seen.has(enclosureUrl)) continue
+    seen.add(enclosureUrl)
 
     items.push({
       title: (textOf(item.title) ?? 'Untitled').slice(0, 300),
-      enclosureUrl: normalized,
+      enclosureUrl,
       guid: textOf(item.guid) ?? textOf(item.id) ?? linkOf(item),
       pubDate: textOf(item.pubDate) ?? textOf(item.published) ?? textOf(item.updated),
     })
@@ -402,19 +416,22 @@ function isUniqueConstraintError(error: unknown): boolean {
 }
 
 function requestFeed(target: ResolvedHttpUrl): Promise<IncomingMessage> {
-  const send = target.url.protocol === 'https:' ? httpsRequest : httpRequest
+  const headers = {
+    'user-agent': env.BANGUMI_USER_AGENT,
+    accept:
+      'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+    'accept-encoding': 'identity',
+  }
+  const proxy = proxyUrlFor(target.url)
+  if (proxy) return requestFeedThroughProxy(target, proxy, headers)
 
+  const send = target.url.protocol === 'https:' ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
     const request = send(
       target.url,
       {
         method: 'GET',
-        headers: {
-          'user-agent': env.BANGUMI_USER_AGENT,
-          accept:
-            'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
-          'accept-encoding': 'identity',
-        },
+        headers,
         lookup: createPinnedLookup(target.addresses),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       },
@@ -425,14 +442,143 @@ function requestFeed(target: ResolvedHttpUrl): Promise<IncomingMessage> {
   })
 }
 
+function proxyPort(proxy: URL): number {
+  return Number(proxy.port || (proxy.protocol === 'https:' ? 443 : 80))
+}
+
+function requestFeedThroughProxy(
+  target: ResolvedHttpUrl,
+  proxy: URL,
+  headers: Record<string, string>,
+): Promise<IncomingMessage> {
+  const sendProxy = proxy.protocol === 'https:' ? httpsRequest : httpRequest
+  const authorization = proxyAuthorization(proxy)
+  const proxyHeaders = authorization
+    ? { 'proxy-authorization': authorization }
+    : undefined
+
+  // Plain HTTP can be sent as an absolute URL to the proxy.
+  if (target.url.protocol === 'http:') {
+    return new Promise((resolve, reject) => {
+      const request = sendProxy(
+        {
+          host: proxy.hostname,
+          port: proxyPort(proxy),
+          method: 'GET',
+          path: target.url.toString(),
+          headers: { ...headers, host: target.url.host, ...proxyHeaders },
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        },
+        resolve,
+      )
+      request.once('error', reject)
+      request.end()
+    })
+  }
+
+  const targetPort = Number(target.url.port || 443)
+  const connectHost = target.url.hostname
+  const authority = connectHost
+
+  return new Promise((resolve, reject) => {
+    let tlsSocket: ReturnType<typeof tlsConnect> | null = null
+    let responded = false
+    const deadline = setTimeout(() => {
+      const error = new Error('RSS feed proxy request timed out')
+      error.name = 'TimeoutError'
+      tlsSocket?.destroy(error)
+      connect.destroy(error)
+      if (!responded) {
+        responded = true
+        reject(error)
+      }
+    }, FETCH_TIMEOUT_MS)
+
+    const fail = (error: Error | BadGatewayException): void => {
+      if (responded) return
+      responded = true
+      clearTimeout(deadline)
+      reject(error)
+    }
+
+    const done = (response: IncomingMessage): void => {
+      if (responded) return
+      responded = true
+      const clear = (): void => clearTimeout(deadline)
+      response.once('end', clear)
+      response.once('close', clear)
+      response.once('error', clear)
+      resolve(response)
+    }
+
+    const connect = sendProxy(
+      {
+        host: proxy.hostname,
+        port: proxyPort(proxy),
+        method: 'CONNECT',
+        path: `${authority}:${targetPort}`,
+        headers: {
+          host: `${connectHost}:${targetPort}`,
+          ...proxyHeaders,
+        },
+      },
+      undefined,
+    )
+    connect.setTimeout(FETCH_TIMEOUT_MS, () => {
+      const error = new Error('RSS feed proxy connect timed out')
+      error.name = 'TimeoutError'
+      connect.destroy(error)
+      fail(error)
+    })
+    connect.once('error', fail)
+    connect.once('connect', (response, socket) => {
+      if (response.statusCode !== 200) {
+        socket.destroy()
+        fail(new BadGatewayException('RSS feed proxy refused the connection'))
+        return
+      }
+
+      tlsSocket = tlsConnect(
+        { socket, servername: connectHost },
+        () => {
+          const requestPath = `${target.url.pathname || '/'}${target.url.search}`
+          const requestHeaders = [
+            `GET ${requestPath} HTTP/1.1`,
+            `Host: ${target.url.host}`,
+            `User-Agent: ${headers['user-agent']}`,
+            `Accept: ${headers.accept}`,
+            `Accept-Encoding: ${headers['accept-encoding']}`,
+            'Connection: close',
+            '',
+            '',
+          ].join('\r\n')
+          tlsSocket?.setTimeout(FETCH_TIMEOUT_MS, () => {
+            const error = new Error('RSS feed proxy response timed out')
+            error.name = 'TimeoutError'
+            tlsSocket?.destroy(error)
+          })
+          tlsSocket?.write(requestHeaders)
+          if (tlsSocket) {
+            void proxyResponse(tlsSocket).then(done).catch(fail)
+          }
+        },
+      )
+      tlsSocket.once('error', fail)
+    })
+    connect.end()
+  })
+}
+
 @Injectable()
 export class RssService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(JOBS_PORT) private readonly jobs: JobsPort,
+    private readonly identify: IdentifyService,
+    private readonly catalog: CatalogImportService,
   ) {}
 
-  async syncFeed(feedId?: string): Promise<RssSyncSummary> {
+  async syncFeed(feedId?: string, limit?: number): Promise<RssSyncSummary> {
     const feeds = feedId
       ? [await this.getFeedOrThrow(feedId)]
       : await this.prisma.rssFeed.findMany({
@@ -442,13 +588,15 @@ export class RssService {
 
     const results: RssSyncFeedResult[] = []
     for (const feed of feeds) {
-      results.push(await this.syncSingleFeed(feed))
+      results.push(await this.syncSingleFeed(feed, limit))
     }
 
     const summary: RssSyncSummary = {
       feeds: results,
       created: results.reduce((total, result) => total + result.created, 0),
       skipped: results.reduce((total, result) => total + result.skipped, 0),
+      review: results.reduce((total, result) => total + result.review, 0),
+      failed: results.reduce((total, result) => total + result.failed, 0),
     }
 
     const failure = feedId ? results[0]?.error : undefined
@@ -471,63 +619,23 @@ export class RssService {
     return feed
   }
 
-  private async syncSingleFeed(feed: RssFeed): Promise<RssSyncFeedResult> {
+  private async syncSingleFeed(feed: RssFeed, limit?: number): Promise<RssSyncFeedResult> {
     let created = 0
-    let itemCount = 0
+    let skipped = 0
+    let review = 0
+    let failed = 0
 
     try {
-      const items = await this.fetchFeedItems(feed.url)
-      itemCount = items.length
-      const urls = items.map((item) => item.enclosureUrl)
-      const existing = urls.length
-        ? await this.prisma.downloadTask.findMany({
-            where: { sourceUrl: { in: urls } },
-            select: { sourceUrl: true },
-          })
-        : []
-
-      const known = new Set(
-        existing
-          .map((task) => task.sourceUrl)
-          .filter((sourceUrl): sourceUrl is string => typeof sourceUrl === 'string'),
-      )
+      const allItems = await this.fetchFeedItems(feed.url)
+      const items =
+        limit && limit > 0 ? allItems.slice(0, Math.min(limit, MAX_FEED_ITEMS)) : allItems
 
       for (const item of items) {
-        if (known.has(item.enclosureUrl)) continue
-
-        let task
-        try {
-          task = await this.prisma.downloadTask.create({
-            data: {
-              title: item.title,
-              sourceUrl: item.enclosureUrl,
-              state: 'QUEUED',
-            },
-          })
-        } catch (error) {
-          // Another sync may have inserted the same enclosure after our
-          // read. Treat the unique constraint as an ordinary skip.
-          if (isUniqueConstraintError(error)) {
-            known.add(item.enclosureUrl)
-            continue
-          }
-          throw error
-        }
-
-        try {
-          await this.jobs.enqueueAcquire(task.id)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Failed to enqueue acquisition job'
-          await this.prisma.downloadTask
-            .update({
-              where: { id: task.id },
-              data: { state: 'FAILED', error: message.slice(0, 500) },
-            })
-            .catch(() => undefined)
-          throw error
-        }
-        known.add(item.enclosureUrl)
-        created += 1
+        const outcome = await this.processFeedItem(feed, item)
+        if (outcome === 'created') created += 1
+        else if (outcome === 'review') review += 1
+        else if (outcome === 'failed') failed += 1
+        else skipped += 1
       }
 
       await this.prisma.rssFeed.update({
@@ -539,7 +647,9 @@ export class RssService {
         feedId: feed.id,
         feedName: feed.name,
         created,
-        skipped: itemCount - created,
+        skipped,
+        review,
+        failed,
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'RSS sync failed'
@@ -554,13 +664,276 @@ export class RssService {
         feedId: feed.id,
         feedName: feed.name,
         created,
-        skipped: 0,
+        skipped,
+        review,
+        failed,
         error: message,
       }
     }
   }
 
-  protected async fetchFeedItems(feedUrl: string): Promise<RssItem[]> {
+  private parseItemDate(value: string | null): Date | null {
+    if (!value) return null
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? null : date
+  }
+
+  private async processFeedItem(
+    feed: RssFeed,
+    item: FeedItem,
+  ): Promise<'created' | 'skipped' | 'review' | 'failed'> {
+    const pubDate = this.parseItemDate(item.pubDate)
+
+    let rssItem = await this.prisma.rssItem.findUnique({
+      where: { enclosureUrl: item.enclosureUrl },
+    })
+    if (rssItem && rssItem.feedId !== feed.id) {
+      // The same enclosure is already tracked by another feed.
+      return 'skipped'
+    }
+    if (rssItem?.state === 'TASK_CREATED') {
+      const task = rssItem.taskId
+        ? await this.prisma.downloadTask.findUnique({ where: { id: rssItem.taskId } })
+        : null
+      if (task) return 'skipped'
+      await this.prisma.rssItem.update({
+        where: { id: rssItem.id },
+        data: { state: 'PENDING', taskId: null, error: null },
+      })
+    }
+
+    const parsed = this.identify.parseReleaseName(item.title)
+
+    if (!rssItem) {
+      try {
+        rssItem = await this.prisma.rssItem.create({
+          data: {
+            feedId: feed.id,
+            guid: item.guid,
+            enclosureUrl: item.enclosureUrl,
+            title: item.title,
+            pubDate,
+          },
+        })
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error
+        rssItem = await this.prisma.rssItem.findUnique({
+          where: { enclosureUrl: item.enclosureUrl },
+        })
+        if (!rssItem || rssItem.feedId !== feed.id || rssItem.state === 'TASK_CREATED') {
+          return 'skipped'
+        }
+      }
+    }
+
+    const baseData = {
+      parsedTitle: parsed.title,
+      season: parsed.season,
+      episode: parsed.episode,
+      group: parsed.group,
+      resolution: parsed.resolution,
+      state: 'PENDING' as const,
+      error: null,
+    }
+    await this.prisma.rssItem.update({
+      where: { id: rssItem.id },
+      data: baseData,
+    })
+
+    try {
+      let animeId = feed.animeId
+      if (animeId) {
+        const bound = await this.prisma.anime.findUnique({
+          where: { id: animeId },
+          select: { id: true },
+        })
+        if (!bound) throw new Error('The anime bound to this feed no longer exists')
+      } else {
+        const resolved = await this.catalog.resolveByTitle(parsed.title, {
+          allowImport: feed.autoImport,
+          year: parsed.year,
+          season: parsed.season,
+        })
+        if (!resolved) {
+          await this.prisma.rssItem.update({
+            where: { id: rssItem.id },
+            data: {
+              ...baseData,
+              state: 'NEEDS_REVIEW',
+              error: `Could not match "${parsed.title}" to an anime`,
+            },
+          })
+          return 'review'
+        }
+        animeId = resolved.animeId
+        if (feed.kind === 'SINGLE' && !feed.animeId) {
+          feed.animeId = animeId
+          await this.prisma.rssFeed.update({
+            where: { id: feed.id },
+            data: { animeId },
+          })
+        }
+      }
+
+      const episodeNumber =
+        parsed.episode == null ? null : parsed.episode + feed.episodeOffset
+      if (episodeNumber == null || !Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+        await this.prisma.rssItem.update({
+          where: { id: rssItem.id },
+          data: {
+            ...baseData,
+            state: 'NEEDS_REVIEW',
+            error: 'Could not determine a positive episode number',
+          },
+        })
+        return 'review'
+      }
+
+      const episode = await this.catalog.ensureEpisode(animeId, episodeNumber, {
+        airDate: pubDate,
+      })
+      const magnet = parseMagnet(item.enclosureUrl)
+      const existingTask = magnet
+        ? await this.prisma.downloadTask.findUnique({
+            where: { infohash: magnet.infohash },
+          })
+        : await this.prisma.downloadTask.findUnique({
+            where: { sourceUrl: item.enclosureUrl },
+          })
+
+      if (existingTask) {
+        if (
+          (existingTask.state === 'FAILED' || existingTask.state === 'QUEUED') &&
+          !existingTask.animeId &&
+          !existingTask.episodeId
+        ) {
+          await this.prisma.downloadTask.update({
+            where: { id: existingTask.id },
+            data: {
+              animeId,
+              episodeId: episode.id,
+              matchedEpisode: episodeNumber,
+              matchConfidence: 1,
+              matchSource: 'RSS_BOUND',
+              needsReview: false,
+              error: null,
+            },
+          })
+        }
+        if (existingTask.state === 'FAILED' || existingTask.state === 'QUEUED') {
+          try {
+            await this.jobs.enqueueAcquire(existingTask.id)
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : 'Failed to enqueue acquisition job'
+            await this.prisma.rssItem.update({
+              where: { id: rssItem.id },
+              data: { ...baseData, state: 'FAILED', error: message.slice(0, 500) },
+            })
+            return 'failed'
+          }
+        }
+        await this.prisma.rssItem.update({
+          where: { id: rssItem.id },
+          data: {
+            ...baseData,
+            animeId,
+            episodeId: episode.id,
+            taskId: existingTask.id,
+            state: 'TASK_CREATED',
+            matchConfidence: 1,
+            error: null,
+          },
+        })
+        return 'skipped'
+      }
+
+      let task
+      try {
+        task = await this.prisma.downloadTask.create({
+          data: {
+            title: item.title,
+            magnet: magnet ? item.enclosureUrl : null,
+            sourceUrl: magnet ? null : item.enclosureUrl,
+            infohash: magnet?.infohash ?? null,
+            animeId,
+            episodeId: episode.id,
+            matchedEpisode: episodeNumber,
+            matchConfidence: 1,
+            matchSource: 'RSS_BOUND',
+            needsReview: false,
+            state: 'QUEUED',
+          },
+        })
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error
+        const raced = magnet
+          ? await this.prisma.downloadTask.findUnique({
+              where: { infohash: magnet.infohash },
+            })
+          : await this.prisma.downloadTask.findUnique({
+              where: { sourceUrl: item.enclosureUrl },
+            })
+        if (!raced) throw error
+        task = raced
+      }
+
+      try {
+        await this.jobs.enqueueAcquire(task.id)
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Failed to enqueue acquisition job'
+        await this.prisma.downloadTask
+          .update({
+            where: { id: task.id },
+            data: { state: 'FAILED', error: message.slice(0, 500) },
+          })
+          .catch(() => undefined)
+        await this.prisma.rssItem.update({
+          where: { id: rssItem.id },
+          data: {
+            ...baseData,
+            animeId,
+            episodeId: episode.id,
+            taskId: task.id,
+            state: 'FAILED',
+            matchConfidence: 1,
+            error: message.slice(0, 500),
+          },
+        })
+        return 'failed'
+      }
+
+      await this.prisma.rssItem.update({
+        where: { id: rssItem.id },
+        data: {
+          ...baseData,
+          animeId,
+          episodeId: episode.id,
+          taskId: task.id,
+          state: 'TASK_CREATED',
+          matchConfidence: 1,
+          error: null,
+        },
+      })
+      return 'created'
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'RSS item processing failed'
+      await this.prisma.rssItem
+        .update({
+          where: { id: rssItem.id },
+          data: {
+            ...baseData,
+            state: 'FAILED',
+            error: message.slice(0, 500),
+          },
+        })
+        .catch(() => undefined)
+      return 'failed'
+    }
+  }
+
+  protected async fetchFeedItems(feedUrl: string): Promise<FeedItem[]> {
     const response = await this.fetchWithRedirects(feedUrl)
     const status = response.statusCode ?? 0
     if (status < 200 || status >= 300) {

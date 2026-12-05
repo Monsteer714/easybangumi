@@ -43,6 +43,25 @@ enum TaskState {
   NEEDS_REVIEW
 }
 
+enum TaskMatchSource {
+  RSS_BOUND
+  HEURISTIC
+  MANUAL
+}
+
+enum RssFeedKind {
+  SINGLE
+  AGGREGATE
+}
+
+enum RssItemState {
+  PENDING
+  MATCHED
+  NEEDS_REVIEW
+  TASK_CREATED
+  FAILED
+}
+
 enum RoomStatus {
   OPEN
   CLOSED
@@ -131,9 +150,24 @@ model Anime {
   episodes       Episode[]
   libraryEntries LibraryEntry[]
   downloadTasks  DownloadTask[]
+  aliases        AnimeAlias[]
+  rssFeeds       RssFeed[]
 
   @@index([status, weekday])
   @@index([year, season])
+}
+
+model AnimeAlias {
+  id              String   @id @default(cuid())
+  animeId         String
+  title           String
+  normalizedTitle String
+  source          String   @default("BANGUMI")
+  createdAt       DateTime @default(now())
+  anime           Anime    @relation(fields: [animeId], references: [id], onDelete: Cascade)
+
+  @@unique([animeId, normalizedTitle])
+  @@index([normalizedTitle])
 }
 
 model Episode {
@@ -145,6 +179,7 @@ model Episode {
   titleJa       String?
   airDate       DateTime?
   durationSec   Int?
+  provisional   Boolean         @default(false)
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
   anime         Anime           @relation(fields: [animeId], references: [id], onDelete: Cascade)
@@ -158,9 +193,9 @@ model Episode {
 }
 
 model MediaSource {
-  id             String        @id @default(cuid())
-  episodeId      String        @unique
-  state          MediaState    @default(PENDING)
+  id             String     @id @default(cuid())
+  episodeId      String     @unique
+  state          MediaState @default(PENDING)
   hlsPath        String?
   directPath     String?
   posterPath     String?
@@ -171,19 +206,19 @@ model MediaSource {
   bitrateKbps    Int?
   sizeBytes      BigInt?
   error          String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  episode        Episode       @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  episode        Episode    @relation(fields: [episodeId], references: [id], onDelete: Cascade)
 }
 
 model LibraryEntry {
-  userId   String
-  animeId  String
-  status   LibraryStatus @default(WATCHING)
-  addedAt  DateTime      @default(now())
-  updatedAt DateTime     @updatedAt
-  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  anime    Anime         @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  userId    String
+  animeId   String
+  status    LibraryStatus @default(WATCHING)
+  addedAt   DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime     Anime         @relation(fields: [animeId], references: [id], onDelete: Cascade)
 
   @@id([userId, animeId])
   @@index([userId, status, updatedAt])
@@ -198,23 +233,23 @@ model WatchProgress {
   clientUpdatedAt DateTime @default(now())
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  episode     Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  episode         Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
 
   @@id([userId, episodeId])
   @@index([userId, updatedAt])
 }
 
 model DownloadTask {
-  id              String     @id @default(cuid())
-  infohash        String?    @unique
+  id              String           @id @default(cuid())
+  infohash        String?          @unique
   title           String
   magnet          String?
-  sourceUrl       String?    @unique
+  sourceUrl       String?          @unique
   animeId         String?
   episodeId       String?
-  state           TaskState  @default(QUEUED)
-  progress        Int        @default(0)
+  state           TaskState        @default(QUEUED)
+  progress        Int              @default(0)
   speedBps        BigInt?
   etaSec          Int?
   savePath        String?
@@ -222,25 +257,64 @@ model DownloadTask {
   fileName        String?
   matchConfidence Float?
   matchedEpisode  Float?
-  needsReview     Boolean    @default(false)
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-  anime           Anime?     @relation(fields: [animeId], references: [id], onDelete: SetNull)
-  episode         Episode?   @relation(fields: [episodeId], references: [id], onDelete: SetNull)
+  needsReview     Boolean          @default(false)
+  matchSource     TaskMatchSource?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  anime           Anime?           @relation(fields: [animeId], references: [id], onDelete: SetNull)
+  episode         Episode?         @relation(fields: [episodeId], references: [id], onDelete: SetNull)
+  rssItem         RssItem?
 
   @@index([state, createdAt])
   @@index([animeId])
 }
 
 model RssFeed {
-  id         String    @id @default(cuid())
-  name       String
-  url        String    @unique
-  active     Boolean   @default(true)
-  lastSyncAt DateTime?
-  lastError  String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id            String      @id @default(cuid())
+  name          String
+  url           String      @unique
+  kind          RssFeedKind @default(AGGREGATE)
+  animeId       String?
+  autoImport    Boolean     @default(true)
+  episodeOffset Int         @default(0)
+  active        Boolean     @default(true)
+  lastSyncAt    DateTime?
+  lastError     String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  anime         Anime?      @relation(fields: [animeId], references: [id], onDelete: SetNull)
+  items         RssItem[]
+
+  @@index([animeId])
+}
+
+model RssItem {
+  id              String        @id @default(cuid())
+  feedId          String
+  guid            String?
+  enclosureUrl    String        @unique
+  title           String
+  pubDate         DateTime?
+  parsedTitle     String?
+  season          Int?
+  episode         Float?
+  group           String?
+  resolution      String?
+  subtitle        String?
+  animeId         String?
+  episodeId       String?
+  taskId          String?       @unique
+  state           RssItemState  @default(PENDING)
+  matchConfidence Float?
+  error           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  feed            RssFeed       @relation(fields: [feedId], references: [id], onDelete: Cascade)
+  task            DownloadTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@unique([feedId, guid])
+  @@index([state, createdAt])
+  @@index([animeId])
 }
 
 model Room {

@@ -30,6 +30,7 @@ web/src/context/             library/progress and toast state
 web/src/data/                seed data and mock rooms/tasks
 web/src/styles/              tokens, components, pages
 scripts/fetch-bangumi.mjs    demo data and cover refresh
+scripts/plan.mjs             file-backed agent task plan
 docs/                        architecture and review gate
 .opencode/agents/            commit-reviewer subagent
 .opencode/plugins/           commit-review permission/prompt hooks
@@ -60,6 +61,12 @@ Commit review gate tests:
 
 ```sh
 node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/index.test.js scripts/commit-review/hook-smoke.test.mjs scripts/commit-review/hook.test.mjs
+```
+
+Plan CLI tests:
+
+```sh
+node --test scripts/plan.test.mjs
 ```
 
 ## Engineering Workflow
@@ -167,6 +174,9 @@ Use Conventional Commits:
 - `scripts/commit-review/lib.test.mjs` — gate library tests.
 - `.opencode/plugins/commit-review/index.test.js` — adapter tests with a fake OpenCode context.
 - `scripts/commit-review/hook-smoke.test.mjs` — staged Git-hook smoke tests.
+- `scripts/commit-review/hook.test.mjs` — Git-hook evidence and regression tests.
+- `scripts/plan.mjs` — file-backed agent task plan; usage in `docs/plan.md`.
+- `scripts/plan.test.mjs` — plan scheduling, lease, and CLI tests.
 
 When changing the gate:
 

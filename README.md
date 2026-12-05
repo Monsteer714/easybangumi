@@ -207,6 +207,7 @@ fanyu/
 
 - 工作约定：`AGENTS.md`
 - 机制说明：`docs/commit-review.md`
+- 任务计划：`scripts/plan.mjs`（见 `docs/plan.md`）
 - 审查代理：`.opencode/agents/commit-reviewer.md`
 - 插件与库：`.opencode/plugins/commit-review/`、`scripts/commit-review/`
 

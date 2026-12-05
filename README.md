@@ -2,10 +2,10 @@
 
 > 私人追番、媒体入库与同步放映的全栈项目。
 >
-> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端仍为 BroadcastChannel，Socket.IO 后端已实现。qBittorrent 5.3.1 本地容器与 Worker 流水线、媒体鉴权已实测；Bangumi 实网、Caddy/TLS 与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
+> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端仍为 BroadcastChannel，Socket.IO 后端已实现。qBittorrent 5.3.1 本地容器与 Worker 流水线、媒体鉴权、Mikan RSS → Bangumi 自动导入与预绑定下载已实测；Bangumi API 搜索/条目同步已实测；Caddy/TLS 与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
 
 前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理；目录、播放页元数据、登录会话、追番状态、播放源/进度写回和管理任务/RSS 已接入 API，放映室仍为本地 BroadcastChannel。
-后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路已实测，Bangumi 实网和部署尚未验证。
+后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路、Bangumi API 搜索/同步和 Mikan RSS 自动导入已实测，生产部署尚未验证。
 完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 和 [server/README.md](server/README.md)。
 
 | 首页 | 播放页 |
@@ -35,7 +35,7 @@
 - **追番**：在看/想看/已看完、进度幂等保存、继续观看、统计。
 - **播放**：MediaSource 状态机、单档 HLS/直连播放地址；字幕与 trickplay 字段已预留，尚未生成。
 - **放映室**：后端 REST + Socket.IO 房间、主持人控制、版本号防乱序、聊天、时钟同步。
-- **入库**：磁力校验与去重、RSS/Atom 订阅、qBittorrent WebAPI、启发式文件名识别、人工确认。
+- **入库**：磁力校验与去重、RSS/Atom 订阅、qBittorrent WebAPI、Mikan RSS 自动解析、Bangumi 自动建目/补集、预绑定下载、启发式识别与人工确认。
 - **Worker**：BullMQ 队列、下载轮询、ffprobe/ffmpeg 单档 HLS 转码、失败状态与错误截断。
 - **部署**：Prisma migration、seed、Dockerfile、Docker Compose、Caddy 示例；镜像运行、媒体鉴权与 TLS 尚未验证。
 
@@ -242,7 +242,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出 | 登录、目录、追番、进度 API 与前端接入已实现；Caddy/媒体鉴权/TLS 未验证 |
-| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 实网未验证 |
+| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证 |
 | Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 | 后端已实现；前端仍用 BroadcastChannel，实网未验证 |
 | Phase 4 | 备份、监控、字幕/缩略图、清理策略 | 未实现 |
 

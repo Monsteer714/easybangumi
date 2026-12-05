@@ -163,12 +163,35 @@ Remaining:
    response fields exist, but the worker currently leaves them empty.
 2. Replace BroadcastChannel room sync with the existing Socket.IO backend at
    `/socket.io` (namespace `/rooms`).
-3. Add RSS create/edit/delete forms and expose task delete in `/manage`; current
-   feed management is list + sync only.
+3. Add RSS edit/delete forms and per-feed/subscription preferences; create and
+   sync are implemented.
 4. Let an operator pick a different anime for a low-confidence task; confirm
    currently uses the task's tentative `animeId`/`matchedEpisode`.
-5. Verify media auth, the Caddy `forward_auth` profile, TLS, and live deployment
-   in the target environment.
+5. Verify the Caddy `forward_auth` profile, TLS, and live deployment in the
+   target environment; media auth is verified locally.
+
+## Phase 4 · RSS auto-import
+
+Implemented:
+
+- `/manage` adds Mikan RSS feeds with `SINGLE`/`AGGREGATE` kind, optional anime
+  binding, auto-import toggle, and episode offset.
+- `GET /api/admin/rss/items` exposes per-item parse/match state; the manage page
+  shows the pending-review count.
+- Aggregate feeds parse each release title, resolve local aliases/catalog
+  entries, search Bangumi, auto-import high-confidence subjects, create
+  provisional episodes when Bangumi is behind, and create tasks pre-bound with
+  `matchSource=RSS_BOUND`.
+- The worker trusts an RSS binding after download and skips heuristic
+  re-identification.
+- Feed URLs with a `token` query parameter are masked in the UI.
+
+Remaining:
+
+- Manual review UI for `RssItem.state=NEEDS_REVIEW` (current API lists them, but
+  there is no bind/ignore form yet).
+- Edit/delete feed forms and per-anime group/resolution preferences.
+- Batch torrent splitting and OVA/SP modeling.
 
 ## Non-goals and limits
 

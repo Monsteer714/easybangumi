@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent 5.3.1 本地容器、下载→识别→转码→播放与媒体鉴权已实测；Bangumi 实网、Caddy/TLS 和项目 Docker 镜像运行尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent 5.3.1 本地容器、下载→识别→转码→播放、媒体鉴权、Bangumi API 搜索/条目同步和 Mikan RSS 自动导入（真实订阅单条）已实测；Caddy/TLS、批量聚合 RSS 和项目 Docker 镜像运行尚未验证。
 
 ---
 
@@ -593,6 +593,35 @@ sequenceDiagram
 - 同一个 infohash 只允许一个任务；重复提交直接返回已有任务。
 - 任务状态：`QUEUED → SCRAPING → DOWNLOADING → IDENTIFYING → TRANSCODING → READY / FAILED / NEEDS_REVIEW`。
 
+### 8.4 Mikan RSS 自动导入
+
+管理员在 `/manage` 添加 Mikan RSS 后，调度器每 15 分钟同步一次：
+
+```text
+RSS 条目
+  → 解析标题（番名/季/集/字幕组/分辨率）
+  → RssFeed 已绑定番剧？直接用
+  → 本地 AnimeAlias/标题匹配
+  → Bangumi 搜索
+  → 高置信度自动导入/更新（syncSubject）
+  → ensureEpisode（Bangumi 缺集时创建 provisional 集）
+  → 创建 DownloadTask（matchSource=RSS_BOUND，预绑定 animeId/episodeId）
+  → Worker 下载后信任预绑定，不再启发式改绑
+```
+
+- `RssFeed.kind`：
+  - `SINGLE`：单番 RSS，首次匹配后写入 `animeId`，后续条目直接复用。
+  - `AGGREGATE`：聚合 RSS，每条独立匹配；高置信度自动导入，低置信度进入 `RssItem.state=NEEDS_REVIEW`。
+- `RssFeed.autoImport=false` 时只匹配已存在的目录，不自动新建番剧。
+- `RssItem` 记录 guid/enclosure/title/解析结果/状态/错误，按 enclosure URL 去重，失败或待审核条目可随下一轮同步重试。
+- 自动导入置信度阈值 0.9，且要求与第二名有足够差距；否则进入待审核，避免错误建目。
+- 临时集写 `Episode.provisional=true`；后续 Bangumi 同步会覆盖标题/日期并清除 provisional。
+- 支持 magnet 和 HTTP(S) `.torrent` enclosure。
+- 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。
+- RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。
+- 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`、`GET /api/admin/rss/items`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
+- 限制：尚未实现按番剧的字幕组/分辨率偏好、批量种子拆分、OVA/SP 独立模型和 RSS 条目手动绑定 UI。
+
 ---
 
 ## 9. 转码与播放
@@ -954,7 +983,7 @@ fanyu.example.com {
 - [x] qBittorrent 集成、磁力任务、去重（本地 qBittorrent 5.3.1 实测；公网 tracker/peer 未验证）
 - [x] 启发式文件名识别 + Bangumi 匹配 + 人工确认（本地自动匹配置信度 1.0；Bangumi 实网未验证）
 - [x] BullMQ Worker、任务状态轮询（SSE 未实现）
-- [x] RSS 订阅与自动下载（15 分钟调度；实网未验证）
+- [x] RSS 订阅与自动下载（15 分钟调度；Mikan 真实订阅单条验证，批量/聚合规模未验证）
 - [x] ffmpeg HLS 流水线（单档；直连仅兼容 MP4/H.264/AAC）
 - [ ] 字幕提取、trickplay/雪碧图（字段预留，尚未生成）
 - [ ] 原片/HLS 定时清理（仅有 cleanup job 常量，未排程）

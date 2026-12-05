@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent/Bangumi 实网行为、媒体鉴权/Caddy/TLS 和 Docker 镜像运行尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent 5.3.1 本地容器、下载→识别→转码→播放与媒体鉴权已实测；Bangumi 实网、Caddy/TLS 和项目 Docker 镜像运行尚未验证。
 
 ---
 
@@ -581,6 +581,8 @@ sequenceDiagram
 - 固定分类 `fanyu`，固定保存目录 `/downloads`，开启“为所有文件创建子文件夹”。
 - 限速：上传给足（做种），下载按线路设置；连接数 200 左右即可。
 - API 使用 cookie 登录后调用 `/api/v2/torrents/add`、`/info`、`/files`、`/delete`。
+- qBittorrent 5.3 成功登录返回 204 空 body；客户端同时接受 204 与旧版 200 `"Ok."`。
+- 宿主机运行 Worker、容器运行 qBittorrent 时，必须让两端的下载根路径一致（同路径 bind mount，或统一 `DOWNLOAD_ROOT`），否则任务会以“文件在下载根之外”失败。
 - 排序/去重：优先 `infohash`，没有 infohash 时用 `(title, size)` 做短期去重。
 - RSS：Mikan 的个人订阅 RSS 里每个 item 的 enclosure 是 `.torrent`；定时拉取 → 解析标题 → 匹配追番 → 自动添加。Nyaa 作为补充。
 
@@ -945,12 +947,12 @@ fanyu.example.com {
 - [x] 番剧列表/详情/搜索、追番、进度 API
 - [x] 前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回接入 API
 - [ ] Caddy + 媒体鉴权 + TLS；目标环境验证
-- [x] ffmpeg HLS 转码 Worker（直连或单档 HLS；真实媒体未验证）
+- [x] ffmpeg HLS 转码 Worker（直连或单档 HLS；已用本地真实媒体验证）
 
 ### Phase 2 · 自动化入库（约 1–2 周）
 
-- [x] qBittorrent 集成、磁力任务、去重（代码已实现；实网未验证）
-- [x] 启发式文件名识别 + Bangumi 匹配 + 人工确认（代码已实现；实网未验证）
+- [x] qBittorrent 集成、磁力任务、去重（本地 qBittorrent 5.3.1 实测；公网 tracker/peer 未验证）
+- [x] 启发式文件名识别 + Bangumi 匹配 + 人工确认（本地自动匹配置信度 1.0；Bangumi 实网未验证）
 - [x] BullMQ Worker、任务状态轮询（SSE 未实现）
 - [x] RSS 订阅与自动下载（15 分钟调度；实网未验证）
 - [x] ffmpeg HLS 流水线（单档；直连仅兼容 MP4/H.264/AAC）

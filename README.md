@@ -2,10 +2,10 @@
 
 > 私人追番、媒体入库与同步放映的全栈项目。
 >
-> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端仍为 BroadcastChannel，Socket.IO 后端已实现。qBittorrent/Bangumi 实网、媒体鉴权与部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
+> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端仍为 BroadcastChannel，Socket.IO 后端已实现。qBittorrent 5.3.1 本地容器与 Worker 流水线、媒体鉴权已实测；Bangumi 实网、Caddy/TLS 与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
 
 前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理；目录、播放页元数据、登录会话、追番状态、播放源/进度写回和管理任务/RSS 已接入 API，放映室仍为本地 BroadcastChannel。
-后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent/Bangumi 实网和部署尚未验证。
+后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路已实测，Bangumi 实网和部署尚未验证。
 完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 和 [server/README.md](server/README.md)。
 
 | 首页 | 播放页 |

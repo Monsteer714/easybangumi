@@ -4,7 +4,9 @@ The `web/` app wires catalog list/detail/watch metadata, home and room anime
 reads, login/session, library status, playback sources, progress writes, and
 admin task/feed reads to the NestJS API with demo fallback. Playback progress
 stays local-first, merges the latest server progress from `/api/library`, and
-writes through during API playback; rooms still use `BroadcastChannel`. This
+writes through during API playback; rooms still use `BroadcastChannel`. Playback
+of both direct MP4 and HLS sources, plus session-cookie enforcement on
+`/media/*`, was verified locally in Chromium at desktop and mobile widths. This
 document records the incremental integration plan and the phase contracts.
 
 ## Phase 0 · typed API client (this change)

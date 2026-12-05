@@ -36,8 +36,8 @@ export const featured: Anime[] = [
   animeMap.get('bocchi-the-rock')!,
 ]
 
-export function relatedAnime(anime: Anime, count = 4): Anime[] {
-  return list
+export function relatedAnime(anime: Anime, count = 4, catalog: Anime[] = list): Anime[] {
+  return catalog
     .filter((item) => item.slug !== anime.slug)
     .map((item) => {
       const shared = item.genres.filter((g) => anime.genres.includes(g)).length

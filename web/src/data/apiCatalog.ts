@@ -1,5 +1,5 @@
-import type { ApiAnimeStatus, ApiAnimeSummary } from '../api/types'
-import type { Anime, AnimeStatus } from '../types'
+import type { ApiAnimeDetail, ApiAnimeStatus, ApiAnimeSummary } from '../api/types'
+import type { Anime, AnimeStatus, Episode } from '../types'
 
 const STATUS_MAP: Record<ApiAnimeStatus, AnimeStatus> = {
   AIRING: 'airing',
@@ -9,43 +9,83 @@ const STATUS_MAP: Record<ApiAnimeStatus, AnimeStatus> = {
 
 const DEFAULT_ACCENT: [string, string] = ['#8b5cf6', '#22d3ee']
 
+function toDateOnly(value: string | null): string | null {
+  if (!value) return null
+  const date = value.slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+}
+
+function mapEpisode(
+  episode: ApiAnimeDetail['episodes'][number],
+  fallbackDuration: number,
+): Episode {
+  return {
+    number: episode.number,
+    title: episode.title ?? '',
+    titleJa: episode.titleJa ?? '',
+    airDate: toDateOnly(episode.airDate),
+    duration:
+      episode.durationSec != null
+        ? Math.max(1, Math.round(episode.durationSec / 60))
+        : fallbackDuration,
+  }
+}
+
+function mapCatalogItem(item: ApiAnimeSummary, seed: Anime | undefined, index: number): Anime {
+  return {
+    id: seed?.id ?? 10_000 + index,
+    slug: item.slug,
+    title: item.titleCn || seed?.title || item.slug,
+    titleJa: item.titleJa || seed?.titleJa || '',
+    titleRomaji: item.titleRomaji ?? seed?.titleRomaji ?? '',
+    cover: seed?.cover ?? `/covers/${item.slug}.jpg`,
+    synopsis: seed?.synopsis ?? '',
+    date: seed?.date ?? '',
+    year: item.year,
+    season: item.season ?? seed?.season ?? '',
+    status: STATUS_MAP[item.status],
+    totalEpisodes: item.totalEpisodes ?? seed?.totalEpisodes ?? 0,
+    airedEpisodes: item.airedEpisodes,
+    rating: item.rating ?? seed?.rating ?? 0,
+    rank: item.rank,
+    votes: item.votes ?? seed?.votes ?? 0,
+    popularity: seed?.popularity ?? 0,
+    weekday: item.weekday ?? seed?.weekday ?? null,
+    studio: item.studio ?? seed?.studio ?? '',
+    source: item.source ?? seed?.source ?? '',
+    genres: item.genres.length > 0 ? item.genres : (seed?.genres ?? []),
+    note: seed?.note ?? '',
+    accent: seed?.accent ?? DEFAULT_ACCENT,
+    duration: seed?.duration ?? 24,
+    episodes: seed?.episodes ?? [],
+  }
+}
+
 /**
  * Merges API catalog rows over the demo seed. The API is authoritative for the
  * fields it returns; the seed still supplies detail-only presentation fields
- * and local covers until phase 2 fetches detail/episode data and media auth.
+ * and local covers until detail/episode data and media auth are wired.
  */
 export function mapCatalogItems(
   items: ApiAnimeSummary[],
   seedBySlug: Map<string, Anime>,
 ): Anime[] {
-  return items.map((item, index) => {
-    const seed = seedBySlug.get(item.slug)
-    return {
-      id: seed?.id ?? 10_000 + index,
-      slug: item.slug,
-      title: item.titleCn || seed?.title || item.slug,
-      titleJa: item.titleJa || seed?.titleJa || '',
-      titleRomaji: item.titleRomaji ?? seed?.titleRomaji ?? '',
-      cover: seed?.cover ?? `/covers/${item.slug}.jpg`,
-      synopsis: seed?.synopsis ?? '',
-      date: seed?.date ?? '',
-      year: item.year,
-      season: item.season ?? seed?.season ?? '',
-      status: STATUS_MAP[item.status],
-      totalEpisodes: item.totalEpisodes ?? seed?.totalEpisodes ?? 0,
-      airedEpisodes: item.airedEpisodes,
-      rating: item.rating ?? seed?.rating ?? 0,
-      rank: item.rank,
-      votes: item.votes ?? seed?.votes ?? 0,
-      popularity: seed?.popularity ?? 0,
-      weekday: item.weekday ?? seed?.weekday ?? null,
-      studio: item.studio ?? seed?.studio ?? '',
-      source: item.source ?? seed?.source ?? '',
-      genres: item.genres.length > 0 ? item.genres : (seed?.genres ?? []),
-      note: seed?.note ?? '',
-      accent: seed?.accent ?? DEFAULT_ACCENT,
-      duration: seed?.duration ?? 24,
-      episodes: seed?.episodes ?? [],
-    }
-  })
+  return items.map((item, index) => mapCatalogItem(item, seedBySlug.get(item.slug), index))
+}
+
+/**
+ * Detail responses replace the seed episode list and synopsis. Covers stay
+ * local until media auth is wired, and seed-only presentation fields remain.
+ */
+export function mapAnimeDetail(detail: ApiAnimeDetail, seedBySlug: Map<string, Anime>): Anime {
+  const seed = seedBySlug.get(detail.slug)
+  const base = mapCatalogItem(detail, seed, 0)
+  return {
+    ...base,
+    synopsis: detail.synopsis ?? base.synopsis,
+    totalEpisodes: detail.totalEpisodes ?? base.totalEpisodes,
+    episodes: [...detail.episodes]
+      .sort((left, right) => left.number - right.number)
+      .map((episode) => mapEpisode(episode, base.duration)),
+  }
 }

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -18,8 +18,11 @@ import {
   Tv,
   Users,
 } from 'lucide-react'
-import type { LibraryStatus } from '../types'
-import { getAnime, isEpisodeAvailable, relatedAnime } from '../data/anime'
+import type { Anime, LibraryStatus } from '../types'
+import { getAnime as fetchAnimeDetail } from '../api/catalog'
+import { useCatalog } from '../context/CatalogContext'
+import { mapAnimeDetail } from '../data/apiCatalog'
+import { animeMap, getAnime as getSeedAnime, isEpisodeAvailable, relatedAnime } from '../data/anime'
 import { mockComments } from '../data/mock'
 import { useLibrary } from '../context/LibraryContext'
 import { useToast } from '../context/ToastContext'
@@ -38,13 +41,33 @@ import {
 
 export function AnimePage() {
   const { slug } = useParams()
-  const anime = getAnime(slug)
+  const { items } = useCatalog()
+  const fallback = items.find((item) => item.slug === slug) ?? getSeedAnime(slug)
+  const [remote, setRemote] = useState<Anime | null>(null)
+  const anime = remote?.slug === slug ? remote : fallback
+  const usingApi = remote?.slug === slug
   const navigate = useNavigate()
   const { isFollowed, toggleFollow, latestProgress, isEpisodeWatched, entryFor, setStatus } =
     useLibrary()
   const { toast } = useToast()
   const [expanded, setExpanded] = useState(false)
   const [comment, setComment] = useState('')
+
+  useEffect(() => {
+    setRemote(null)
+    if (!slug) return
+    let active = true
+    fetchAnimeDetail(slug)
+      .then((detail) => {
+        if (active) setRemote(mapAnimeDetail(detail, animeMap))
+      })
+      .catch(() => {
+        if (active) setRemote(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [slug])
 
   if (!anime) {
     return (
@@ -66,7 +89,7 @@ export function AnimePage() {
   const resumeEpisode =
     progress && progress.episode <= anime.airedEpisodes ? progress.episode : 1
   const primaryEpisode = progress ? resumeEpisode : anime.status === 'airing' ? Math.max(1, anime.airedEpisodes) : 1
-  const related = relatedAnime(anime, 3)
+  const related = relatedAnime(anime, 3, items.length > 0 ? items : undefined)
   const watchedCount = progress
     ? Math.min(anime.totalEpisodes, Math.max(progress.episode - 1, 0))
     : 0
@@ -113,6 +136,9 @@ export function AnimePage() {
           <div className="detail-info">
             <div className="detail-info__top">
               <span className="detail-source">{anime.source}</span>
+              <span className={cx('data-source', usingApi && 'is-api')}>
+                {usingApi ? 'API 数据' : '演示数据'}
+              </span>
               <span className="detail-year">{seasonLabel(anime.season, anime.year)}</span>
               <span className="detail-platform">
                 <Tv size={11} /> TV

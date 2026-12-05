@@ -54,9 +54,9 @@ login. Do not render raw error bodies as HTML.
 
 ## Phase 1 · catalog read path
 
-Status: the browse list, sidebar airing count, and global search load
-`/api/anime` and keep the seed as an instant/fallback source. Detail and watch
-pages still use the seed until the next slice.
+Status: the browse list, sidebar airing count, global search, and the anime
+detail page load API data with the seed as instant/fallback source. The watch
+page still uses the seed until playback auth is wired.
 
 Implemented:
 
@@ -67,16 +67,19 @@ Implemented:
    model. The API is authoritative for title, year, season, status, episode
    counts, rating, rank, votes, weekday, studio, and genres; the seed supplies
    demo-only fields (`synopsis`, `episodes`, `accent`, `popularity`).
-3. Browse and search show a small `API 数据` / `演示数据` indicator, so fallback
-   content is never presented as live data.
+3. The detail page requests `/api/anime/:slug` and replaces the synopsis and
+   episode list with the response; a failed request keeps the seed view.
+4. Browse, search, and detail show a small `API 数据` / `演示数据` indicator, so
+   fallback content is never presented as live data.
 
 Remaining:
 
-1. Fetch `/api/anime/:slug` and `/api/anime/:slug/episodes` on the detail and
-   watch pages.
+1. Fetch playback sources on the watch page after login/session support.
 2. Keep covers on the local `/covers/` path until media auth and login are
    wired; API `coverPath` values point at the session-guarded `/media/` mount.
 3. Add pagination or a cursor for catalogs larger than 48 items.
+4. Replace the remaining mock catalog consumers (rooms/home/library) where the
+   API shape differs.
 
 ## Phase 2 · auth, library, and progress
 

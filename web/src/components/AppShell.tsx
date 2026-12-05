@@ -6,6 +6,8 @@ import {
   Compass,
   HardDriveDownload,
   Home,
+  LogIn,
+  LogOut,
   Radio,
   Settings2,
 } from 'lucide-react'
@@ -14,6 +16,7 @@ import { SearchBox } from './SearchBox'
 import { Avatar } from './Avatar'
 import { useLibrary } from '../context/LibraryContext'
 import { useCatalog } from '../context/CatalogContext'
+import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { animeMap } from '../data/anime'
 import { cx, episodeCode } from '../lib/format'
@@ -30,8 +33,29 @@ export function AppShell() {
   const location = useLocation()
   const { entries, stats, latestProgress } = useLibrary()
   const { items } = useCatalog()
+  const { user, status, logout } = useAuth()
   const { toast } = useToast()
   const airingCount = items.filter((anime) => anime.status === 'airing').length
+  const displayName =
+    user?.name ??
+    (status === 'loading' ? '检查会话…' : status === 'unavailable' ? 'API 离线' : '未登录')
+  const roleLabel = user
+    ? user.role === 'ADMIN'
+      ? '管理员'
+      : '成员'
+    : status === 'unavailable'
+      ? '仅演示数据'
+      : '未登录'
+  const avatarColor = user?.role === 'ADMIN' ? '#f2c879' : '#ff7aa8'
+
+  const handleLogout = async () => {
+    try {
+      await logout()
+      toast('已退出登录')
+    } catch {
+      toast('退出请求失败，本地会话已清除', 'info')
+    }
+  }
 
   const watching = entries
     .filter((entry) => entry.status === 'watching')
@@ -126,14 +150,26 @@ export function AppShell() {
               <span />
             </div>
           </div>
-          <Link to="/library" className="profile-row">
-            <Avatar name="阿屿" color="#ff7aa8" />
-            <span className="profile-row__body">
-              <span className="profile-row__name">阿屿</span>
-              <span className="profile-row__meta">成员 6 / 10</span>
-            </span>
-            <Settings2 size={15} className="profile-row__action" />
-          </Link>
+          <div className="sidebar__account">
+            <Link to={user ? '/library' : '/login'} className="profile-row">
+              <Avatar name={displayName} color={avatarColor} />
+              <span className="profile-row__body">
+                <span className="profile-row__name">{displayName}</span>
+                <span className="profile-row__meta">{roleLabel}</span>
+              </span>
+              <Settings2 size={15} className="profile-row__action" />
+            </Link>
+            {user && (
+              <button
+                type="button"
+                className="icon-btn sidebar__logout"
+                aria-label="退出登录"
+                onClick={() => void handleLogout()}
+              >
+                <LogOut size={15} />
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -158,9 +194,25 @@ export function AppShell() {
               <Bell size={17} />
               <span className="icon-btn__dot" />
             </button>
-            <Link to="/library" aria-label="个人追番">
-              <Avatar name="阿屿" color="#ff7aa8" />
-            </Link>
+            {user ? (
+              <>
+                <Link to="/library" aria-label="个人追番">
+                  <Avatar name={displayName} color={avatarColor} />
+                </Link>
+                <button
+                  type="button"
+                  className="topbar__logout"
+                  aria-label="退出登录"
+                  onClick={() => void handleLogout()}
+                >
+                  <LogOut size={16} />
+                </button>
+              </>
+            ) : (
+              <Link to="/login" className="topbar__login">
+                <LogIn size={15} /> 登录
+              </Link>
+            )}
           </div>
         </header>
 

@@ -116,11 +116,12 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 ## 演示说明
 
-`web/` 仍是可独立运行的演示前端，使用演示数据和 localStorage；真实后端在 `server/`，但前端尚未接入：
+`web/` 是可独立运行的演示前端：目录列表/详情和登录会话已接入真实 API，失败时回退演示数据；追番、进度和放映室仍使用本地状态。
 
 | 能力 | 前端演示 | 真实后端 |
 | --- | --- | --- |
-| 番剧数据 | `web/src/data/bangumi.seed.json` | Postgres + Bangumi 刮削入库 |
+| 番剧数据 | 目录列表/详情优先 API，失败回退 seed | Postgres + Bangumi 刮削入库 |
+| 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | PostgreSQL + 会话表 |
 | 封面 | `web/public/covers/` | `/media/covers/` |
 | 追番 / 进度 | localStorage（`fanyu.library.v1` / `fanyu.progress.v1`） | Postgres + API |
 | 放映室同步 | BroadcastChannel（同浏览器多标签） | Socket.IO 房间服务 |
@@ -140,6 +141,7 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 | 路由 | 说明 |
 | --- | --- |
 | `/` | 首页 |
+| `/login` | 登录 / 邀请码注册 |
 | `/browse` | 番剧库，支持 `?q=&genre=&status=` |
 | `/anime/:slug` | 作品详情 |
 | `/watch/:slug/:ep` | 播放页 |

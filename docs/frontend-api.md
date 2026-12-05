@@ -1,9 +1,9 @@
 # Frontend API integration
 
-The `web/` app still runs on the demo seed, `localStorage`, and
-`BroadcastChannel`. The NestJS API in `server/` is implemented but not wired to
-these pages yet. This document records the incremental integration plan and the
-phase 0 contract.
+The `web/` app still runs on the demo seed for library/progress and
+`BroadcastChannel` for rooms. Catalog list/detail and the login/session UI are
+wired to the NestJS API with fallback. This document records the incremental
+integration plan and the phase contracts.
 
 ## Phase 0 · typed API client (this change)
 
@@ -83,13 +83,32 @@ Remaining:
 
 ## Phase 2 · auth, library, and progress
 
-- Add login/register UI and a session bootstrap via `GET /api/auth/me`.
-- Replace `LibraryContext` localStorage reads/writes with `/api/library` and
-  `/api/progress` calls, keeping an explicit demo mode when the API is absent.
-- Send `clientUpdatedAt` on progress writes so stale tabs lose the conditional
-  update.
-- Handle logout/revocation by clearing in-memory state; never persist cookies
-  manually.
+Status: the login/register page and session-aware shell are implemented. The
+library and progress contexts still use `localStorage` until the next slice.
+
+Implemented:
+
+- `/login` offers login and invite-code registration, validates the same
+  username/password rules as the API, and shows server errors inline.
+- `AuthProvider` bootstraps `GET /api/auth/me` with a 5-second timeout, exposes
+  `loading`/`authenticated`/`anonymous`/`unavailable`, and treats non-JSON or
+  unreachable responses as unavailable instead of an authenticated user.
+- The shell shows the current user, role, a login link when anonymous, and a
+  logout action when authenticated. Logout clears local state even if the
+  server request fails.
+- `apiFetch` rejects successful responses that are not JSON, so a misconfigured
+  proxy cannot turn the SPA fallback into a fake API payload.
+
+Remaining:
+
+1. Replace `LibraryContext` localStorage reads/writes with `/api/library` and
+   `/api/progress` calls, keeping an explicit demo mode when the API is absent.
+2. Send `clientUpdatedAt` on progress writes so stale tabs lose the conditional
+   update.
+3. Redirect protected pages to `/login?from=...` when the session is
+   anonymous/unavailable, without blocking public catalog browsing.
+4. Handle session revocation from another tab by refreshing `GET /api/auth/me`
+   on focus or after a 401.
 
 ## Phase 3 · playback, rooms, and admin
 
@@ -105,5 +124,6 @@ Remaining:
 - No CSRF token: the session cookie is HttpOnly and SameSite=Lax, and mutating
   requests are same-origin JSON. A future cross-site deployment must revisit
   this.
-- The client is a thin transport. It does not validate response payloads at
-  runtime; a malformed API response is a contract bug to fix at the boundary.
+- The client is a thin transport. It does not schema-validate every payload;
+  `AuthContext` additionally shape-checks the session user. A malformed API
+  response elsewhere is a contract bug to fix at the boundary.

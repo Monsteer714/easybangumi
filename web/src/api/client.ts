@@ -95,5 +95,10 @@ export async function apiFetch<T>(path: string, options: ApiRequestInit = {}): P
     throw new ApiError(response.status, messageFromBody(parsed, response.status), parsed)
   }
 
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+  if (!contentType.includes('application/json')) {
+    throw new ApiError(response.status, 'API returned a non-JSON response', parsed)
+  }
+
   return parsed as T
 }

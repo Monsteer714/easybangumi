@@ -1,9 +1,9 @@
 # Frontend API integration
 
-The `web/` app wires catalog list/detail, login/session, and library status to
-the NestJS API with demo fallback. Playback progress still uses localStorage and
-rooms still use `BroadcastChannel`. This document records the incremental
-integration plan and the phase contracts.
+The `web/` app wires catalog list/detail, login/session, library status, and
+playback sources to the NestJS API with demo fallback. Playback progress stays
+local-first with API write-through, and rooms still use `BroadcastChannel`. This
+document records the incremental integration plan and the phase contracts.
 
 ## Phase 0 · typed API client (this change)
 
@@ -16,8 +16,8 @@ integration plan and the phase contracts.
 - `web/src/api/library.ts` — library entries, continue watching, stats, and
   progress writes.
 - `web/src/api/playback.ts` — playback source responses.
-- Vite dev proxy for `/api` and `/socket.io`; production uses the same paths
-  behind Caddy.
+- Vite dev proxy for `/api`, `/media`, and `/socket.io`; production uses the
+  same paths behind Caddy.
 
 Phase 0 does not change a page, route, or data shape. The modules are the
 surface that phase 1 imports.
@@ -56,7 +56,8 @@ login. Do not render raw error bodies as HTML.
 
 Status: the browse list, sidebar airing count, global search, and the anime
 detail page load API data with the seed as instant/fallback source. The watch
-page still uses the seed until playback auth is wired.
+page still resolves anime metadata from the seed, but its media source comes
+from the playback API when authenticated.
 
 Implemented:
 
@@ -74,18 +75,19 @@ Implemented:
 
 Remaining:
 
-1. Fetch playback sources on the watch page after login/session support.
+1. Move watch-page anime/episode metadata to the detail API; the playback source
+   is already API-backed.
 2. Keep covers on the local `/covers/` path until media auth and login are
    wired; API `coverPath` values point at the session-guarded `/media/` mount.
 3. Add pagination or a cursor for catalogs larger than 48 items.
-4. Replace the remaining mock catalog consumers (rooms/home/library) where the
-   API shape differs.
+4. Replace the remaining mock catalog consumers (rooms/home) where the API
+   shape differs.
 
 ## Phase 2 · auth, library, and progress
 
 Status: the login/register page, session-aware shell, and library-status sync
-are implemented. Playback progress still uses `localStorage` until a progress
-read contract and episode-ID plumbing exist.
+are implemented. Progress remains local-first, but API playback writes through
+to `/api/progress`; there is no bulk progress read yet.
 
 Implemented:
 
@@ -111,8 +113,8 @@ Remaining:
 
 1. Add a progress read contract (per-episode or per-anime) and sync
    `LibraryContext` progress instead of only the latest server progress.
-2. Send `clientUpdatedAt` on progress writes so stale tabs lose the conditional
-   update.
+2. Merge server progress into the local view after a progress read contract
+   exists; API playback already sends `clientUpdatedAt`.
 3. Redirect protected pages to `/login?from=...` when the session is
    anonymous/unavailable, without blocking public catalog browsing.
 4. Handle session revocation from another tab by refreshing `GET /api/auth/me`
@@ -120,9 +122,26 @@ Remaining:
 
 ## Phase 3 · playback, rooms, and admin
 
-- Replace demo HLS URLs with `/api/playback/anime/:slug/episodes/:number`.
-- Replace BroadcastChannel room sync with Socket.IO at `/socket.io`.
-- Replace `/manage` mock tasks and RSS feeds with `/api/admin/*`.
+Status: the watch page requests the backend playback source when authenticated.
+Ready media uses the API HLS/direct URL; processing, failed, or unavailable
+playback keeps the demo source and shows an explicit notice. Progress is still
+local-first but is written through to `/api/progress` with the episode ID and
+`clientUpdatedAt` when API playback is active.
+
+Implemented:
+
+- `GET /api/playback/anime/:slug/episodes/:number` with an 8-second timeout;
+  401 refreshes the session; ready requires an HLS or direct URL.
+- API HLS/direct source and playback height feed the player source label; the
+  demo HLS/MP4 remains the fallback.
+- Progress writes are throttled to 15 seconds and forced on pause/seek/ended;
+  failures do not break local playback.
+
+Remaining:
+
+1. Render API subtitle tracks and trickplay thumbnails in the player.
+2. Replace BroadcastChannel room sync with Socket.IO at `/socket.io`.
+3. Replace `/manage` mock tasks and RSS feeds with `/api/admin/*`.
 
 ## Non-goals and limits
 

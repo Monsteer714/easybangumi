@@ -2,6 +2,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -55,6 +56,7 @@ interface VideoPlayerProps {
   nextLabel?: string
   syncBadge?: ReactNode
   sourceLabel?: string
+  qualityLabel?: string
   hideResumeHint?: boolean
 }
 
@@ -79,6 +81,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     nextLabel = '下一话',
     syncBadge,
     sourceLabel,
+    qualityLabel,
     hideResumeHint = false,
   },
   ref,
@@ -110,6 +113,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [retryKey, setRetryKey] = useState(0)
   const [seeking, setSeeking] = useState(false)
 
+  const fallbackHref = useMemo(() => {
+    if (!fallbackSrc) return null
+    try {
+      return new URL(fallbackSrc, window.location.href).href
+    } catch {
+      return null
+    }
+  }, [fallbackSrc])
+
   const handlers = useRef({ onProgress, onPlay, onPause, onSeeked, onEnded })
   handlers.current = { onProgress, onPlay, onPause, onSeeked, onEnded }
 
@@ -139,9 +151,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setPlaying(false)
 
     const useFallback = () => {
-      if (fallbackSrc) {
+      if (fallbackHref) {
+        if (video.src === fallbackHref) {
+          setError(true)
+          return
+        }
         setError(false)
-        video.src = fallbackSrc
+        video.src = fallbackHref
         video.load()
       } else {
         setError(true)
@@ -244,8 +260,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     }
     const onRate = () => setRate(video.playbackRate)
     const onError = () => {
-      if (fallbackSrc && video.src !== fallbackSrc) {
-        video.src = fallbackSrc
+      if (fallbackHref && video.src !== fallbackHref) {
+        video.src = fallbackHref
         video.load()
         return
       }
@@ -703,7 +719,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 </div>
                 <div className="player__menu-row">
                   <span>清晰度</span>
-                  <strong>1080P · HLS</strong>
+                  <strong>{qualityLabel ?? '自动'}</strong>
                 </div>
                 <div className="player__menu-row">
                   <span><Gauge size={12} /> 弱网自动降档</span>

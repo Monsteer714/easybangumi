@@ -53,9 +53,11 @@ export function removeLibraryEntry(
 export function saveProgress(
   episodeId: string,
   input: ApiProgressInput,
+  signal?: AbortSignal,
 ): Promise<ApiSavedProgress> {
   return apiFetch<ApiSavedProgress>(`/progress/${encodeURIComponent(episodeId)}`, {
     method: 'PUT',
     json: input,
+    signal,
   })
 }

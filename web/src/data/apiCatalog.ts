@@ -26,7 +26,7 @@ function mapEpisode(
     airDate: toDateOnly(episode.airDate),
     duration:
       episode.durationSec != null
-        ? Math.max(1, Math.round(episode.durationSec / 60))
+        ? Math.max(1, Math.round(episode.durationSec))
         : fallbackDuration,
   }
 }

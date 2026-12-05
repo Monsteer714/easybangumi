@@ -116,7 +116,7 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 ## 演示说明
 
-`web/` 是可独立运行的演示前端：目录列表/详情和登录会话已接入真实 API，失败时回退演示数据；登录后追番状态同步到账号，播放进度和放映室仍使用本地状态。
+`web/` 是可独立运行的演示前端：目录列表/详情、登录会话、追番状态和 API 片源已接入真实 API，失败时回退演示数据；播放进度本地优先，API 播放时写回服务端；放映室仍使用本地状态。
 
 | 能力 | 前端演示 | 真实后端 |
 | --- | --- | --- |
@@ -124,12 +124,12 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 | 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | PostgreSQL + 会话表 |
 | 封面 | `web/public/covers/` | `/media/covers/` |
 | 追番状态 | 登录后调用 `/api/library`，匿名时本地演示 | PostgreSQL + API |
-| 播放进度 | localStorage（`fanyu.progress.v1`） | Postgres + API |
+| 播放进度 | 本地优先，API 片源就绪时写回 `/api/progress` | Postgres + API |
 | 放映室同步 | BroadcastChannel（同浏览器多标签） | Socket.IO 房间服务 |
 | 任务队列 | 前端模拟状态 | BullMQ + qBittorrent + ffmpeg |
-| 视频 | Mux 公共测试 HLS / Google 示例 MP4 | 本机 HLS（Caddy 直出） |
+| 视频 | 登录后优先 `/api/playback`，未就绪回退演示片源 | 本机 HLS（Caddy 直出） |
 
-- 前端演示片源是 Big Buck Bunny；生产部署由后端 ffmpeg 输出本地 HLS。
+- 登录且后端片源就绪时播放 API HLS；否则回退 Big Buck Bunny 演示片源。
 - 后端已经实现真实数据库、Redis 队列、HLS 转码和 API；Bangumi/qBittorrent 的实网行为、Docker 镜像构建和生产 TLS 仍需在目标环境验证。
 - 当前 Caddy 媒体示例未启用鉴权；正式暴露到公网前必须接入 `/api/auth/verify` 或私有网络。
 - `/manage` 页的“确认匹配”“加入队列”等操作只改变前端状态，不会下载任何东西。

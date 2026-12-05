@@ -213,7 +213,10 @@ export class QbittorrentService {
     }
 
     const result = (await response.text()).trim()
-    if (!response.ok || result !== 'Ok.') {
+    // qBittorrent 5.3 returns 204 with an empty body on success; older
+    // versions return 200 with "Ok.".
+    const loginAccepted = response.status === 204 || result === 'Ok.'
+    if (!response.ok || !loginAccepted) {
       throw new UnauthorizedException(
         'qBittorrent login failed; check QBITTORRENT_USERNAME and QBITTORRENT_PASSWORD',
       )

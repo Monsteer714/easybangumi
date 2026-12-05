@@ -1,0 +1,232 @@
+export type ApiRole = 'ADMIN' | 'MEMBER'
+export type ApiAnimeStatus = 'AIRING' | 'FINISHED' | 'UPCOMING'
+export type ApiLibraryStatus = 'WATCHING' | 'WISH' | 'DONE'
+export type ApiMediaState = 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED'
+
+export interface ApiUser {
+  id: string
+  username: string
+  name: string
+  role: ApiRole
+}
+
+export interface ApiLoginInput {
+  username: string
+  password: string
+}
+
+export interface ApiRegisterInput {
+  code: string
+  username: string
+  password: string
+  name: string
+}
+
+export interface ApiAnimeSummary {
+  id: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  year: number | null
+  season: string | null
+  status: ApiAnimeStatus
+  weekday: number | null
+  airTime: string | null
+  totalEpisodes: number | null
+  airedEpisodes: number
+  studio: string | null
+  source: string | null
+  rating: number | null
+  rank: number | null
+  votes: number | null
+  tags: unknown
+  genres: string[]
+  episodeCount: number
+}
+
+export interface ApiEpisodeMediaSummary {
+  state: ApiMediaState
+  hlsPath: string | null
+  directPath: string | null
+  subtitleTracks: unknown
+}
+
+export interface ApiEpisodeSummary {
+  id: string
+  number: number
+  sort: number | null
+  title: string | null
+  titleJa: string | null
+  airDate: string | null
+  durationSec: number | null
+  mediaSource: ApiEpisodeMediaSummary | null
+}
+
+export interface ApiAnimeDetail extends ApiAnimeSummary {
+  synopsis: string | null
+  mediaReadyCount: number
+  episodes: ApiEpisodeSummary[]
+}
+
+export interface ApiAnimeList {
+  items: ApiAnimeSummary[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface ApiCalendarDay {
+  weekday: number
+  items: ApiAnimeSummary[]
+}
+
+export interface ApiLibraryAnime {
+  id: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  year: number | null
+  season: string | null
+  status: ApiAnimeStatus
+  totalEpisodes: number | null
+  airedEpisodes: number
+  rating: number | null
+  genres: string[]
+}
+
+export interface ApiLibraryEpisode {
+  id: string
+  animeId: string
+  number: number
+  title: string | null
+  titleJa: string | null
+  durationSec: number | null
+}
+
+export interface ApiProgress {
+  episodeId: string
+  positionSec: number
+  durationSec: number
+  completed: boolean
+  updatedAt: string
+  episode: ApiLibraryEpisode
+}
+
+export interface ApiLibraryEntry {
+  animeId: string
+  status: ApiLibraryStatus
+  addedAt: string
+  updatedAt: string
+  anime: ApiLibraryAnime
+  latestProgress: ApiProgress | null
+}
+
+export interface ApiContinueWatchingItem extends ApiProgress {
+  anime: ApiLibraryAnime
+}
+
+export interface ApiLibraryStats {
+  statusCounts: Record<ApiLibraryStatus, number>
+  episodesWatched: number
+  minutesWatched: number
+  hoursWatched: number
+}
+
+export interface ApiSavedLibraryEntry {
+  animeId: string
+  status: ApiLibraryStatus
+  addedAt: string
+  updatedAt: string
+}
+
+export interface ApiDeleteResult {
+  deleted: boolean
+}
+
+export interface ApiProgressInput {
+  positionSec: number
+  durationSec: number
+  completed?: boolean
+  clientUpdatedAt?: string
+}
+
+export interface ApiSavedProgress {
+  episodeId: string
+  positionSec: number
+  durationSec: number
+  completed: boolean
+  updatedAt: string
+}
+
+export interface ApiSubtitleTrack {
+  src: string
+  label?: string
+  language?: string
+  lang?: string
+  default?: boolean
+  forced?: boolean
+  kind?: string
+}
+
+export interface ApiPlaybackEpisode {
+  id: string
+  number: number
+  title: string | null
+  titleJa: string | null
+  airDate: string | null
+  durationSec: number | null
+}
+
+export interface ApiPlaybackAnime {
+  id: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  year: number | null
+  season: string | null
+  status: ApiAnimeStatus
+  totalEpisodes: number | null
+  airedEpisodes: number
+}
+
+export interface ApiPlaybackMediaSource {
+  id: string
+  state: ApiMediaState
+  width: number | null
+  height: number | null
+  bitrateKbps: number | null
+  posterUrl: string | null
+}
+
+export interface ApiPlaybackReady {
+  ready: true
+  episode: ApiPlaybackEpisode
+  anime: ApiPlaybackAnime
+  mediaSource: ApiPlaybackMediaSource
+  hlsUrl: string | null
+  directUrl: string | null
+  subtitles: ApiSubtitleTrack[]
+  trickplayUrl: string | null
+  durationSec: number | null
+  width: number | null
+  height: number | null
+}
+
+export interface ApiPlaybackProcessing {
+  ready: false
+  reason: 'processing'
+}
+
+export interface ApiPlaybackFailed {
+  ready: false
+  reason: 'failed'
+  error: string | null
+}
+
+export type ApiPlaybackResponse = ApiPlaybackReady | ApiPlaybackProcessing | ApiPlaybackFailed

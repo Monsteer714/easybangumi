@@ -1,0 +1,39 @@
+import { apiFetch } from './client'
+import type {
+  ApiAnimeDetail,
+  ApiAnimeList,
+  ApiAnimeStatus,
+  ApiCalendarDay,
+  ApiEpisodeSummary,
+} from './types'
+
+export type CatalogSort = 'rating' | 'popularity' | 'date' | 'title'
+
+export interface CatalogListParams {
+  q?: string
+  genre?: string
+  status?: ApiAnimeStatus
+  sort?: CatalogSort
+  page?: number
+  pageSize?: number
+}
+
+export function listAnime(params: CatalogListParams = {}): Promise<ApiAnimeList> {
+  return apiFetch<ApiAnimeList>('/anime', { query: { ...params } })
+}
+
+export function getAnime(slug: string): Promise<ApiAnimeDetail> {
+  return apiFetch<ApiAnimeDetail>(`/anime/${encodeURIComponent(slug)}`)
+}
+
+export function getAnimeEpisodes(slug: string): Promise<ApiEpisodeSummary[]> {
+  return apiFetch<ApiEpisodeSummary[]>(`/anime/${encodeURIComponent(slug)}/episodes`)
+}
+
+export function getCalendar(): Promise<ApiCalendarDay[]> {
+  return apiFetch<ApiCalendarDay[]>('/anime/calendar')
+}
+
+export function getGenres(): Promise<string[]> {
+  return apiFetch<string[]>('/anime/genres')
+}

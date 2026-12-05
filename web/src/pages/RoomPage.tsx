@@ -16,7 +16,8 @@ import {
 } from 'lucide-react'
 import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoPlayer'
 import { Avatar } from '../components/Avatar'
-import { getAnime } from '../data/anime'
+import { getAnime as getSeedAnime } from '../data/anime'
+import { useCatalog } from '../context/CatalogContext'
 import { initialChat, ME } from '../data/mock'
 import { getRoom } from '../lib/rooms'
 import { useRoomSync } from '../lib/useRoomSync'
@@ -55,7 +56,8 @@ export function RoomPage() {
 }
 
 function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }) {
-  const anime = getAnime(room.animeSlug)
+  const { items } = useCatalog()
+  const anime = items.find((item) => item.slug === room.animeSlug) ?? getSeedAnime(room.animeSlug)
   const { toast } = useToast()
   const { saveProgress } = useLibrary()
   const playerRef = useRef<VideoPlayerHandle>(null)
@@ -105,7 +107,22 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
   }
 
   const episode = anime.episodes.find((item) => item.number === room.episode) ?? anime.episodes[0]
-  if (!episode) return null
+  if (!episode) {
+    return (
+      <div className="page">
+        <Link to="/rooms" className="back-link">
+          <ArrowLeft size={14} /> 返回放映室
+        </Link>
+        <div className="empty-state">
+          <h3>这一集还没有可播放的集数</h3>
+          <p>后端目录还没有返回分集信息，先去作品详情看看。</p>
+          <Link to={`/anime/${anime.slug}`} className="btn btn--ghost btn--sm">
+            查看作品详情
+          </Link>
+        </div>
+      </div>
+    )
+  }
 
   const invitation = `${window.location.origin}/rooms/${room.id} 邀请码 ${room.code}`
 

@@ -4,36 +4,41 @@ import { ArrowRight, KeyRound, Plus, Radio, Users, Wifi } from 'lucide-react'
 import { Modal } from '../components/Modal'
 import { RoomCard } from '../components/RoomCard'
 import { Footer } from '../components/Footer'
-import { animeList, featured, getAnime } from '../data/anime'
+import { animeList as seedAnimeList } from '../data/anime'
+import { useCatalog } from '../context/CatalogContext'
 import { ME } from '../data/mock'
 import { allRooms, makeRoomCode, saveRoom } from '../lib/rooms'
 import { useToast } from '../context/ToastContext'
-import type { WatchRoom } from '../types'
+import type { Anime, WatchRoom } from '../types'
 import { episodeLabel } from '../lib/format'
 
 export function RoomsPage() {
   const rooms = allRooms()
+  const { items } = useCatalog()
+  const options = items.length > 0 ? items : seedAnimeList
+  const findAnime = (slug: string | null | undefined) => options.find((anime) => anime.slug === slug)
+  const firstEpisode = (anime: Anime) =>
+    anime.episodes.find((episode) => episode.number <= anime.airedEpisodes)?.number ?? 1
+  const defaultAnime = options[0]!
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
-  const [animeSlug, setAnimeSlug] = useState(featured[0]!.slug)
-  const [episode, setEpisode] = useState(featured[0]!.airedEpisodes)
-  const [name, setName] = useState(`${featured[0]!.title} · 一起看`)
+  const [animeSlug, setAnimeSlug] = useState(defaultAnime.slug)
+  const [episode, setEpisode] = useState(firstEpisode(defaultAnime))
+  const [name, setName] = useState(`${defaultAnime.title} · 一起看`)
   const [code, setCode] = useState('')
 
   const createParam = params.get('create')
 
   useEffect(() => {
     if (!createParam) return
-    const anime = getAnime(createParam) ?? featured[0]!
+    const anime = findAnime(createParam) ?? defaultAnime
     setAnimeSlug(anime.slug)
-    setEpisode(Number(params.get('ep')) || anime.airedEpisodes || 1)
+    setEpisode(Number(params.get('ep')) || firstEpisode(anime))
     setName(`${anime.title} · 一起看`)
     setOpen(true)
-    // 查询参数变化时才重新预填。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createParam])
+  }, [createParam, items])
 
   const closeModal = () => {
     setOpen(false)
@@ -46,27 +51,30 @@ export function RoomsPage() {
   }
 
   const openCreate = () => {
-    const anime = featured[0]!
-    setAnimeSlug(anime.slug)
-    setEpisode(anime.airedEpisodes)
-    setName(`${anime.title} · 一起看`)
+    setAnimeSlug(defaultAnime.slug)
+    setEpisode(firstEpisode(defaultAnime))
+    setName(`${defaultAnime.title} · 一起看`)
     setOpen(true)
   }
 
-  const selectedAnime = getAnime(animeSlug) ?? featured[0]!
+  const selectedAnime = findAnime(animeSlug) ?? defaultAnime
   const availableEpisodes = selectedAnime.episodes.filter(
     (item) => item.number <= selectedAnime.airedEpisodes,
   )
 
   const changeAnime = (slug: string) => {
-    const anime = getAnime(slug) ?? featured[0]!
+    const anime = findAnime(slug) ?? defaultAnime
     setAnimeSlug(anime.slug)
-    setEpisode(anime.airedEpisodes)
+    setEpisode(firstEpisode(anime))
     setName(`${anime.title} · 一起看`)
   }
 
   const createRoom = () => {
-    const anime = getAnime(animeSlug) ?? featured[0]!
+    const anime = findAnime(animeSlug) ?? defaultAnime
+    if (availableEpisodes.length === 0) {
+      toast('这部番还没有可播放的集数', 'info')
+      return
+    }
     const room: WatchRoom = {
       id: `room-${Date.now().toString(36)}`,
       name: name.trim() || `${anime.title} · 一起看`,
@@ -172,7 +180,7 @@ export function RoomsPage() {
             value={animeSlug}
             onChange={(event) => changeAnime(event.target.value)}
           >
-            {animeList.map((anime) => (
+            {options.map((anime) => (
               <option key={anime.slug} value={anime.slug}>
                 {anime.title}
               </option>
@@ -214,7 +222,12 @@ export function RoomsPage() {
           <button type="button" className="btn btn--ghost btn--sm" onClick={closeModal}>
             取消
           </button>
-          <button type="button" className="btn btn--primary btn--sm" onClick={createRoom}>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={createRoom}
+            disabled={availableEpisodes.length === 0}
+          >
             <Radio size={14} /> 开始放映
           </button>
         </div>

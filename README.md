@@ -120,7 +120,7 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 | 能力 | 前端演示 | 真实后端 |
 | --- | --- | --- |
-| 番剧数据 | 目录列表/详情优先 API，失败回退 seed | Postgres + Bangumi 刮削入库 |
+| 番剧数据 | 目录列表/详情/首页/放映室优先 API，失败回退 seed | Postgres + Bangumi 刮削入库 |
 | 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | PostgreSQL + 会话表 |
 | 封面 | `web/public/covers/` | `/media/covers/` |
 | 追番状态 | 登录后调用 `/api/library`，匿名时本地演示 | PostgreSQL + API |

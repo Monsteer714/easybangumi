@@ -54,10 +54,11 @@ login. Do not render raw error bodies as HTML.
 
 ## Phase 1 · catalog read path
 
-Status: the browse list, sidebar airing count, global search, and the anime
-detail page load API data with the seed as instant/fallback source. The watch
-page still resolves anime metadata from the seed, but its media source comes
-from the playback API when authenticated.
+Status: the browse list, sidebar airing count, global search, anime detail,
+home page, and room cards load API data with the seed as instant/fallback
+source. The watch page still resolves anime metadata from the seed, but its
+media source comes from the playback API when authenticated. `/manage` remains
+seed-backed.
 
 Implemented:
 
@@ -80,8 +81,8 @@ Remaining:
 2. Keep covers on the local `/covers/` path until media auth and login are
    wired; API `coverPath` values point at the session-guarded `/media/` mount.
 3. Add pagination or a cursor for catalogs larger than 48 items.
-4. Replace the remaining mock catalog consumers (rooms/home) where the API
-   shape differs.
+4. Move `/manage` mock task lookups and the room/message transport to their API
+   contracts.
 
 ## Phase 2 · auth, library, and progress
 

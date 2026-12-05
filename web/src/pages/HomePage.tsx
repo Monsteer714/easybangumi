@@ -4,18 +4,26 @@ import { AnimeCard } from '../components/AnimeCard'
 import { ResumeCard } from '../components/ResumeCard'
 import { RoomCard } from '../components/RoomCard'
 import { Footer } from '../components/Footer'
-import { airingAnime, animeMap, todaySchedule } from '../data/anime'
 import { initialRooms } from '../data/mock'
+import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
 import { todayWeekday, weekdayLabel } from '../lib/format'
 
 export function HomePage() {
   const { entries, latestProgress } = useLibrary()
+  const { items } = useCatalog()
+  const animeBySlug = new Map(items.map((anime) => [anime.slug, anime]))
+  const airing = items
+    .filter((anime) => anime.status === 'airing')
+    .sort((a, b) => (a.weekday ?? 8) - (b.weekday ?? 8))
+  const todayShows = items.filter(
+    (anime) => anime.weekday === todayWeekday() && anime.status === 'airing',
+  )
 
   const resume = entries
     .filter((entry) => entry.status === 'watching')
     .flatMap((entry) => {
-      const anime = animeMap.get(entry.slug)
+      const anime = animeBySlug.get(entry.slug)
       const progress = latestProgress(entry.slug)
       return anime && progress ? [{ anime, progress }] : []
     })
@@ -46,17 +54,17 @@ export function HomePage() {
             <h2 className="section-head__title">本季新番</h2>
             <p className="section-head__sub">
               今天 {weekdayLabel(todayWeekday())} ·{' '}
-              {todaySchedule.length
-                ? todaySchedule.map((a) => a.title).join('、')
+              {todayShows.length
+                ? todayShows.map((a) => a.title).join('、')
                 : '没有更新'}
             </p>
           </div>
           <Link to="/browse?status=airing" className="section-link">
-            查看全部 {airingAnime.length} 部 <ArrowRight size={13} />
+            查看全部 {airing.length} 部 <ArrowRight size={13} />
           </Link>
         </div>
         <div className="anime-grid anime-grid--six">
-          {airingAnime.slice(0, 6).map((anime) => (
+          {airing.slice(0, 6).map((anime) => (
             <AnimeCard key={anime.slug} anime={anime} />
           ))}
         </div>

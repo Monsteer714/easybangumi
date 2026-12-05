@@ -31,6 +31,17 @@ function mapEpisode(
   }
 }
 
+function placeholderEpisodes(airedEpisodes: number): Episode[] {
+  const count = Math.max(0, Math.min(10_000, Math.floor(airedEpisodes)))
+  return Array.from({ length: count }, (_, index) => ({
+    number: index + 1,
+    title: '',
+    titleJa: '',
+    airDate: null,
+    duration: 1440,
+  }))
+}
+
 function mapCatalogItem(item: ApiAnimeSummary, seed: Anime | undefined, index: number): Anime {
   return {
     id: seed?.id ?? 10_000 + index,
@@ -57,7 +68,7 @@ function mapCatalogItem(item: ApiAnimeSummary, seed: Anime | undefined, index: n
     note: seed?.note ?? '',
     accent: seed?.accent ?? DEFAULT_ACCENT,
     duration: seed?.duration ?? 24,
-    episodes: seed?.episodes ?? [],
+    episodes: seed?.episodes ?? placeholderEpisodes(item.airedEpisodes),
   }
 }
 

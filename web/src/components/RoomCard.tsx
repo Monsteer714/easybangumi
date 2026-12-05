@@ -1,13 +1,15 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Radio, Users } from 'lucide-react'
 import type { WatchRoom } from '../types'
-import { animeMap } from '../data/anime'
+import { useCatalog } from '../context/CatalogContext'
+import { getAnime as getSeedAnime } from '../data/anime'
 import { ME } from '../data/mock'
 import { Avatar } from './Avatar'
 import { episodeCode, relativeTime } from '../lib/format'
 
 export function RoomCard({ room }: { room: WatchRoom }) {
-  const anime = animeMap.get(room.animeSlug)
+  const { items } = useCatalog()
+  const anime = items.find((item) => item.slug === room.animeSlug) ?? getSeedAnime(room.animeSlug)
   const cover = anime?.cover ?? ''
   const members = Array.from(
     new Map([...room.participants, ME].map((person) => [person.name, person])).values(),

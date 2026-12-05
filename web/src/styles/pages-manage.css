@@ -282,6 +282,16 @@
   font-size: 7px;
 }
 
+.scrape-match .scrape-match__placeholder {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 52px;
+  border-radius: 5px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+
 .scrape-match strong {
   display: block;
   overflow: hidden;
@@ -447,6 +457,16 @@
 .task-state.is-scraping {
   color: var(--pink-bright);
   background: rgba(255, 107, 157, 0.09);
+}
+
+.task-state.is-failed {
+  color: var(--pink-bright);
+  background: rgba(255, 107, 157, 0.16);
+}
+
+.task-state.is-needs_review {
+  color: var(--gold);
+  background: rgba(242, 200, 121, 0.12);
 }
 
 .task-row__bar {

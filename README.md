@@ -58,8 +58,9 @@
 ### 入库管理
 
 - 磁力链输入、自动刮削确认、下载/转码任务队列、RSS 订阅、完整流水线说明。
-- 新添加的磁力任务会模拟“解析 → 下载 → 转码 → 做种”的状态流转。
-- 这是一个可交互的 **UI 原型**，真实下载/转码由后端 worker 执行。
+- 管理员登录后读取真实任务/RSS/统计，并调用磁力提交、重试、确认匹配和 RSS 同步接口。
+- 匿名或非管理员仍为可交互 UI 原型：新磁力任务只模拟“解析 → 下载 → 转码 → 做种”的状态流转，不会触发真实下载。
+- 真实下载、转码与刮削由后端 worker 执行（qBittorrent + ffmpeg + Bangumi API）。
 
 ---
 
@@ -116,7 +117,7 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 ## 演示说明
 
-`web/` 是可独立运行的演示前端：目录列表/详情、登录会话、追番状态和 API 片源已接入真实 API，失败时回退演示数据；播放进度本地优先，API 播放时写回服务端；放映室仍使用本地状态。
+`web/` 是可独立运行的演示前端：目录列表/详情、登录会话、追番状态、API 片源和入库任务/RSS 已接入真实 API，失败时回退演示数据；播放进度本地优先，API 播放时写回服务端；放映室仍使用本地状态。
 
 | 能力 | 前端演示 | 真实后端 |
 | --- | --- | --- |
@@ -126,13 +127,13 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 | 追番状态 | 登录后调用 `/api/library`，匿名时本地演示 | PostgreSQL + API |
 | 播放进度 | 本地优先，API 片源就绪时写回 `/api/progress` | Postgres + API |
 | 放映室同步 | BroadcastChannel（同浏览器多标签） | Socket.IO 房间服务 |
-| 任务队列 | 前端模拟状态 | BullMQ + qBittorrent + ffmpeg |
+| 任务队列 | 管理员登录后任务/RSS 来自 `/api/admin`，匿名演示 | BullMQ + qBittorrent + ffmpeg |
 | 视频 | 登录后优先 `/api/playback`，未就绪回退演示片源 | 本机 HLS（Caddy 直出） |
 
 - 登录且后端片源就绪时播放 API HLS；否则回退 Big Buck Bunny 演示片源。
 - 后端已经实现真实数据库、Redis 队列、HLS 转码和 API；Bangumi/qBittorrent 的实网行为、Docker 镜像构建和生产 TLS 仍需在目标环境验证。
 - 当前 Caddy 媒体示例未启用鉴权；正式暴露到公网前必须接入 `/api/auth/verify` 或私有网络。
-- `/manage` 页的“确认匹配”“加入队列”等操作只改变前端状态，不会下载任何东西。
+- `/manage` 在匿名/非管理员时只改变前端状态；管理员登录后会调用 `/api/admin`，可能启动真实下载/转码。
 - 番剧条目与封面来自 [Bangumi](https://bgm.tv/)，版权归原作者与制作方所有，仅用于私人项目演示，请勿公开分发。
 
 ---

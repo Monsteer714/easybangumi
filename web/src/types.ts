@@ -92,7 +92,7 @@ export interface DownloadTask {
   title: string
   animeSlug: string | null
   kind: 'magnet' | 'rss'
-  state: 'scraping' | 'downloading' | 'transcoding' | 'seeding' | 'done'
+  state: 'scraping' | 'downloading' | 'transcoding' | 'seeding' | 'done' | 'failed' | 'needs_review'
   progress: number
   detail: string
   size: string

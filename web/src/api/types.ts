@@ -229,4 +229,91 @@ export interface ApiPlaybackFailed {
   error: string | null
 }
 
+export type ApiTaskState =
+  | 'QUEUED'
+  | 'SCRAPING'
+  | 'DOWNLOADING'
+  | 'IDENTIFYING'
+  | 'TRANSCODING'
+  | 'SEEDING'
+  | 'READY'
+  | 'FAILED'
+  | 'NEEDS_REVIEW'
+
+export interface ApiDownloadTask {
+  id: string
+  infohash: string | null
+  title: string
+  magnet: string | null
+  sourceUrl: string | null
+  animeId: string | null
+  episodeId: string | null
+  state: ApiTaskState
+  progress: number
+  speedBps: string | null
+  etaSec: number | null
+  savePath: string | null
+  error: string | null
+  fileName: string | null
+  matchConfidence: number | null
+  matchedEpisode: number | null
+  needsReview: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ApiTaskList {
+  items: ApiDownloadTask[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
+export interface ApiCreateMagnetInput {
+  magnet: string
+  title?: string
+}
+
+export interface ApiConfirmMatchInput {
+  animeId: string
+  episodeNumber: number
+}
+
+export interface ApiRssFeed {
+  id: string
+  name: string
+  url: string
+  active: boolean
+  lastSyncAt: string | null
+  lastError: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ApiRssSyncFeedResult {
+  feedId: string
+  feedName: string
+  created: number
+  skipped: number
+  error?: string
+}
+
+export interface ApiRssSyncSummary {
+  feeds: ApiRssSyncFeedResult[]
+  created: number
+  skipped: number
+}
+
+export interface ApiAcquisitionStats {
+  total: number
+  byState: Record<ApiTaskState, number>
+  feeds: { total: number; active: number }
+}
+
+export interface ApiDeleteTaskResult {
+  id: string
+  deleted: true
+}
+
 export type ApiPlaybackResponse = ApiPlaybackReady | ApiPlaybackProcessing | ApiPlaybackFailed

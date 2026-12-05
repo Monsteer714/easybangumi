@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowRight,
@@ -24,11 +24,23 @@ import {
   X,
 } from 'lucide-react'
 import { Footer } from '../components/Footer'
-import { animeMap } from '../data/anime'
+import { ApiError } from '../api/client'
+import {
+  confirmMatch,
+  createMagnet,
+  getAcquisitionStats,
+  listFeeds,
+  listTasks,
+  retryTask,
+  syncFeeds,
+} from '../api/admin'
+import type { ApiAcquisitionStats, ApiDownloadTask, ApiRssFeed, ApiTaskState } from '../api/types'
+import { useAuth } from '../context/AuthContext'
+import { useCatalog } from '../context/CatalogContext'
 import { initialTasks, rssFeeds, scrapeCandidates } from '../data/mock'
 import { useToast } from '../context/ToastContext'
 import type { DownloadTask, ScrapeCandidate } from '../types'
-import { cx } from '../lib/format'
+import { cx, relativeTime } from '../lib/format'
 
 const STATE_LABEL: Record<DownloadTask['state'], string> = {
   scraping: '解析中',
@@ -36,18 +48,177 @@ const STATE_LABEL: Record<DownloadTask['state'], string> = {
   transcoding: '转码中',
   seeding: '做种中',
   done: '已完成',
+  failed: '失败',
+  needs_review: '待确认',
+}
+
+const API_STATE_MAP: Record<ApiTaskState, DownloadTask['state']> = {
+  QUEUED: 'scraping',
+  SCRAPING: 'scraping',
+  DOWNLOADING: 'downloading',
+  IDENTIFYING: 'downloading',
+  TRANSCODING: 'transcoding',
+  SEEDING: 'seeding',
+  READY: 'done',
+  FAILED: 'failed',
+  NEEDS_REVIEW: 'needs_review',
+}
+
+interface FeedView {
+  id: string
+  name: string
+  url: string
+  active: boolean
+  count?: number
+  lastSync: string
+  lastError?: string | null
+}
+
+function mapApiTask(task: ApiDownloadTask): DownloadTask {
+  const speedBps = task.speedBps === null ? null : Number(task.speedBps)
+  return {
+    id: task.id,
+    title: task.title || task.fileName || task.id,
+    animeSlug: null,
+    kind: task.magnet ? 'magnet' : 'rss',
+    state: API_STATE_MAP[task.state],
+    progress: task.progress,
+    detail:
+      task.error ??
+      (task.state === 'NEEDS_REVIEW'
+        ? '识别完成，等待人工确认'
+        : task.state === 'READY'
+          ? '入库完成'
+          : task.state === 'SEEDING'
+            ? '已入库，正在做种'
+            : 'Worker 处理中'),
+    size: '—',
+    speed:
+      speedBps && Number.isFinite(speedBps) && speedBps > 0
+        ? `${(speedBps / 1_000_000).toFixed(1)} MB/s`
+        : undefined,
+    eta:
+      task.etaSec && task.etaSec > 0 && task.etaSec < 86_400
+        ? `约 ${Math.max(1, Math.ceil(task.etaSec / 60))} 分钟`
+        : undefined,
+  }
+}
+
+function mapApiFeed(feed: ApiRssFeed): FeedView {
+  return {
+    id: feed.id,
+    name: feed.name,
+    url: feed.url,
+    active: feed.active,
+    lastSync: feed.lastSyncAt ? relativeTime(Date.parse(feed.lastSyncAt)) : '未同步',
+    lastError: feed.lastError,
+  }
+}
+
+function demoFeedViews(): FeedView[] {
+  return rssFeeds.map((feed) => ({ ...feed }))
 }
 
 export function ManagePage() {
   const { toast } = useToast()
-  const [tasks, setTasks] = useState<DownloadTask[]>(initialTasks)
+  const { user, refresh: refreshAuth } = useAuth()
+  const { items, apiIdFor } = useCatalog()
+  const isAdmin = user?.role === 'ADMIN'
+  const [demoTasks, setDemoTasks] = useState<DownloadTask[]>(initialTasks)
+  const [apiTasks, setApiTasks] = useState<ApiDownloadTask[]>([])
+  const [feeds, setFeeds] = useState<FeedView[]>(() => demoFeedViews())
+  const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
+  const [source, setSource] = useState<'demo' | 'api'>('demo')
   const [magnet, setMagnet] = useState('')
-  const [candidate, setCandidate] = useState<ScrapeCandidate | null>(scrapeCandidates[0] ?? null)
+  const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
+    scrapeCandidates[0] ?? null,
+  )
   const counter = useRef(0)
+  const requestRef = useRef<AbortController | null>(null)
+  const requestId = useRef(0)
+  const mountedRef = useRef(true)
+  const isAdminRef = useRef(isAdmin)
+  isAdminRef.current = isAdmin
 
   useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      requestId.current += 1
+      requestRef.current?.abort()
+    }
+  }, [])
+
+  const clearApiData = useCallback(() => {
+    setApiTasks([])
+    setStats(null)
+    setFeeds(demoFeedViews())
+  }, [])
+
+  const refresh = useCallback(async () => {
+    if (!mountedRef.current) return
+    if (!isAdminRef.current) {
+      setSource('demo')
+      clearApiData()
+      return
+    }
+    const id = ++requestId.current
+    requestRef.current?.abort()
+    const controller = new AbortController()
+    requestRef.current = controller
+    const timer = window.setTimeout(() => controller.abort(), 15_000)
+    try {
+      const loadTasks = async () => {
+        const first = await listTasks({ pageSize: 100 }, controller.signal)
+        const items = [...first.items]
+        const lastPage = Math.min(first.totalPages, 20)
+        for (let page = 2; page <= lastPage; page += 1) {
+          const next = await listTasks({ pageSize: 100, page }, controller.signal)
+          items.push(...next.items)
+        }
+        return items
+      }
+      const [taskItems, feedResult, statsResult] = await Promise.all([
+        loadTasks(),
+        listFeeds(controller.signal),
+        getAcquisitionStats(controller.signal),
+      ])
+      if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
+      setApiTasks(taskItems)
+      setFeeds(feedResult.map(mapApiFeed))
+      setStats(statsResult)
+      setSource('api')
+    } catch (error) {
+      if (!mountedRef.current || id !== requestId.current) return
+      setSource('demo')
+      clearApiData()
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        void refreshAuth()
+      }
+    } finally {
+      window.clearTimeout(timer)
+    }
+  }, [refreshAuth, clearApiData])
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setSource('demo')
+      clearApiData()
+      return
+    }
+    void refresh()
+    const interval = window.setInterval(() => void refresh(), 10_000)
+    return () => {
+      window.clearInterval(interval)
+      requestId.current += 1
+      requestRef.current?.abort()
+    }
+  }, [isAdmin, refresh, clearApiData])
+
+  useEffect(() => {
+    if (source === 'api') return
     const timer = window.setInterval(() => {
-      setTasks((prev) =>
+      setDemoTasks((prev) =>
         prev.map((task) => {
           if (!task.id.startsWith('demo-')) return task
           if (task.state === 'scraping') {
@@ -90,15 +261,74 @@ export function ManagePage() {
       )
     }, 1200)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [source])
 
-  const addMagnet = () => {
+  const slugForApiTask = (task: ApiDownloadTask) => {
+    if (!task.animeId) return null
+    return items.find((anime) => apiIdFor(anime.slug) === task.animeId)?.slug ?? null
+  }
+
+  const tasks: DownloadTask[] =
+    source === 'api'
+      ? apiTasks.map((task) => ({ ...mapApiTask(task), animeSlug: slugForApiTask(task) }))
+      : demoTasks
+  const apiCandidates = apiTasks.filter((task) => task.state === 'NEEDS_REVIEW')
+  const candidateTask = apiCandidates[0]
+  const candidate: ScrapeCandidate | null =
+    source === 'api'
+      ? candidateTask
+        ? {
+            id: candidateTask.id,
+            animeSlug: slugForApiTask(candidateTask) ?? '',
+            fileName: candidateTask.fileName ?? candidateTask.title,
+            confidence: Math.round((candidateTask.matchConfidence ?? 0) * 100),
+            episode: candidateTask.matchedEpisode ?? 0,
+            source: candidateTask.title,
+          }
+        : null
+      : demoCandidate
+  const candidateAnime = candidate?.animeSlug
+    ? items.find((anime) => anime.slug === candidate.animeSlug)
+    : undefined
+
+  const apiErrorMessage = (error: unknown) =>
+    error instanceof ApiError ? error.message : 'API 请求失败'
+
+  const handleApiError = (error: unknown) => {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      void refreshAuth()
+    }
+    toast(apiErrorMessage(error), 'info')
+  }
+
+  const addMagnet = async () => {
     const value = magnet.trim()
     if (!value) return
     if (!value.startsWith('magnet:') && !/^https?:\/\//.test(value)) {
       toast('请输入合法的 magnet 链接或种子地址', 'info')
       return
     }
+
+    if (isAdmin) {
+      if (source !== 'api') {
+        toast('后端管理 API 不可用，当前是演示数据', 'info')
+        return
+      }
+      if (!value.toLowerCase().startsWith('magnet:')) {
+        toast('后端当前只接受 magnet: 磁力链', 'info')
+        return
+      }
+      try {
+        await createMagnet({ magnet: value })
+        setMagnet('')
+        toast('磁力链已加入后端队列')
+        void refresh()
+      } catch (error) {
+        handleApiError(error)
+      }
+      return
+    }
+
     let title = '新磁力任务 · 等待识别'
     try {
       const url = new URL(value)
@@ -118,12 +348,114 @@ export function ManagePage() {
       detail: '正在读取 infohash · 匹配 Bangumi 条目',
       size: '—',
     }
-    setTasks((prev) => [task, ...prev])
+    setDemoTasks((prev) => [task, ...prev])
     setMagnet('')
-    toast('磁力链已加入解析队列')
+    toast('磁力链已加入演示队列')
   }
 
-  const activeCount = tasks.filter((task) => task.state !== 'seeding' && task.state !== 'done').length
+  const syncRss = async () => {
+    if (!isAdmin) {
+      toast('RSS 订阅已同步，3 个新任务入队（演示）', 'info')
+      return
+    }
+    if (source !== 'api') {
+      toast('后端管理 API 不可用，当前是演示数据', 'info')
+      return
+    }
+    try {
+      const result = await syncFeeds()
+      const failed = result.feeds.filter((feed) => feed.error)
+      if (failed.length > 0) {
+        toast(
+          `RSS 同步完成，${failed.length} 个订阅失败：${failed[0].error ?? '未知错误'}`,
+          'info',
+        )
+      } else {
+        toast(`RSS 同步完成 · 新增 ${result.created} 条`, 'info')
+      }
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    }
+  }
+
+  const ignoreCandidate = () => {
+    if (source === 'api') {
+      toast('后端暂未提供忽略接口，该任务仍待确认', 'info')
+      return
+    }
+    setDemoCandidate(null)
+    toast('已忽略本条目，保留原文件名', 'info')
+  }
+
+  const confirmCandidate = async () => {
+    if (source !== 'api') {
+      setDemoCandidate(null)
+      toast('已确认匹配，开始生成 HLS（演示）')
+      return
+    }
+    if (!candidateTask) return
+    if (!candidateTask.animeId || !candidateTask.matchedEpisode) {
+      toast('该任务缺少番剧或集数信息，需要重新识别', 'info')
+      return
+    }
+    try {
+      await confirmMatch(candidateTask.id, {
+        animeId: candidateTask.animeId,
+        episodeNumber: candidateTask.matchedEpisode,
+      })
+      toast('已确认匹配，开始生成 HLS')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    }
+  }
+
+  const handleTaskAction = async (task: DownloadTask) => {
+    if (source !== 'api') {
+      toast(
+        task.state === 'seeding' ? '该任务正在做种' : '演示模式：任务状态由 worker 驱动',
+        'info',
+      )
+      return
+    }
+    if (task.state === 'failed' || task.state === 'needs_review') {
+      try {
+        await retryTask(task.id)
+        toast('任务已重新入队')
+        void refresh()
+      } catch (error) {
+        handleApiError(error)
+      }
+      return
+    }
+    toast('任务由后端 worker 驱动', 'info')
+  }
+
+  const activeCount =
+    source === 'api' && stats
+      ? (
+          [
+            'QUEUED',
+            'SCRAPING',
+            'DOWNLOADING',
+            'IDENTIFYING',
+            'TRANSCODING',
+          ] as ApiTaskState[]
+        ).reduce((sum, state) => sum + stats.byState[state], 0)
+      : tasks.filter(
+          (task) =>
+            task.state !== 'seeding' &&
+            task.state !== 'done' &&
+            task.state !== 'failed' &&
+            task.state !== 'needs_review',
+        ).length
+  const needsReviewCount =
+    source === 'api' ? (stats?.byState.NEEDS_REVIEW ?? apiCandidates.length) : demoCandidate ? 1 : 0
+  const readyCount =
+    source === 'api'
+      ? (stats?.byState.READY ?? 0) + (stats?.byState.SEEDING ?? 0)
+      : 3
 
   return (
     <div className="page manage-page">
@@ -140,9 +472,12 @@ export function ManagePage() {
           </div>
           <div className="manage-hero__status">
             <span className="manage-hero__pulse">
-              <i /> Worker 正常
+              <i /> {source === 'api' ? 'Worker API 已连接' : 'Worker 演示'}
             </span>
-            <span>上次同步 3 分钟前</span>
+            <span className={cx('data-source', source === 'api' && 'is-api')}>
+              {source === 'api' ? 'API 数据' : '演示数据'}
+            </span>
+            <span>{source === 'api' ? (feeds[0]?.lastSync ?? '尚未同步') : '上次同步 3 分钟前'}</span>
           </div>
         </div>
       </header>
@@ -167,14 +502,14 @@ export function ManagePage() {
           <span className="manage-stat__icon"><Search size={16} /></span>
           <div>
             <span>待确认匹配</span>
-            <strong>1 <small>个低置信度</small></strong>
+            <strong>{needsReviewCount} <small>个低置信度</small></strong>
           </div>
         </div>
         <div className="manage-stat">
           <span className="manage-stat__icon"><Activity size={16} /></span>
           <div>
-            <span>今日入库</span>
-            <strong>3 <small>话</small></strong>
+            <span>已完成入库</span>
+            <strong>{readyCount} <small>话</small></strong>
           </div>
         </div>
       </div>
@@ -194,7 +529,11 @@ export function ManagePage() {
             <Magnet size={18} />
             <input
               value={magnet}
-              placeholder="magnet:?xt=urn:btih:… 或 https://… .torrent"
+              placeholder={
+                isAdmin
+                  ? 'magnet:?xt=urn:btih:…（后端当前只接受磁力链）'
+                  : 'magnet:?xt=urn:btih:… 或 https://… .torrent'
+              }
               onChange={(event) => setMagnet(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') addMagnet()
@@ -211,7 +550,7 @@ export function ManagePage() {
           </p>
           <div className="magnet-card__foot">
             <span><ShieldCheck size={12} /> 仅接受私网白名单来源</span>
-            <button type="button" onClick={() => toast('RSS 订阅已同步，3 个新任务入队', 'info')}>
+            <button type="button" onClick={() => void syncRss()}>
               <RefreshCw size={12} /> 从 RSS 同步
             </button>
           </div>
@@ -232,10 +571,14 @@ export function ManagePage() {
                 <span>{candidate.fileName}</span>
               </div>
               <div className="scrape-match">
-                <img src={animeMap.get(candidate.animeSlug)?.cover} alt="" />
+                {candidateAnime ? (
+                  <img src={candidateAnime.cover} alt="" />
+                ) : (
+                  <span className="scrape-match__placeholder"><FileVideo size={16} /></span>
+                )}
                 <div>
                   <span>匹配到</span>
-                  <strong>{animeMap.get(candidate.animeSlug)?.title}</strong>
+                  <strong>{candidateAnime?.title ?? '待匹配番剧'}</strong>
                   <small>{candidate.source}</small>
                 </div>
                 <div className="scrape-confidence">
@@ -247,20 +590,14 @@ export function ManagePage() {
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
-                  onClick={() => {
-                    setCandidate(null)
-                    toast('已忽略本条目，保留原文件名', 'info')
-                  }}
+                  onClick={ignoreCandidate}
                 >
                   <X size={13} /> 忽略
                 </button>
                 <button
                   type="button"
                   className="btn btn--primary btn--sm"
-                  onClick={() => {
-                    setCandidate(null)
-                    toast('已确认匹配，开始生成 HLS')
-                  }}
+                  onClick={() => void confirmCandidate()}
                 >
                   <Check size={13} /> 确认匹配
                 </button>
@@ -288,7 +625,9 @@ export function ManagePage() {
         </div>
         <div className="task-list">
           {tasks.map((task) => {
-            const anime = task.animeSlug ? animeMap.get(task.animeSlug) : undefined
+            const anime = task.animeSlug
+              ? items.find((item) => item.slug === task.animeSlug)
+              : undefined
             return (
               <article key={task.id} className="task-row">
                 <div className="task-row__cover">
@@ -322,8 +661,8 @@ export function ManagePage() {
                 <button
                   type="button"
                   className="task-row__action"
-                  aria-label="暂停任务"
-                  onClick={() => toast(task.state === 'seeding' ? '该任务正在做种' : '演示模式：任务状态由 worker 驱动', 'info')}
+                  aria-label={task.state === 'failed' || task.state === 'needs_review' ? '重试任务' : '任务状态'}
+                  onClick={() => void handleTaskAction(task)}
                 >
                   {task.state === 'seeding' || task.state === 'done' ? <Check size={14} /> : <Pause size={14} />}
                 </button>
@@ -340,12 +679,23 @@ export function ManagePage() {
               <span className="eyebrow">Subscriptions</span>
               <h2>RSS 订阅</h2>
             </div>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => toast('已打开订阅配置（演示）', 'info')}>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() =>
+                toast(
+                  source === 'api'
+                    ? '订阅列表来自后端；创建/编辑表单尚未接入'
+                    : '已打开订阅配置（演示）',
+                  'info',
+                )
+              }
+            >
               <Rss size={13} /> 管理订阅
             </button>
           </div>
           <div className="rss-list">
-            {rssFeeds.map((feed) => (
+            {feeds.map((feed) => (
               <div key={feed.id} className="rss-row">
                 <span className={cx('rss-row__icon', !feed.active && 'is-off')}>
                   <Rss size={14} />
@@ -355,8 +705,8 @@ export function ManagePage() {
                   <span>{feed.url}</span>
                 </div>
                 <div className="rss-row__meta">
-                  <span>{feed.count} 条</span>
-                  <small>{feed.lastSync}</small>
+                  <span>{feed.count ?? '—'} 条</span>
+                  <small>{feed.lastError ?? feed.lastSync}</small>
                 </div>
                 <span className={cx('rss-row__status', feed.active ? 'is-on' : 'is-off')}>
                   {feed.active ? '订阅中' : '已暂停'}
@@ -405,7 +755,9 @@ export function ManagePage() {
       <div className="demo-note">
         <Terminal size={15} />
         <p>
-          <strong>这是入库工作流的 UI 原型。</strong>
+          <strong>
+            {source === 'api' ? '任务与订阅来自后端 API。' : '这是入库工作流的 UI 原型。'}
+          </strong>
           真实的下载、转码与刮削由独立的 worker 进程执行（qBittorrent + ffmpeg + Bangumi API），
           前端只负责提交任务和展示状态。详细设计见 <code>docs/ARCHITECTURE.md</code>。
         </p>

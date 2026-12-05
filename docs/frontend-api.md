@@ -57,8 +57,9 @@ login. Do not render raw error bodies as HTML.
 Status: the browse list, sidebar airing count, global search, anime detail,
 home page, and room cards load API data with the seed as instant/fallback
 source. The watch page still resolves anime metadata from the seed, but its
-media source comes from the playback API when authenticated. `/manage` remains
-seed-backed.
+media source comes from the playback API when authenticated. `/manage` uses the
+admin API for tasks/feeds/stats when an admin is signed in (phase 3) and stays
+seed-backed in the demo fallback.
 
 Implemented:
 
@@ -81,8 +82,8 @@ Remaining:
 2. Keep covers on the local `/covers/` path until media auth and login are
    wired; API `coverPath` values point at the session-guarded `/media/` mount.
 3. Add pagination or a cursor for catalogs larger than 48 items.
-4. Move `/manage` mock task lookups and the room/message transport to their API
-   contracts.
+4. Add the remaining `/manage` feed/task management forms and the candidate
+   anime picker.
 
 ## Phase 2 · auth, library, and progress
 
@@ -127,7 +128,8 @@ Status: the watch page requests the backend playback source when authenticated.
 Ready media uses the API HLS/direct URL; processing, failed, or unavailable
 playback keeps the demo source and shows an explicit notice. Progress is still
 local-first but is written through to `/api/progress` with the episode ID and
-`clientUpdatedAt` when API playback is active.
+`clientUpdatedAt` when API playback is active. `/manage` reads admin tasks,
+feeds, and stats; create-magnet, retry, confirm, and RSS sync are wired.
 
 Implemented:
 
@@ -137,12 +139,19 @@ Implemented:
   demo HLS/MP4 remains the fallback.
 - Progress writes are throttled to 15 seconds and forced on pause/seek/ended;
   failures do not break local playback.
+- `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, and `/api/admin/stats`
+  when an admin is signed in; tasks poll every 10 seconds. Create magnet, retry,
+  confirm match, and RSS sync call the API. Anonymous/member sessions keep the
+  demo queue.
 
 Remaining:
 
 1. Render API subtitle tracks and trickplay thumbnails in the player.
 2. Replace BroadcastChannel room sync with Socket.IO at `/socket.io`.
-3. Replace `/manage` mock tasks and RSS feeds with `/api/admin/*`.
+3. Add RSS create/edit/delete forms and task delete to `/manage`; current feed
+   management is list + sync only.
+4. Let an operator pick a different anime for a low-confidence task; confirm
+   currently uses the task's tentative `animeId`/`matchedEpisode`.
 
 ## Non-goals and limits
 

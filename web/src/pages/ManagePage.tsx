@@ -238,7 +238,7 @@ export function ManagePage() {
                 ...task,
                 progress: 96,
                 state: 'transcoding',
-                detail: 'ffmpeg 正在切 HLS · 提取字幕与缩略图',
+                detail: 'ffmpeg 正在切 HLS',
                 speed: undefined,
                 eta: undefined,
               }
@@ -251,7 +251,7 @@ export function ManagePage() {
                 ...task,
                 state: 'seeding',
                 progress: 100,
-                detail: '入库完成 · 已生成 1080P HLS，正在做种',
+                detail: '入库完成 · 已生成 HLS',
               }
             }
             return { ...task, progress: Math.min(100, task.progress + 2) }
@@ -545,7 +545,7 @@ export function ManagePage() {
             </button>
           </div>
           <p className="magnet-card__hint">
-            提交后自动：读取 infohash → 去重 → 下载 → Anitomy 识别集数 → ffmpeg 生成 HLS → Bangumi 刮削。
+            提交后自动：读取 infohash → 去重 → 下载 → 启发式识别集数 → ffmpeg 生成 HLS → Bangumi 刮削。
             单条番剧通常 3–8 分钟完成入库。
           </p>
           <div className="magnet-card__foot">
@@ -728,8 +728,8 @@ export function ManagePage() {
             {[
               { icon: Magnet, title: '解析 infohash', desc: 'DHT / Tracker 获取元数据，重复任务直接跳过。' },
               { icon: Download, title: 'qBittorrent 下载', desc: '分类保存到 /downloads，完成后触发 worker。' },
-              { icon: Sparkles, title: 'Anitomy 识别', desc: '提取番名、季度、集数、字幕组与分辨率。' },
-              { icon: FileVideo, title: 'ffprobe + 转码', desc: '生成 1080P / 720P HLS，提取字幕和雪碧图。' },
+              { icon: Sparkles, title: '文件名识别', desc: '启发式提取番名、季度、集数、字幕组与分辨率。' },
+              { icon: FileVideo, title: 'ffprobe + 转码', desc: '生成单档 HLS；字幕与缩略图字段预留但尚未生成。' },
               { icon: Database, title: 'Bangumi 刮削', desc: '匹配条目、缓存封面、写入排期与分集标题。' },
             ].map((step, index) => {
               const Icon = step.icon
@@ -747,7 +747,7 @@ export function ManagePage() {
             })}
           </div>
           <div className="pipeline-panel__link">
-            <Clock3 size={12} /> 定时任务：每 15 分钟扫描 RSS · 每日 04:00 清理临时文件
+            <Clock3 size={12} /> 定时任务：每 15 分钟扫描 RSS · 目录刷新每日 03:30
           </div>
         </section>
       </div>

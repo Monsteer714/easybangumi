@@ -1,8 +1,10 @@
 # Frontend API integration
 
-The `web/` app wires catalog list/detail, login/session, library status, and
-playback sources to the NestJS API with demo fallback. Playback progress stays
-local-first with API write-through, and rooms still use `BroadcastChannel`. This
+The `web/` app wires catalog list/detail/watch metadata, home and room anime
+reads, login/session, library status, playback sources, progress writes, and
+admin task/feed reads to the NestJS API with demo fallback. Playback progress
+stays local-first, merges the latest server progress from `/api/library`, and
+writes through during API playback; rooms still use `BroadcastChannel`. This
 document records the incremental integration plan and the phase contracts.
 
 ## Phase 0 · typed API client (this change)
@@ -38,7 +40,10 @@ handle.
 
 The dev proxy is a convenience, not a security boundary. With `VITE_API_BASE_URL`
 pointing at another origin, the API's `WEB_ORIGIN` and cookie settings must allow
-that origin.
+that origin. A cross-origin API on a different registrable domain will not send
+the `SameSite=Lax` session cookie even with `credentials: "include"`; use a
+same-site hostname or a proxy on the same origin. Cross-site cookie policy is
+not part of these phases.
 
 ## Errors
 
@@ -55,11 +60,11 @@ login. Do not render raw error bodies as HTML.
 ## Phase 1 · catalog read path
 
 Status: the browse list, sidebar airing count, global search, anime detail,
-home page, and room cards load API data with the seed as instant/fallback
-source. The watch page still resolves anime metadata from the seed, but its
-media source comes from the playback API when authenticated. `/manage` uses the
-admin API for tasks/feeds/stats when an admin is signed in (phase 3) and stays
-seed-backed in the demo fallback.
+home page, room anime lookups, and watch-page anime/episode metadata load API
+data with the seed as instant/fallback source. Playback source comes from the
+playback API when authenticated. `/manage` uses the admin API for
+tasks/feeds/stats when an admin is signed in (phase 3) and stays seed-backed in
+the demo fallback.
 
 Implemented:
 
@@ -70,26 +75,30 @@ Implemented:
    model. The API is authoritative for title, year, season, status, episode
    counts, rating, rank, votes, weekday, studio, and genres; the seed supplies
    demo-only fields (`synopsis`, `episodes`, `accent`, `popularity`).
-3. The detail page requests `/api/anime/:slug` and replaces the synopsis and
-   episode list with the response; a failed request keeps the seed view.
+3. The detail and watch pages request `/api/anime/:slug` and replace the
+   metadata and episode list with the response; a failed request keeps the seed
+   view.
 4. Browse, search, and detail show a small `API 数据` / `演示数据` indicator, so
    fallback content is never presented as live data.
 
 Remaining:
 
-1. Move watch-page anime/episode metadata to the detail API; the playback source
-   is already API-backed.
-2. Keep covers on the local `/covers/` path until media auth and login are
-   wired; API `coverPath` values point at the session-guarded `/media/` mount.
-3. Add pagination or a cursor for catalogs larger than 48 items.
-4. Add the remaining `/manage` feed/task management forms and the candidate
+1. Keep covers on the local `/covers/` path until media auth and deployment are
+   chosen and verified; API `coverPath` values point at the session-guarded
+   `/media/` mount, and the bundled Caddy profile serves that mount without
+   `forward_auth`.
+2. Add pagination or a cursor for catalogs larger than 48 items.
+3. Add the remaining `/manage` feed/task management forms and the candidate
    anime picker.
 
 ## Phase 2 · auth, library, and progress
 
-Status: the login/register page, session-aware shell, and library-status sync
-are implemented. Progress remains local-first, but API playback writes through
-to `/api/progress`; there is no bulk progress read yet.
+Status: the login/register page, session-aware shell, library-status sync, and
+latest server progress mapping are implemented. `LibraryContext` maps
+`latestProgress` from `/api/library`; progress remains local-first with API
+write-through. There is no full progress read endpoint: the API exposes only the
+latest progress per anime through `/api/library` and `/api/library/continue`, so
+per-episode history and complete cross-device sync are still missing.
 
 Implemented:
 
@@ -102,10 +111,10 @@ Implemented:
   logout action when authenticated. Logout clears local state even if the
   server request fails.
 - `LibraryContext` fetches `/api/library` when authenticated, maps server
-  entries to the existing view model, and sends follow/unfollow/status changes
-  through the API with optimistic updates and a reload rollback. Logout restores
-  the untouched pre-login local demo cache; anonymous/offline sessions keep
-  using it.
+  entries to the existing view model, maps each entry's `latestProgress`, and
+  sends follow/unfollow/status changes through the API with optimistic updates
+  and a reload rollback. Logout restores the untouched pre-login local demo
+  cache; anonymous/offline sessions keep using it.
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured
@@ -113,23 +122,25 @@ Implemented:
 
 Remaining:
 
-1. Add a progress read contract (per-episode or per-anime) and sync
-   `LibraryContext` progress instead of only the latest server progress.
-2. Merge server progress into the local view after a progress read contract
-   exists; API playback already sends `clientUpdatedAt`.
-3. Redirect protected pages to `/login?from=...` when the session is
+1. Add a per-episode progress read contract (or per-anime history) beyond the
+   latest-per-anime `latestProgress` already mapped from `/api/library`, and
+   merge it into `LibraryContext`.
+2. Redirect protected pages to `/login?from=...` when the session is
    anonymous/unavailable, without blocking public catalog browsing.
-4. Handle session revocation from another tab by refreshing `GET /api/auth/me`
+3. Handle session revocation from another tab by refreshing `GET /api/auth/me`
    on focus; library reads already refresh auth after a 401.
 
 ## Phase 3 · playback, rooms, and admin
 
-Status: the watch page requests the backend playback source when authenticated.
-Ready media uses the API HLS/direct URL; processing, failed, or unavailable
-playback keeps the demo source and shows an explicit notice. Progress is still
-local-first but is written through to `/api/progress` with the episode ID and
-`clientUpdatedAt` when API playback is active. `/manage` reads admin tasks,
-feeds, and stats; create-magnet, retry, confirm, and RSS sync are wired.
+Status: the watch page requests anime/episode metadata and the backend playback
+source when authenticated. Ready media uses the API HLS/direct URL; processing,
+failed, or unavailable playback keeps the demo source and shows an explicit
+notice. Progress is still local-first but is written through to `/api/progress`
+with the episode ID and `clientUpdatedAt` when API playback is active. `/manage`
+reads admin tasks, feeds, and stats; create-magnet, retry, confirm, and RSS sync
+are wired. The API `/media` mount checks the session, but the bundled Caddy
+profile serves it directly until `forward_auth` is enabled; that profile is
+private-network-only and Caddy/TLS is unverified.
 
 Implemented:
 
@@ -146,12 +157,16 @@ Implemented:
 
 Remaining:
 
-1. Render API subtitle tracks and trickplay thumbnails in the player.
-2. Replace BroadcastChannel room sync with Socket.IO at `/socket.io`.
-3. Add RSS create/edit/delete forms and task delete to `/manage`; current feed
-   management is list + sync only.
+1. Generate and render API subtitle tracks and trickplay thumbnails; the
+   response fields exist, but the worker currently leaves them empty.
+2. Replace BroadcastChannel room sync with the existing Socket.IO backend at
+   `/socket.io` (namespace `/rooms`).
+3. Add RSS create/edit/delete forms and expose task delete in `/manage`; current
+   feed management is list + sync only.
 4. Let an operator pick a different anime for a low-confidence task; confirm
    currently uses the task's tentative `animeId`/`matchedEpisode`.
+5. Verify media auth, the Caddy `forward_auth` profile, TLS, and live deployment
+   in the target environment.
 
 ## Non-goals and limits
 

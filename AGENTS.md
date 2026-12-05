@@ -195,7 +195,7 @@ The commit review gate is a local workflow check, not a security boundary.
 - The host hook only sees OpenCode shell commands. Once `.githooks` is installed, Git gates all commits in the checkout; a checkout without the hooks, or `--no-verify`, is not gated.
 - A user with filesystem access can edit or remove the plugin.
 - The reviewer is an LLM and can miss issues or produce a false positive.
-- The frontend is not yet wired to the API; qBittorrent/Bangumi live integration and Docker/TLS deployment are not verified.
+- The frontend is API-backed for catalog list/detail/watch metadata, home/room anime reads, auth/session, library status, playback source, progress write-through, and admin task/feed reads. Remaining: per-episode progress reads, rooms Socket.IO, account/admin forms, and media-auth/TLS/deployment verification. qBittorrent/Bangumi live integration and Docker/TLS deployment remain unverified.
 - The gate reduces risk; it does not replace tests, CI, or human review.
 
 State these limits when describing the gate. Do not oversell it.

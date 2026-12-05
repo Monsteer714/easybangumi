@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
+import { CatalogProvider } from './context/CatalogContext'
 import { LibraryProvider } from './context/LibraryContext'
 import { ToastProvider } from './context/ToastContext'
 import { HomePage } from './pages/HomePage'
@@ -24,24 +25,26 @@ function ScrollToTop() {
 export default function App() {
   return (
     <BrowserRouter>
-      <LibraryProvider>
-        <ToastProvider>
-          <ScrollToTop />
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route index element={<HomePage />} />
-              <Route path="browse" element={<BrowsePage />} />
-              <Route path="anime/:slug" element={<AnimePage />} />
-              <Route path="watch/:slug/:ep" element={<WatchPage />} />
-              <Route path="rooms" element={<RoomsPage />} />
-              <Route path="rooms/:roomId" element={<RoomPage />} />
-              <Route path="library" element={<LibraryPage />} />
-              <Route path="manage" element={<ManagePage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Route>
-          </Routes>
-        </ToastProvider>
-      </LibraryProvider>
+      <CatalogProvider>
+        <LibraryProvider>
+          <ToastProvider>
+            <ScrollToTop />
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route index element={<HomePage />} />
+                <Route path="browse" element={<BrowsePage />} />
+                <Route path="anime/:slug" element={<AnimePage />} />
+                <Route path="watch/:slug/:ep" element={<WatchPage />} />
+                <Route path="rooms" element={<RoomsPage />} />
+                <Route path="rooms/:roomId" element={<RoomPage />} />
+                <Route path="library" element={<LibraryPage />} />
+                <Route path="manage" element={<ManagePage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Route>
+            </Routes>
+          </ToastProvider>
+        </LibraryProvider>
+      </CatalogProvider>
     </BrowserRouter>
   )
 }

@@ -13,8 +13,9 @@ import { Logo, LogoMark } from './Logo'
 import { SearchBox } from './SearchBox'
 import { Avatar } from './Avatar'
 import { useLibrary } from '../context/LibraryContext'
+import { useCatalog } from '../context/CatalogContext'
 import { useToast } from '../context/ToastContext'
-import { animeMap, airingAnime } from '../data/anime'
+import { animeMap } from '../data/anime'
 import { cx, episodeCode } from '../lib/format'
 
 const NAV_ITEMS = [
@@ -28,7 +29,9 @@ const NAV_ITEMS = [
 export function AppShell() {
   const location = useLocation()
   const { entries, stats, latestProgress } = useLibrary()
+  const { items } = useCatalog()
   const { toast } = useToast()
+  const airingCount = items.filter((anime) => anime.status === 'airing').length
 
   const watching = entries
     .filter((entry) => entry.status === 'watching')
@@ -100,7 +103,7 @@ export function AppShell() {
           </div>
 
           <div className="nav-group">
-            <div className="nav-group__label">本季在播 · {airingAnime.length} 部</div>
+            <div className="nav-group__label">本季在播 · {airingCount} 部</div>
             <Link to="/rooms" className="sidebar__promo">
               <span className="sidebar__promo-icon">
                 <Clapperboard size={16} />

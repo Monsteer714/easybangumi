@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Sparkles } from 'lucide-react'
-import { animeList } from '../data/anime'
+import { useCatalog } from '../context/CatalogContext'
 
 export function SearchBox() {
   const navigate = useNavigate()
+  const { items } = useCatalog()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -13,7 +14,7 @@ export function SearchBox() {
   const results = useMemo(() => {
     const keyword = query.trim().toLowerCase()
     if (!keyword) return []
-    return animeList
+    return items
       .filter((anime) =>
         [anime.title, anime.titleJa, anime.titleRomaji, anime.studio, ...anime.genres]
           .join(' ')
@@ -21,7 +22,7 @@ export function SearchBox() {
           .includes(keyword),
       )
       .slice(0, 5)
-  }, [query])
+  }, [items, query])
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {

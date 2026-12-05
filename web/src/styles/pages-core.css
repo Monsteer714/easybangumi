@@ -638,6 +638,37 @@
   font-size: 9.5px;
 }
 
+.result-bar__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.data-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-dim);
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.data-source::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.data-source.is-api::before {
+  background: var(--pink);
+  box-shadow: 0 0 6px rgba(255, 107, 157, 0.6);
+}
+
 /* ---------- Detail ---------- */
 
 .detail-page {

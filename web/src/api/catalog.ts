@@ -18,8 +18,15 @@ export interface CatalogListParams {
   pageSize?: number
 }
 
-export function listAnime(params: CatalogListParams = {}): Promise<ApiAnimeList> {
-  return apiFetch<ApiAnimeList>('/anime', { query: { ...params } })
+export interface CatalogRequestOptions {
+  signal?: AbortSignal
+}
+
+export function listAnime(
+  params: CatalogListParams = {},
+  options: CatalogRequestOptions = {},
+): Promise<ApiAnimeList> {
+  return apiFetch<ApiAnimeList>('/anime', { query: { ...params }, signal: options.signal })
 }
 
 export function getAnime(slug: string): Promise<ApiAnimeDetail> {

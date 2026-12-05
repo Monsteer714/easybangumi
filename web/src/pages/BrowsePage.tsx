@@ -3,20 +3,28 @@ import { useSearchParams } from 'react-router-dom'
 import { Search, SlidersHorizontal, X } from 'lucide-react'
 import { AnimeCard } from '../components/AnimeCard'
 import { Footer } from '../components/Footer'
-import { airingAnime, allGenres, animeList, finishedAnime } from '../data/anime'
 import { cx } from '../lib/format'
+import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
 
 type SortKey = 'rating' | 'popular' | 'newest' | 'title'
 
 export function BrowsePage() {
   const [params, setParams] = useSearchParams()
+  const { items, source } = useCatalog()
   const { stats } = useLibrary()
   const query = params.get('q') ?? ''
   const genre = params.get('genre') ?? '全部'
   const status = params.get('status') ?? 'all'
   const [search, setSearch] = useState(query)
   const [sort, setSort] = useState<SortKey>('popular')
+
+  const allGenres = useMemo(
+    () => Array.from(new Set(items.flatMap((anime) => anime.genres))).sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    [items],
+  )
+  const airingCount = items.filter((anime) => anime.status === 'airing').length
+  const finishedCount = items.filter((anime) => anime.status === 'finished').length
 
   useEffect(() => {
     setSearch(query)
@@ -36,7 +44,7 @@ export function BrowsePage() {
 
   const results = useMemo(() => {
     const keyword = search.trim().toLowerCase()
-    const filtered = animeList.filter((anime) => {
+    const filtered = items.filter((anime) => {
       if (status === 'airing' && anime.status !== 'airing') return false
       if (status === 'finished' && anime.status !== 'finished') return false
       if (genre !== '全部' && !anime.genres.includes(genre)) return false
@@ -52,7 +60,7 @@ export function BrowsePage() {
       if (sort === 'title') return a.title.localeCompare(b.title, 'zh-CN')
       return b.popularity - a.popularity
     })
-  }, [search, genre, status, sort])
+  }, [items, search, genre, status, sort])
 
   const reset = () => {
     setSearch('')
@@ -63,7 +71,7 @@ export function BrowsePage() {
   return (
     <div className="page browse-page">
       <header className="page-hero">
-        <div className="page-hero__index">LIBRARY / {String(animeList.length).padStart(2, '0')}</div>
+        <div className="page-hero__index">LIBRARY / {String(items.length).padStart(2, '0')}</div>
         <div className="page-hero__row">
           <div>
             <div className="eyebrow">Everything in one island</div>
@@ -74,11 +82,11 @@ export function BrowsePage() {
           </div>
           <div className="page-hero__stats">
             <div>
-              <strong>{airingAnime.length}</strong>
+              <strong>{airingCount}</strong>
               <span>连载中</span>
             </div>
             <div>
-              <strong>{finishedAnime.length}</strong>
+              <strong>{finishedCount}</strong>
               <span>已完结</span>
             </div>
             <div>
@@ -156,11 +164,16 @@ export function BrowsePage() {
           {search && ` · 匹配「${search}」`}
           {genre !== '全部' && ` · ${genre}`}
         </span>
-        {(search || genre !== '全部' || status !== 'all') && (
-          <button type="button" className="result-bar__reset" onClick={reset}>
-            重置筛选 <X size={11} />
-          </button>
-        )}
+        <div className="result-bar__meta">
+          <span className={cx('data-source', source === 'api' && 'is-api')}>
+            {source === 'api' ? 'API 数据' : '演示数据'}
+          </span>
+          {(search || genre !== '全部' || status !== 'all') && (
+            <button type="button" className="result-bar__reset" onClick={reset}>
+              重置筛选 <X size={11} />
+            </button>
+          )}
+        </div>
       </div>
 
       {results.length > 0 ? (

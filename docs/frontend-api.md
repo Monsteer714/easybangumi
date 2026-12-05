@@ -54,24 +54,29 @@ login. Do not render raw error bodies as HTML.
 
 ## Phase 1 · catalog read path
 
-Planned, not implemented yet:
+Status: the browse list, sidebar airing count, and global search load
+`/api/anime` and keep the seed as an instant/fallback source. Detail and watch
+pages still use the seed until the next slice.
 
-1. Add a catalog data source that starts with the seed for instant rendering,
-   then replaces it with `/api/anime` results when the API is reachable.
-2. Adapt `ApiAnimeSummary` to the existing `Anime` view model. The API remains
-   authoritative for title, year, season, status, episode counts, rating, rank,
-   votes, weekday, studio, and genres; the seed supplies demo-only fields
-   (`synopsis`, `episodes`, `accent`, `popularity`) until detail/episode calls
-   replace them.
-3. Fetch `/api/anime/:slug` and `/api/anime/:slug/episodes` on the detail and
+Implemented:
+
+1. `CatalogProvider` renders the seed first, then requests
+   `/api/anime?pageSize=48&sort=popularity` with a 5-second timeout. On failure
+   it keeps the seed and leaves the source as demo.
+2. `mapCatalogItems` adapts `ApiAnimeSummary` to the existing `Anime` view
+   model. The API is authoritative for title, year, season, status, episode
+   counts, rating, rank, votes, weekday, studio, and genres; the seed supplies
+   demo-only fields (`synopsis`, `episodes`, `accent`, `popularity`).
+3. Browse and search show a small `API 数据` / `演示数据` indicator, so fallback
+   content is never presented as live data.
+
+Remaining:
+
+1. Fetch `/api/anime/:slug` and `/api/anime/:slug/episodes` on the detail and
    watch pages.
-4. Keep covers on the local `/covers/` path until media auth and login are
+2. Keep covers on the local `/covers/` path until media auth and login are
    wired; API `coverPath` values point at the session-guarded `/media/` mount.
-5. Show a small demo/API source indicator so fallback data is never presented as
-   live data.
-
-The public catalog endpoints do not require a session. Library, progress,
-playback, rooms, and admin endpoints do.
+3. Add pagination or a cursor for catalogs larger than 48 items.
 
 ## Phase 2 · auth, library, and progress
 

@@ -18,7 +18,6 @@ import { useLibrary } from '../context/LibraryContext'
 import { useCatalog } from '../context/CatalogContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
-import { animeMap } from '../data/anime'
 import { cx, episodeCode } from '../lib/format'
 
 const NAV_ITEMS = [
@@ -59,7 +58,7 @@ export function AppShell() {
 
   const watching = entries
     .filter((entry) => entry.status === 'watching')
-    .map((entry) => animeMap.get(entry.slug))
+    .map((entry) => items.find((anime) => anime.slug === entry.slug))
     .filter((anime): anime is NonNullable<typeof anime> => Boolean(anime))
     .slice(0, 4)
 

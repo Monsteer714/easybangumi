@@ -116,14 +116,15 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 ## 演示说明
 
-`web/` 是可独立运行的演示前端：目录列表/详情和登录会话已接入真实 API，失败时回退演示数据；追番、进度和放映室仍使用本地状态。
+`web/` 是可独立运行的演示前端：目录列表/详情和登录会话已接入真实 API，失败时回退演示数据；登录后追番状态同步到账号，播放进度和放映室仍使用本地状态。
 
 | 能力 | 前端演示 | 真实后端 |
 | --- | --- | --- |
 | 番剧数据 | 目录列表/详情优先 API，失败回退 seed | Postgres + Bangumi 刮削入库 |
 | 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | PostgreSQL + 会话表 |
 | 封面 | `web/public/covers/` | `/media/covers/` |
-| 追番 / 进度 | localStorage（`fanyu.library.v1` / `fanyu.progress.v1`） | Postgres + API |
+| 追番状态 | 登录后调用 `/api/library`，匿名时本地演示 | PostgreSQL + API |
+| 播放进度 | localStorage（`fanyu.progress.v1`） | Postgres + API |
 | 放映室同步 | BroadcastChannel（同浏览器多标签） | Socket.IO 房间服务 |
 | 任务队列 | 前端模拟状态 | BullMQ + qBittorrent + ffmpeg |
 | 视频 | Mux 公共测试 HLS / Google 示例 MP4 | 本机 HLS（Caddy 直出） |

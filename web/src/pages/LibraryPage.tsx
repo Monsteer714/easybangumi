@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, CheckCircle2, Compass, Heart, Play, Sparkles } from 'lucide-react'
 import { AnimeCard } from '../components/AnimeCard'
 import { Footer } from '../components/Footer'
-import { animeMap, scheduleForDay } from '../data/anime'
+import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
 import type { LibraryStatus } from '../types'
 import { cx, episodeLabel, todayWeekday, WEEKDAYS, weekdayLabel } from '../lib/format'
@@ -27,11 +27,18 @@ function weekDates() {
 
 export function LibraryPage() {
   const { entries, latestProgress, isFollowed } = useLibrary()
+  const { items } = useCatalog()
   const [tab, setTab] = useState<LibraryStatus>('watching')
   const [day, setDay] = useState(todayWeekday())
   const dates = weekDates()
   const weekRef = useRef<HTMLDivElement>(null)
   const activeDayRef = useRef<HTMLButtonElement>(null)
+  const animeBySlug = useMemo(
+    () => new Map(items.map((anime) => [anime.slug, anime])),
+    [items],
+  )
+  const showsForDay = (weekday: number) =>
+    items.filter((anime) => anime.weekday === weekday && anime.status === 'airing')
 
   useEffect(() => {
     const container = weekRef.current
@@ -46,7 +53,7 @@ export function LibraryPage() {
   const list = entries
     .filter((entry) => entry.status === tab)
     .flatMap((entry) => {
-      const anime = animeMap.get(entry.slug)
+      const anime = animeBySlug.get(entry.slug)
       return anime ? [{ anime, entry }] : []
     })
     .sort((a, b) => {
@@ -55,7 +62,7 @@ export function LibraryPage() {
       return pb - pa
     })
 
-  const todayShows = scheduleForDay(day)
+  const todayShows = showsForDay(day)
 
   return (
     <div className="page library-page">
@@ -79,7 +86,7 @@ export function LibraryPage() {
         <div className="week-strip" ref={weekRef}>
           {WEEKDAYS.map((label, index) => {
             const weekday = index + 1
-            const shows = scheduleForDay(weekday)
+            const shows = showsForDay(weekday)
             const active = weekday === day
             return (
               <button

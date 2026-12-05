@@ -1,8 +1,8 @@
 # Frontend API integration
 
-The `web/` app still runs on the demo seed for library/progress and
-`BroadcastChannel` for rooms. Catalog list/detail and the login/session UI are
-wired to the NestJS API with fallback. This document records the incremental
+The `web/` app wires catalog list/detail, login/session, and library status to
+the NestJS API with demo fallback. Playback progress still uses localStorage and
+rooms still use `BroadcastChannel`. This document records the incremental
 integration plan and the phase contracts.
 
 ## Phase 0 · typed API client (this change)
@@ -83,8 +83,9 @@ Remaining:
 
 ## Phase 2 · auth, library, and progress
 
-Status: the login/register page and session-aware shell are implemented. The
-library and progress contexts still use `localStorage` until the next slice.
+Status: the login/register page, session-aware shell, and library-status sync
+are implemented. Playback progress still uses `localStorage` until a progress
+read contract and episode-ID plumbing exist.
 
 Implemented:
 
@@ -96,19 +97,26 @@ Implemented:
 - The shell shows the current user, role, a login link when anonymous, and a
   logout action when authenticated. Logout clears local state even if the
   server request fails.
+- `LibraryContext` fetches `/api/library` when authenticated, maps server
+  entries to the existing view model, and sends follow/unfollow/status changes
+  through the API with optimistic updates and a reload rollback. Logout restores
+  the untouched pre-login local demo cache; anonymous/offline sessions keep
+  using it.
+- API anime IDs are resolved from the loaded catalog or the library response;
+  a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured
   proxy cannot turn the SPA fallback into a fake API payload.
 
 Remaining:
 
-1. Replace `LibraryContext` localStorage reads/writes with `/api/library` and
-   `/api/progress` calls, keeping an explicit demo mode when the API is absent.
+1. Add a progress read contract (per-episode or per-anime) and sync
+   `LibraryContext` progress instead of only the latest server progress.
 2. Send `clientUpdatedAt` on progress writes so stale tabs lose the conditional
    update.
 3. Redirect protected pages to `/login?from=...` when the session is
    anonymous/unavailable, without blocking public catalog browsing.
 4. Handle session revocation from another tab by refreshing `GET /api/auth/me`
-   on focus or after a 401.
+   on focus; library reads already refresh auth after a 401.
 
 ## Phase 3 · playback, rooms, and admin
 

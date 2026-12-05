@@ -10,9 +10,13 @@ import type {
   ApiSavedProgress,
 } from './types'
 
-export function listLibrary(status?: ApiLibraryStatus): Promise<ApiLibraryEntry[]> {
+export function listLibrary(
+  status?: ApiLibraryStatus,
+  signal?: AbortSignal,
+): Promise<ApiLibraryEntry[]> {
   return apiFetch<ApiLibraryEntry[]>('/library', {
     query: status ? { status } : undefined,
+    signal,
   })
 }
 
@@ -27,16 +31,22 @@ export function getLibraryStats(): Promise<ApiLibraryStats> {
 export function setLibraryStatus(
   animeId: string,
   status: ApiLibraryStatus,
+  signal?: AbortSignal,
 ): Promise<ApiSavedLibraryEntry> {
   return apiFetch<ApiSavedLibraryEntry>(`/library/${encodeURIComponent(animeId)}`, {
     method: 'PUT',
     json: { status },
+    signal,
   })
 }
 
-export function removeLibraryEntry(animeId: string): Promise<ApiDeleteResult> {
+export function removeLibraryEntry(
+  animeId: string,
+  signal?: AbortSignal,
+): Promise<ApiDeleteResult> {
   return apiFetch<ApiDeleteResult>(`/library/${encodeURIComponent(animeId)}`, {
     method: 'DELETE',
+    signal,
   })
 }
 

@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -17,6 +18,7 @@ interface CatalogContextValue {
   items: Anime[]
   source: CatalogSource
   isLoading: boolean
+  apiIdFor: (slug: string) => string | undefined
 }
 
 const CatalogContext = createContext<CatalogContextValue | null>(null)
@@ -26,6 +28,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Anime[]>(animeList)
   const [source, setSource] = useState<CatalogSource>('demo')
   const [isLoading, setIsLoading] = useState(true)
+  const [apiIds, setApiIds] = useState<ReadonlyMap<string, string>>(() => new Map())
 
   useEffect(() => {
     let active = true
@@ -36,6 +39,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       .then((result) => {
         if (!active) return
         setItems(mapCatalogItems(result.items, animeMap))
+        setApiIds(new Map(result.items.map((item) => [item.slug, item.id])))
         setSource('api')
       })
       .catch(() => {
@@ -54,9 +58,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const apiIdFor = useCallback((slug: string) => apiIds.get(slug), [apiIds])
+
   const value = useMemo<CatalogContextValue>(
-    () => ({ items, source, isLoading }),
-    [items, source, isLoading],
+    () => ({ items, source, isLoading, apiIdFor }),
+    [items, source, isLoading, apiIdFor],
   )
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>

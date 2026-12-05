@@ -29,8 +29,8 @@ export function listAnime(
   return apiFetch<ApiAnimeList>('/anime', { query: { ...params }, signal: options.signal })
 }
 
-export function getAnime(slug: string): Promise<ApiAnimeDetail> {
-  return apiFetch<ApiAnimeDetail>(`/anime/${encodeURIComponent(slug)}`)
+export function getAnime(slug: string, signal?: AbortSignal): Promise<ApiAnimeDetail> {
+  return apiFetch<ApiAnimeDetail>(`/anime/${encodeURIComponent(slug)}`, { signal })
 }
 
 export function getAnimeEpisodes(slug: string): Promise<ApiEpisodeSummary[]> {

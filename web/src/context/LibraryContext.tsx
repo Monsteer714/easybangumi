@@ -4,16 +4,44 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import type { LibraryEntry, LibraryStatus, ProgressEntry } from '../types'
+import type { ApiLibraryEntry, ApiLibraryStatus } from '../api/types'
+import { listLibrary, removeLibraryEntry, setLibraryStatus } from '../api/library'
+import { getAnime as getApiAnime } from '../api/catalog'
+import { ApiError } from '../api/client'
 import { animeMap } from '../data/anime'
 import { readStorage, writeStorage } from '../lib/storage'
+import { useAuth } from './AuthContext'
+import { useCatalog } from './CatalogContext'
 
 const LIB_KEY = 'fanyu.library.v1'
 const PROGRESS_KEY = 'fanyu.progress.v1'
 const now = Date.now()
+
+const STATUS_FROM_API: Record<ApiLibraryStatus, LibraryStatus> = {
+  WATCHING: 'watching',
+  WISH: 'wish',
+  DONE: 'done',
+}
+
+const STATUS_TO_API: Record<LibraryStatus, ApiLibraryStatus> = {
+  watching: 'WATCHING',
+  wish: 'WISH',
+  done: 'DONE',
+}
+
+function mapServerEntry(entry: ApiLibraryEntry): LibraryEntry {
+  const addedAt = Date.parse(entry.addedAt)
+  return {
+    slug: entry.anime.slug,
+    status: STATUS_FROM_API[entry.status] ?? 'watching',
+    addedAt: Number.isFinite(addedAt) ? addedAt : Date.now(),
+  }
+}
 
 const DEFAULT_LIBRARY: LibraryEntry[] = [
   { slug: 'kusuriya-s3', status: 'watching', addedAt: now - 86_400_000 * 32 },
@@ -93,8 +121,82 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<ProgressEntry[]>(() =>
     readStorage<ProgressEntry[]>(PROGRESS_KEY, DEFAULT_PROGRESS),
   )
+  const { status: authStatus, refresh } = useAuth()
+  const { apiIdFor } = useCatalog()
+  const [serverIds, setServerIds] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const [entriesSource, setEntriesSource] = useState<'local' | 'server'>('local')
+  const libraryRequestId = useRef(0)
+  const libraryAbortRef = useRef<AbortController | null>(null)
+  const mountedRef = useRef(true)
+  const authStatusRef = useRef(authStatus)
+  authStatusRef.current = authStatus
+  const followAttemptAt = useRef(new Map<string, number>())
 
-  useEffect(() => writeStorage(LIB_KEY, entries), [entries])
+  const reloadLibrary = useCallback(async () => {
+    if (!mountedRef.current || authStatusRef.current !== 'authenticated') return
+    const id = ++libraryRequestId.current
+    libraryAbortRef.current?.abort()
+    const controller = new AbortController()
+    libraryAbortRef.current = controller
+    const timer = window.setTimeout(() => controller.abort(), 5_000)
+    try {
+      const serverEntries = await listLibrary(undefined, controller.signal)
+      if (
+        !mountedRef.current ||
+        id !== libraryRequestId.current ||
+        authStatusRef.current !== 'authenticated'
+      ) {
+        return
+      }
+      const ids = new Map<string, string>()
+      for (const entry of serverEntries) ids.set(entry.anime.slug, entry.anime.id)
+      setServerIds(ids)
+      setEntries(serverEntries.map(mapServerEntry))
+      setEntriesSource('server')
+    } catch (error) {
+      if (!mountedRef.current || id !== libraryRequestId.current) return
+      if (error instanceof ApiError && error.status === 401) {
+        void refresh()
+      }
+      // Otherwise keep the local/demo entries available.
+    } finally {
+      window.clearTimeout(timer)
+      if (libraryAbortRef.current === controller) libraryAbortRef.current = null
+    }
+  }, [refresh])
+
+  useEffect(() => {
+    if (authStatus === 'authenticated') {
+      void reloadLibrary()
+      return
+    }
+    libraryRequestId.current += 1
+    libraryAbortRef.current?.abort()
+    if (authStatus === 'anonymous' || authStatus === 'unavailable') {
+      setEntries(readStorage<LibraryEntry[]>(LIB_KEY, DEFAULT_LIBRARY))
+      setEntriesSource('local')
+      setServerIds(new Map())
+    }
+  }, [authStatus, reloadLibrary])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      libraryRequestId.current += 1
+      libraryAbortRef.current?.abort()
+    }
+  }, [])
+
+  // The API session is the source of truth while authenticated; keep the
+  // pre-login local demo cache untouched so logout can restore it. Do not
+  // persist server entries during the logout transition.
+  useEffect(() => {
+    if (authStatus !== 'authenticated' && entriesSource === 'local') {
+      writeStorage(LIB_KEY, entries)
+    }
+  }, [entries, authStatus, entriesSource])
+
   useEffect(() => writeStorage(PROGRESS_KEY, progress), [progress])
 
   const latestMap = useMemo(() => {
@@ -131,30 +233,87 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const isFollowed = useCallback((slug: string) => entryMap.has(slug), [entryMap])
 
-  const toggleFollow = useCallback(
-    (slug: string) => {
-      let followed = false
-      setEntries((prev) => {
-        const exists = prev.some((entry) => entry.slug === slug)
-        if (exists) {
-          followed = false
-          return prev.filter((entry) => entry.slug !== slug)
-        }
-        followed = true
-        return [{ slug, status: 'watching', addedAt: Date.now() }, ...prev]
-      })
-      return followed
-    },
-    [],
+  const resolveAnimeId = useCallback(
+    (slug: string) => serverIds.get(slug) ?? apiIdFor(slug),
+    [serverIds, apiIdFor],
   )
 
-  const setStatus = useCallback((slug: string, status: LibraryStatus) => {
-    setEntries((prev) => {
-      const exists = prev.some((entry) => entry.slug === slug)
-      if (!exists) return [{ slug, status, addedAt: Date.now() }, ...prev]
-      return prev.map((entry) => (entry.slug === slug ? { ...entry, status } : entry))
-    })
-  }, [])
+  const syncFollow = useCallback(
+    async (slug: string, follow: boolean) => {
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 8_000)
+      try {
+        let animeId = resolveAnimeId(slug)
+        if (!animeId) animeId = (await getApiAnime(slug, controller.signal)).id
+        await (follow
+          ? setLibraryStatus(animeId, 'WATCHING', controller.signal)
+          : removeLibraryEntry(animeId, controller.signal))
+      } finally {
+        window.clearTimeout(timer)
+      }
+    },
+    [resolveAnimeId],
+  )
+
+  const syncStatus = useCallback(
+    async (slug: string, status: ApiLibraryStatus) => {
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 8_000)
+      try {
+        let animeId = resolveAnimeId(slug)
+        if (!animeId) animeId = (await getApiAnime(slug, controller.signal)).id
+        await setLibraryStatus(animeId, status, controller.signal)
+      } finally {
+        window.clearTimeout(timer)
+      }
+    },
+    [resolveAnimeId],
+  )
+
+  const syncFailure = useCallback(
+    (error: unknown) => {
+      if (!mountedRef.current) return
+      if (error instanceof ApiError && error.status === 401) {
+        void refresh()
+        return
+      }
+      if (authStatusRef.current === 'authenticated') void reloadLibrary()
+    },
+    [refresh, reloadLibrary],
+  )
+
+  const toggleFollow = useCallback(
+    (slug: string) => {
+      const exists = entryMap.has(slug)
+      const followed = !exists
+      setEntries((prev) => {
+        const current = prev.some((entry) => entry.slug === slug)
+        if (current) return prev.filter((entry) => entry.slug !== slug)
+        return [{ slug, status: 'watching', addedAt: Date.now() }, ...prev]
+      })
+
+      if (authStatus === 'authenticated') {
+        void syncFollow(slug, !exists).catch(syncFailure)
+      }
+      return followed
+    },
+    [entryMap, authStatus, syncFollow, syncFailure],
+  )
+
+  const setStatus = useCallback(
+    (slug: string, status: LibraryStatus) => {
+      setEntries((prev) => {
+        const exists = prev.some((entry) => entry.slug === slug)
+        if (!exists) return [{ slug, status, addedAt: Date.now() }, ...prev]
+        return prev.map((entry) => (entry.slug === slug ? { ...entry, status } : entry))
+      })
+
+      if (authStatus === 'authenticated') {
+        void syncStatus(slug, STATUS_TO_API[status]).catch(syncFailure)
+      }
+    },
+    [authStatus, syncStatus, syncFailure],
+  )
 
   const latestProgress = useCallback((slug: string) => latestMap.get(slug), [latestMap])
 
@@ -178,6 +337,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     (slug: string, episode: number, seconds: number, duration: number) => {
       if (!Number.isFinite(seconds) || seconds < 3) return
       const stamp = Date.now()
+      const existing = entryMap.get(slug)
       setProgress((prev) => {
         const index = prev.findIndex((item) => item.slug === slug && item.episode === episode)
         const nextItem: ProgressEntry = { slug, episode, seconds, duration, updatedAt: stamp }
@@ -185,17 +345,28 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return prev.map((item, i) => (i === index ? { ...nextItem, updatedAt: stamp } : item))
       })
       setEntries((prev) => {
-        const exists = prev.find((entry) => entry.slug === slug)
-        if (!exists) return [{ slug, status: 'watching', addedAt: stamp }, ...prev]
-        if (exists.status === 'wish') {
+        const current = prev.find((entry) => entry.slug === slug)
+        if (!current) return [{ slug, status: 'watching', addedAt: stamp }, ...prev]
+        if (current.status === 'wish') {
           return prev.map((entry) =>
             entry.slug === slug ? { ...entry, status: 'watching' } : entry,
           )
         }
         return prev
       })
+
+      // Watching an unfollowed/wish title follows it server-side too; progress
+      // itself remains local until the progress read contract exists. A failed
+      // follow is retried at most once a minute, not every progress tick.
+      if (authStatus === 'authenticated' && (!existing || existing.status === 'wish')) {
+        const lastAttempt = followAttemptAt.current.get(slug) ?? 0
+        if (stamp - lastAttempt >= 60_000) {
+          followAttemptAt.current.set(slug, stamp)
+          void syncStatus(slug, 'WATCHING').catch(syncFailure)
+        }
+      }
     },
-    [],
+    [authStatus, entryMap, syncStatus, syncFailure],
   )
 
   const value = useMemo<LibraryContextValue>(

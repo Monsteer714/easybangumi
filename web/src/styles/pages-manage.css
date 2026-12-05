@@ -546,6 +546,87 @@
   font-size: 9px;
 }
 
+.rss-panel__review {
+  color: var(--muted-dim);
+  font-size: 8px;
+}
+
+.rss-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.rss-add__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rss-add__row .input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font-size: 9px;
+}
+
+.rss-add__row select.input {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.rss-add__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.rss-add__options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rss-add__offset {
+  width: 58px;
+  height: 26px !important;
+  font-size: 8px !important;
+}
+
+.rss-add__bind {
+  margin-left: auto;
+}
+
+.rss-add__bind .input {
+  width: 150px;
+  height: 26px;
+  font-size: 8px;
+}
+
+@media (max-width: 760px) {
+  .rss-add__row {
+    flex-wrap: wrap;
+  }
+
+  .rss-add__bind {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .rss-add__bind .input {
+    flex: 1;
+    width: auto;
+  }
+}
+
 .rss-list {
   margin-top: 12px;
 }

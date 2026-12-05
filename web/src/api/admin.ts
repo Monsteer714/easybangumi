@@ -2,10 +2,12 @@ import { apiFetch } from './client'
 import type {
   ApiAcquisitionStats,
   ApiConfirmMatchInput,
+  ApiCreateFeedInput,
   ApiCreateMagnetInput,
   ApiDeleteTaskResult,
   ApiDownloadTask,
   ApiRssFeed,
+  ApiRssItemList,
   ApiRssSyncSummary,
   ApiTaskList,
   ApiTaskState,
@@ -68,6 +70,34 @@ export function syncFeeds(feedId?: string, signal?: AbortSignal): Promise<ApiRss
   return apiFetch<ApiRssSyncSummary>('/admin/feeds/sync', {
     method: 'POST',
     json: feedId ? { feedId } : {},
+    signal,
+  })
+}
+
+export function createFeed(
+  input: ApiCreateFeedInput,
+  signal?: AbortSignal,
+): Promise<ApiRssFeed> {
+  return apiFetch<ApiRssFeed>('/admin/feeds', {
+    method: 'POST',
+    json: input,
+    signal,
+  })
+}
+
+export function deleteFeed(id: string, signal?: AbortSignal): Promise<{ id: string; deleted: true }> {
+  return apiFetch<{ id: string; deleted: true }>(
+    `/admin/feeds/${encodeURIComponent(id)}`,
+    { method: 'DELETE', signal },
+  )
+}
+
+export function listRssItems(
+  params: { state?: string; page?: number; pageSize?: number } = {},
+  signal?: AbortSignal,
+): Promise<ApiRssItemList> {
+  return apiFetch<ApiRssItemList>('/admin/rss/items', {
+    query: { ...params },
     signal,
   })
 }

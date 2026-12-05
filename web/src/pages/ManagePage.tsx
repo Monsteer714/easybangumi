@@ -27,14 +27,22 @@ import { Footer } from '../components/Footer'
 import { ApiError } from '../api/client'
 import {
   confirmMatch,
+  createFeed,
   createMagnet,
   getAcquisitionStats,
   listFeeds,
+  listRssItems,
   listTasks,
   retryTask,
   syncFeeds,
 } from '../api/admin'
-import type { ApiAcquisitionStats, ApiDownloadTask, ApiRssFeed, ApiTaskState } from '../api/types'
+import type {
+  ApiAcquisitionStats,
+  ApiDownloadTask,
+  ApiRssFeed,
+  ApiRssFeedKind,
+  ApiTaskState,
+} from '../api/types'
 import { useAuth } from '../context/AuthContext'
 import { useCatalog } from '../context/CatalogContext'
 import { initialTasks, rssFeeds, scrapeCandidates } from '../data/mock'
@@ -68,6 +76,10 @@ interface FeedView {
   id: string
   name: string
   url: string
+  kind: ApiRssFeedKind
+  animeId: string | null
+  autoImport: boolean
+  episodeOffset: number
   active: boolean
   count?: number
   lastSync: string
@@ -109,6 +121,10 @@ function mapApiFeed(feed: ApiRssFeed): FeedView {
     id: feed.id,
     name: feed.name,
     url: feed.url,
+    kind: feed.kind,
+    animeId: feed.animeId,
+    autoImport: feed.autoImport,
+    episodeOffset: feed.episodeOffset,
     active: feed.active,
     lastSync: feed.lastSyncAt ? relativeTime(Date.parse(feed.lastSyncAt)) : '未同步',
     lastError: feed.lastError,
@@ -116,7 +132,23 @@ function mapApiFeed(feed: ApiRssFeed): FeedView {
 }
 
 function demoFeedViews(): FeedView[] {
-  return rssFeeds.map((feed) => ({ ...feed }))
+  return rssFeeds.map((feed) => ({
+    ...feed,
+    kind: 'AGGREGATE',
+    animeId: null,
+    autoImport: true,
+    episodeOffset: 0,
+  }))
+}
+
+function maskedFeedUrl(raw: string): string {
+  try {
+    const url = new URL(raw)
+    if (url.searchParams.has('token')) url.searchParams.set('token', '••••••')
+    return url.toString()
+  } catch {
+    return raw
+  }
 }
 
 export function ManagePage() {
@@ -128,8 +160,16 @@ export function ManagePage() {
   const [apiTasks, setApiTasks] = useState<ApiDownloadTask[]>([])
   const [feeds, setFeeds] = useState<FeedView[]>(() => demoFeedViews())
   const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
+  const [reviewCount, setReviewCount] = useState(0)
   const [source, setSource] = useState<'demo' | 'api'>('demo')
   const [magnet, setMagnet] = useState('')
+  const [feedName, setFeedName] = useState('')
+  const [feedUrl, setFeedUrl] = useState('')
+  const [feedKind, setFeedKind] = useState<ApiRssFeedKind>('AGGREGATE')
+  const [feedAnimeId, setFeedAnimeId] = useState('')
+  const [feedAutoImport, setFeedAutoImport] = useState(true)
+  const [feedOffset, setFeedOffset] = useState('0')
+  const [feedSubmitting, setFeedSubmitting] = useState(false)
   const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
     scrapeCandidates[0] ?? null,
   )
@@ -152,6 +192,7 @@ export function ManagePage() {
   const clearApiData = useCallback(() => {
     setApiTasks([])
     setStats(null)
+    setReviewCount(0)
     setFeeds(demoFeedViews())
   }, [])
 
@@ -178,15 +219,17 @@ export function ManagePage() {
         }
         return items
       }
-      const [taskItems, feedResult, statsResult] = await Promise.all([
+      const [taskItems, feedResult, statsResult, reviewResult] = await Promise.all([
         loadTasks(),
         listFeeds(controller.signal),
         getAcquisitionStats(controller.signal),
+        listRssItems({ state: 'NEEDS_REVIEW', pageSize: 1 }, controller.signal),
       ])
       if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
       setApiTasks(taskItems)
       setFeeds(feedResult.map(mapApiFeed))
       setStats(statsResult)
+      setReviewCount(reviewResult.total)
       setSource('api')
     } catch (error) {
       if (!mountedRef.current || id !== requestId.current) return
@@ -371,11 +414,52 @@ export function ManagePage() {
           'info',
         )
       } else {
-        toast(`RSS 同步完成 · 新增 ${result.created} 条`, 'info')
+        toast(
+          `RSS 同步完成 · 新增 ${result.created} 条 · 待审核 ${result.review} 条`,
+          'info',
+        )
       }
       void refresh()
     } catch (error) {
       handleApiError(error)
+    }
+  }
+
+  const addFeed = async () => {
+    if (!isAdmin) {
+      toast('登录管理员后才能添加订阅', 'info')
+      return
+    }
+    if (source !== 'api') {
+      toast('后端管理 API 不可用，当前是演示数据', 'info')
+      return
+    }
+    const url = feedUrl.trim()
+    if (!url) {
+      toast('请填写 RSS 地址', 'info')
+      return
+    }
+    setFeedSubmitting(true)
+    try {
+      await createFeed({
+        name: feedName.trim() || 'Mikan 订阅',
+        url,
+        kind: feedKind,
+        animeId:
+          feedKind === 'SINGLE' && feedAnimeId ? feedAnimeId : undefined,
+        autoImport: feedAutoImport,
+        episodeOffset: Number.parseInt(feedOffset, 10) || 0,
+      })
+      setFeedName('')
+      setFeedUrl('')
+      setFeedAnimeId('')
+      setFeedOffset('0')
+      toast('订阅已添加，下一轮同步会自动导入/下载')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setFeedSubmitting(false)
     }
   }
 
@@ -679,21 +763,92 @@ export function ManagePage() {
               <span className="eyebrow">Subscriptions</span>
               <h2>RSS 订阅</h2>
             </div>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() =>
-                toast(
-                  source === 'api'
-                    ? '订阅列表来自后端；创建/编辑表单尚未接入'
-                    : '已打开订阅配置（演示）',
-                  'info',
-                )
-              }
-            >
-              <Rss size={13} /> 管理订阅
-            </button>
+            <span className="rss-panel__review">
+              {reviewCount > 0 ? `${reviewCount} 条待审核` : '自动导入已开启'}
+            </span>
           </div>
+
+          <div className="rss-add" id="rss-add">
+            <div className="rss-add__row">
+              <input
+                className="input"
+                value={feedName}
+                onChange={(event) => setFeedName(event.target.value)}
+                placeholder="订阅名称，例如 Mikan 本季追番"
+                aria-label="订阅名称"
+              />
+              <select
+                className="input"
+                value={feedKind}
+                onChange={(event) => setFeedKind(event.target.value as ApiRssFeedKind)}
+                aria-label="订阅类型"
+              >
+                <option value="AGGREGATE">聚合 RSS</option>
+                <option value="SINGLE">单番 RSS</option>
+              </select>
+            </div>
+            <div className="rss-add__row">
+              <input
+                className="input"
+                value={feedUrl}
+                onChange={(event) => setFeedUrl(event.target.value)}
+                placeholder="https://mikanani.me/RSS/…"
+                aria-label="RSS 地址"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                onClick={() => void addFeed()}
+                disabled={feedSubmitting || !feedUrl.trim() || !isAdmin || source !== 'api'}
+              >
+                <Plus size={13} /> {feedSubmitting ? '添加中…' : '添加订阅'}
+              </button>
+            </div>
+            <div className="rss-add__options">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={feedAutoImport}
+                  onChange={(event) => setFeedAutoImport(event.target.checked)}
+                />
+                自动导入/下载新条目
+              </label>
+              <label>
+                集数偏移
+                <input
+                  className="input rss-add__offset"
+                  type="number"
+                  value={feedOffset}
+                  onChange={(event) => setFeedOffset(event.target.value)}
+                  aria-label="集数偏移"
+                />
+              </label>
+              {feedKind === 'SINGLE' && (
+                <label className="rss-add__bind">
+                  绑定番剧
+                  <select
+                    className="input"
+                    value={feedAnimeId}
+                    onChange={(event) => setFeedAnimeId(event.target.value)}
+                    aria-label="绑定番剧"
+                  >
+                    <option value="">自动匹配</option>
+                    {items.map((anime) => {
+                      const id = apiIdFor(anime.slug)
+                      return id ? (
+                        <option key={anime.slug} value={id}>
+                          {anime.title}
+                        </option>
+                      ) : null
+                    })}
+                  </select>
+                </label>
+              )}
+            </div>
+          </div>
+
           <div className="rss-list">
             {feeds.map((feed) => (
               <div key={feed.id} className="rss-row">
@@ -702,10 +857,13 @@ export function ManagePage() {
                 </span>
                 <div className="rss-row__body">
                   <strong>{feed.name}</strong>
-                  <span>{feed.url}</span>
+                  <span>{maskedFeedUrl(feed.url)}</span>
                 </div>
                 <div className="rss-row__meta">
-                  <span>{feed.count ?? '—'} 条</span>
+                  <span>
+                    {feed.kind === 'SINGLE' ? '单番' : '聚合'} ·{' '}
+                    {feed.autoImport ? '自动' : '仅匹配'}
+                  </span>
                   <small>{feed.lastError ?? feed.lastSync}</small>
                 </div>
                 <span className={cx('rss-row__status', feed.active ? 'is-on' : 'is-off')}>

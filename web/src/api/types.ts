@@ -280,10 +280,16 @@ export interface ApiConfirmMatchInput {
   episodeNumber: number
 }
 
+export type ApiRssFeedKind = 'SINGLE' | 'AGGREGATE'
+
 export interface ApiRssFeed {
   id: string
   name: string
   url: string
+  kind: ApiRssFeedKind
+  animeId: string | null
+  autoImport: boolean
+  episodeOffset: number
   active: boolean
   lastSyncAt: string | null
   lastError: string | null
@@ -296,6 +302,8 @@ export interface ApiRssSyncFeedResult {
   feedName: string
   created: number
   skipped: number
+  review: number
+  failed: number
   error?: string
 }
 
@@ -303,6 +311,47 @@ export interface ApiRssSyncSummary {
   feeds: ApiRssSyncFeedResult[]
   created: number
   skipped: number
+  review: number
+  failed: number
+}
+
+export type ApiRssItemState = 'PENDING' | 'MATCHED' | 'NEEDS_REVIEW' | 'TASK_CREATED' | 'FAILED'
+
+export interface ApiRssItem {
+  id: string
+  feedId: string
+  feedName: string
+  title: string
+  parsedTitle: string | null
+  season: number | null
+  episode: number | null
+  state: ApiRssItemState
+  error: string | null
+  matchConfidence: number | null
+  animeId: string | null
+  animeTitle: string | null
+  animeSlug: string | null
+  taskId: string | null
+  taskState: ApiTaskState | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ApiRssItemList {
+  items: ApiRssItem[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
+export interface ApiCreateFeedInput {
+  name: string
+  url: string
+  kind?: ApiRssFeedKind
+  animeId?: string
+  autoImport?: boolean
+  episodeOffset?: number
 }
 
 export interface ApiAcquisitionStats {

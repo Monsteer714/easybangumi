@@ -118,10 +118,20 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   }, [anime.slug, episodeNumber, userId, refresh, episode, available])
 
   const saved = progressFor(anime.slug, episodeNumber)
-  const [initialStart] = useState(() => {
-    if (!saved || !saved.duration) return 0
-    return saved.seconds / saved.duration > 0.95 ? 0 : saved.seconds
-  })
+  const [initialStart, setInitialStart] = useState(0)
+  const resumeApplied = useRef(false)
+
+  useEffect(() => {
+    if (resumeApplied.current || !saved || saved.duration <= 0) return
+    const start = saved.seconds / saved.duration >= 0.95 ? 0 : saved.seconds
+    // Do not yank a video that has already started while progress loads.
+    if ((playerRef.current?.getTime() ?? 0) > 2) {
+      resumeApplied.current = true
+      return
+    }
+    resumeApplied.current = true
+    setInitialStart(start)
+  }, [saved])
 
   if (!episode || !available) {
     return (

@@ -43,6 +43,19 @@ function mapServerEntry(entry: ApiLibraryEntry): LibraryEntry {
   }
 }
 
+function mapServerProgress(entry: ApiLibraryEntry): ProgressEntry | null {
+  const latest = entry.latestProgress
+  if (!latest) return null
+  const updatedAt = Date.parse(latest.updatedAt)
+  return {
+    slug: entry.anime.slug,
+    episode: latest.episode.number,
+    seconds: latest.completed ? latest.durationSec : latest.positionSec,
+    duration: latest.durationSec,
+    updatedAt: Number.isFinite(updatedAt) ? updatedAt : Date.now(),
+  }
+}
+
 const DEFAULT_LIBRARY: LibraryEntry[] = [
   { slug: 'kusuriya-s3', status: 'watching', addedAt: now - 86_400_000 * 32 },
   { slug: 'ao-no-hako-s2', status: 'watching', addedAt: now - 86_400_000 * 26 },
@@ -115,16 +128,20 @@ interface LibraryContextValue {
 const LibraryContext = createContext<LibraryContextValue | null>(null)
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
+  const { status: authStatus, refresh } = useAuth()
+  const { apiIdFor } = useCatalog()
+  const localSession = authStatus === 'anonymous' || authStatus === 'unavailable'
   const [entries, setEntries] = useState<LibraryEntry[]>(() =>
     readStorage<LibraryEntry[]>(LIB_KEY, DEFAULT_LIBRARY),
   )
   const [progress, setProgress] = useState<ProgressEntry[]>(() =>
-    readStorage<ProgressEntry[]>(PROGRESS_KEY, DEFAULT_PROGRESS),
+    localSession ? readStorage<ProgressEntry[]>(PROGRESS_KEY, DEFAULT_PROGRESS) : [],
   )
-  const { status: authStatus, refresh } = useAuth()
-  const { apiIdFor } = useCatalog()
   const [serverIds, setServerIds] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [entriesSource, setEntriesSource] = useState<'local' | 'server'>('local')
+  const [progressSource, setProgressSource] = useState<'local' | 'server'>(
+    localSession ? 'local' : 'server',
+  )
   const libraryRequestId = useRef(0)
   const libraryAbortRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
@@ -150,9 +167,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       }
       const ids = new Map<string, string>()
       for (const entry of serverEntries) ids.set(entry.anime.slug, entry.anime.id)
+      const serverProgress: ProgressEntry[] = []
+      for (const entry of serverEntries) {
+        const item = mapServerProgress(entry)
+        if (item) serverProgress.push(item)
+      }
       setServerIds(ids)
       setEntries(serverEntries.map(mapServerEntry))
       setEntriesSource('server')
+      setProgress(serverProgress)
+      setProgressSource('server')
     } catch (error) {
       if (!mountedRef.current || id !== libraryRequestId.current) return
       if (error instanceof ApiError && error.status === 401) {
@@ -167,6 +191,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (authStatus === 'authenticated') {
+      // Never surface local/demo progress to a signed-in session; the
+      // authenticated library response replaces it.
+      setProgress([])
+      setProgressSource('server')
       void reloadLibrary()
       return
     }
@@ -175,6 +203,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     if (authStatus === 'anonymous' || authStatus === 'unavailable') {
       setEntries(readStorage<LibraryEntry[]>(LIB_KEY, DEFAULT_LIBRARY))
       setEntriesSource('local')
+      setProgress(readStorage<ProgressEntry[]>(PROGRESS_KEY, DEFAULT_PROGRESS))
+      setProgressSource('local')
       setServerIds(new Map())
     }
   }, [authStatus, reloadLibrary])
@@ -197,7 +227,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }
   }, [entries, authStatus, entriesSource])
 
-  useEffect(() => writeStorage(PROGRESS_KEY, progress), [progress])
+  useEffect(() => {
+    if (authStatus !== 'authenticated' && progressSource === 'local') {
+      writeStorage(PROGRESS_KEY, progress)
+    }
+  }, [progress, authStatus, progressSource])
 
   const latestMap = useMemo(() => {
     const map = new Map<string, ProgressEntry>()
@@ -326,7 +360,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const isEpisodeWatched = useCallback(
     (slug: string, episode: number) => {
       const item = progress.find((entry) => entry.slug === slug && entry.episode === episode)
-      if (item && item.duration > 0 && item.seconds / item.duration >= 0.92) return true
+      if (item && item.duration > 0 && item.seconds / item.duration >= 0.95) return true
       const latest = latestMap.get(slug)
       return Boolean(latest && latest.episode > episode)
     },
@@ -355,9 +389,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         return prev
       })
 
-      // Watching an unfollowed/wish title follows it server-side too; progress
-      // itself remains local until the progress read contract exists. A failed
-      // follow is retried at most once a minute, not every progress tick.
+      // Watching an unfollowed/wish title follows it server-side too. Progress
+      // stays in memory while authenticated (the server is the source) and is
+      // never written to the local cache. A failed follow is retried at most
+      // once a minute, not every progress tick.
       if (authStatus === 'authenticated' && (!existing || existing.status === 'wish')) {
         const lastAttempt = followAttemptAt.current.get(slug) ?? 0
         if (stamp - lastAttempt >= 60_000) {

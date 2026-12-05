@@ -25,7 +25,9 @@ export function HomePage() {
     .flatMap((entry) => {
       const anime = animeBySlug.get(entry.slug)
       const progress = latestProgress(entry.slug)
-      return anime && progress ? [{ anime, progress }] : []
+      if (!anime || !progress || progress.duration <= 0) return []
+      if (progress.seconds / progress.duration >= 0.95) return []
+      return [{ anime, progress }]
     })
     .sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)
     .slice(0, 4)

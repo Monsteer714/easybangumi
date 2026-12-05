@@ -219,12 +219,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     }
     const onLoaded = () => {
       setDuration(video.duration || 0)
-      if (!seededRef.current) {
+      if (!seededRef.current && startTime > 2 && video.duration) {
         seededRef.current = true
-        if (startTime > 2 && video.duration) {
-          video.currentTime = clamp(startTime, 0, Math.max(0, video.duration - 3))
-          setCurrent(video.currentTime)
-        }
+        video.currentTime = clamp(startTime, 0, Math.max(0, video.duration - 3))
+        setCurrent(video.currentTime)
       }
     }
     const onPlayEvent = () => {
@@ -297,6 +295,30 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeEventListener('error', onError)
     }
   }, [startTime, fallbackSrc])
+
+  // Progress can arrive after the media metadata (hard reload + auth bootstrap).
+  // Apply the first non-zero resume value once, without resetting a video that
+  // has already started.
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || seededRef.current || startTime <= 2) return
+
+    const seek = () => {
+      if (seededRef.current || !Number.isFinite(video.duration) || video.duration <= 0) {
+        return
+      }
+      seededRef.current = true
+      video.currentTime = clamp(startTime, 0, Math.max(0, video.duration - 3))
+      setCurrent(video.currentTime)
+    }
+
+    if (video.readyState >= 1) {
+      seek()
+      return
+    }
+    video.addEventListener('loadedmetadata', seek)
+    return () => video.removeEventListener('loadedmetadata', seek)
+  }, [startTime])
 
   useEffect(() => {
     if (!playing || settingsOpen) {

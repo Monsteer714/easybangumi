@@ -595,8 +595,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         enabled={danmakuEnabled && !ended && !error}
       />
 
-      <div className="player__vignette" aria-hidden="true" />
-
       {(syncBadge || sourceLabel) && (
         <div className={cx('player__top', !showControls && 'is-faded')}>
           <div className="player__top-left">{syncBadge}</div>

@@ -616,6 +616,7 @@ RSS 条目
 - `RssFeed.autoImport=false` 时只匹配已存在的目录，不自动新建番剧。
 - `RssItem` 记录 guid/enclosure/title/解析结果/状态/错误，按 enclosure URL 去重，失败或待审核条目可随下一轮同步重试。
 - 自动导入置信度阈值 0.8，且要求与第二名有足够差距；RSS 搜索还接受达到 0.7 且明显领先第二名的首条结果，否则进入待审核，避免错误建目。
+- 标题匹配会读取 Bangumi 条目的英文名/罗马音等别名；只有英文发布名（如 `Ao Ashi S2`）时也能匹配到中文/日文条目，别名缺失或仍有歧义时进入待审核。
 - 临时集写 `Episode.provisional=true`；后续 Bangumi 同步会覆盖标题/日期并清除 provisional。
 - 支持 magnet 和 HTTP(S) `.torrent` enclosure。
 - 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。

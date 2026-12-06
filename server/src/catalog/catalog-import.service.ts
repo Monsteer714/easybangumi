@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import type { AnimeStatus } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
-import { BangumiClient, type BangumiSubjectSearchResult } from './bangumi.client'
+import { BangumiClient, type BangumiSubject, type BangumiSubjectSearchResult } from './bangumi.client'
 import { BangumiService } from './bangumi.service'
 import { normalizeTitle, seasonFromTitle, titleSimilarity } from '../acquisitions/title-similarity'
 
@@ -118,6 +118,50 @@ function scoreTitles(
     else if (Math.abs(year - candidateYear) > 1) best = Math.max(0, best - 0.2)
   }
   return best
+}
+
+interface ScoredSearchResult {
+  result: BangumiSubjectSearchResult
+  confidence: number
+}
+
+/** Infobox aliases are often the only romaji/English title Bangumi exposes. */
+function subjectAliases(subject: BangumiSubject): string[] {
+  const keys = new Set(['别名', '別名', '英文名', '罗马音', 'ローマ字'])
+  const aliases: string[] = []
+  for (const entry of subject.infobox ?? []) {
+    if (!keys.has(entry.key)) continue
+    const value = entry.value
+    if (typeof value === 'string') {
+      aliases.push(value)
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === 'string') {
+          aliases.push(item)
+        } else if (typeof item === 'object' && item !== null) {
+          const alias = (item as { v?: unknown }).v
+          if (typeof alias === 'string') aliases.push(alias)
+        }
+      }
+    }
+  }
+  return aliases.map((alias) => alias.trim()).filter((alias) => alias.length > 0)
+}
+
+function pickSearchResult(scored: ScoredSearchResult[]): ScoredSearchResult | null {
+  if (scored.length === 0) return null
+  const ranked = [...scored].sort((left, right) => right.confidence - left.confidence)
+  const best = ranked[0]
+  const first = scored[0]
+  const runnerUp = ranked[1]
+  const bestAccepted =
+    best.confidence >= AUTO_IMPORT_THRESHOLD &&
+    (!runnerUp || best.confidence - runnerUp.confidence >= AMBIGUITY_MARGIN)
+  const firstAccepted =
+    !bestAccepted &&
+    first.confidence >= AUTO_IMPORT_FIRST_RESULT_THRESHOLD &&
+    (!runnerUp || first.confidence - runnerUp.confidence >= AMBIGUITY_MARGIN)
+  return bestAccepted ? best : firstAccepted ? first : null
 }
 
 @Injectable()
@@ -260,7 +304,7 @@ export class CatalogImportService {
     if (!options.allowImport) return null
 
     const results = await this.client.searchSubjects(title, 10)
-    const scored = results
+    const scored: ScoredSearchResult[] = results
       .filter((result) => seasonMatches(options.season, [result.name_cn, result.name]))
       .map((result) => ({
         result,
@@ -274,18 +318,40 @@ export class CatalogImportService {
 
     if (scored.length === 0) return null
 
-    const ranked = [...scored].sort((left, right) => right.confidence - left.confidence)
-    const best = ranked[0]
-    const first = scored[0]
-    const runnerUp = ranked[1]
-    const bestAccepted =
-      best.confidence >= AUTO_IMPORT_THRESHOLD &&
-      (!runnerUp || best.confidence - runnerUp.confidence >= AMBIGUITY_MARGIN)
-    const firstAccepted =
-      !bestAccepted &&
-      first.confidence >= AUTO_IMPORT_FIRST_RESULT_THRESHOLD &&
-      (!runnerUp || first.confidence - runnerUp.confidence >= AMBIGUITY_MARGIN)
-    const selected = bestAccepted ? best : firstAccepted ? first : null
+    let selected = pickSearchResult(scored)
+    if (!selected && Math.max(...scored.map((entry) => entry.confidence)) < AUTO_IMPORT_THRESHOLD) {
+      // Search result names are usually Chinese/Japanese, so English-only
+      // release names can score zero even when Bangumi matched the subject.
+      // Resolve the top candidates and retry against their infobox aliases.
+      const details = await Promise.all(
+        scored.slice(0, 3).map(async (entry) => {
+          try {
+            return await this.client.getSubject(entry.result.id)
+          } catch {
+            return null
+          }
+        }),
+      )
+      const byId = new Map(
+        details
+          .filter((subject): subject is BangumiSubject => subject !== null)
+          .map((subject) => [subject.id, subject]),
+      )
+      const withAliases = scored.map((entry) => {
+        const subject = byId.get(entry.result.id)
+        if (!subject) return entry
+        return {
+          ...entry,
+          confidence: scoreTitles(
+            normalized,
+            [subject.name, subject.name_cn, ...subjectAliases(subject)],
+            options.year ?? null,
+            searchResultYear(entry.result),
+          ),
+        }
+      })
+      selected = pickSearchResult(withAliases)
+    }
     if (!selected) return null
 
     const imported = await this.importByBangumiId(selected.result.id)

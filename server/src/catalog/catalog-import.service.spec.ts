@@ -20,6 +20,7 @@ function makeService(options: {
   alias?: unknown
   local?: unknown[]
   search?: unknown[]
+  subject?: unknown
   existingAnime?: unknown
   episode?: unknown
   anime?: unknown
@@ -60,6 +61,7 @@ function makeService(options: {
   }
   const client = {
     searchSubjects: vi.fn(async () => options.search ?? []),
+    getSubject: vi.fn(async () => options.subject ?? null),
   }
   return {
     service: new CatalogImportService(
@@ -240,6 +242,52 @@ describe('CatalogImportService', () => {
     expect(result?.confidence).toBeGreaterThanOrEqual(0.7)
     expect(result?.confidence).toBeLessThan(0.8)
     expect(bangumi.syncSubject).toHaveBeenCalledWith(400602)
+  })
+
+  it('matches an English release title through a Bangumi subject alias', async () => {
+    const { service, client, bangumi } = makeService({
+      search: [
+        {
+          id: 337459,
+          name: 'アオアシ',
+          name_cn: '青之芦苇',
+          date: '2022-04-09',
+          eps: 24,
+          images: null,
+          rating: null,
+        },
+        {
+          id: 555605,
+          name: 'アオアシ Season 2',
+          name_cn: '青之芦苇 第二季',
+          date: '2026-10-04',
+          eps: null,
+          images: null,
+          rating: null,
+        },
+      ],
+      subject: {
+        id: 555605,
+        name: 'アオアシ Season 2',
+        name_cn: '青之芦苇 第二季',
+        date: '2026-10-04',
+        infobox: [{ key: '别名', value: [{ v: 'Ao Ashi Season 2' }] }],
+      },
+    })
+
+    const result = await service.resolveByTitle('Ao Ashi', {
+      allowImport: true,
+      season: 2,
+    })
+
+    expect(client.getSubject).toHaveBeenCalledWith(555605)
+    expect(result).toMatchObject({
+      animeId: 'anime-1',
+      imported: true,
+      source: 'bangumi',
+    })
+    expect(result?.confidence).toBeGreaterThanOrEqual(0.8)
+    expect(bangumi.syncSubject).toHaveBeenCalledWith(555605)
   })
 
   it('still rejects a close first-result race', async () => {

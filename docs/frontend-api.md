@@ -174,24 +174,31 @@ Remaining:
 
 Implemented:
 
-- `/manage` adds Mikan RSS feeds with `SINGLE`/`AGGREGATE` kind, optional anime
-  binding, auto-import toggle, and episode offset.
-- `GET /api/admin/rss/items` exposes per-item parse/match state; the manage page
-  shows the pending-review count.
+- `POST /api/admin/feeds/sync` returns `202 { jobId, status }`; the manage page
+  polls `GET /api/admin/jobs/:id` and reports the completed summary.
+- Feeds can be paused/resumed from the list.
 - Aggregate feeds parse each release title, resolve local aliases/catalog
   entries, search Bangumi, auto-import high-confidence subjects, create
   provisional episodes when Bangumi is behind, and create tasks pre-bound with
   `matchSource=RSS_BOUND`.
 - The worker trusts an RSS binding after download and skips heuristic
   re-identification.
+- HTTP `.torrent` enclosures are fetched by the backend (proxy-aware, size
+  capped) and uploaded to qBittorrent, so the downloader does not need access
+  to Mikan.
+- `GET /api/admin/rss/items` exposes per-item parse/match state; the manage page
+  shows a review list with anime selection, episode override, bind, and ignore.
+- `POST /api/admin/rss/items/:id/bind` creates or updates the download task and
+  marks the item `TASK_CREATED`; `DELETE /api/admin/rss/items/:id` ignores an
+  item that has no task yet.
 - Feed URLs with a `token` query parameter are masked in the UI.
 
 Remaining:
 
-- Manual review UI for `RssItem.state=NEEDS_REVIEW` (current API lists them, but
-  there is no bind/ignore form yet).
+- Bangumi search/import UI for a review item whose anime is not in the local
+  catalog yet.
 - Edit/delete feed forms and per-anime group/resolution preferences.
-- Batch torrent splitting and OVA/SP modeling.
+- Batch torrent splitting, OVA/SP modeling, and advanced review filtering.
 
 ## Non-goals and limits
 

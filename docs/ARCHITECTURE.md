@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent 5.3.1 本地容器、下载→识别→转码→播放、媒体鉴权、Bangumi API 搜索/条目同步和 Mikan RSS 自动导入（真实订阅单条）已实测；Caddy/TLS、批量聚合 RSS 和项目 Docker 镜像运行尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；Caddy/TLS、批量聚合 RSS 和项目 Docker 镜像运行尚未验证。
 
 ---
 
@@ -619,7 +619,10 @@ RSS 条目
 - 支持 magnet 和 HTTP(S) `.torrent` enclosure。
 - 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。
 - RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。
-- 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`、`GET /api/admin/rss/items`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
+- 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`（202 + jobId）、`GET /api/admin/jobs/:id`、`GET /api/admin/rss/items`、`POST /api/admin/rss/items/:id/bind`、`DELETE /api/admin/rss/items/:id`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
+- 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。Worker 维护队列并发为 1，保证同一进程内同步串行。
+- `.torrent` enclosure 由后端通过代理抓取、限制 10 MB、拒绝 HTML、multipart 上传 qBittorrent；qBittorrent 不需要访问 Mikan 等 RSS 站点。magnet 仍走 URL 添加。
+- `BANGUMI_TIMEOUT_MS` 可配置（默认 30 秒），用于 Bangumi episodes 等慢接口。
 - 限制：尚未实现按番剧的字幕组/分辨率偏好、批量种子拆分、OVA/SP 独立模型和 RSS 条目手动绑定 UI。
 
 ---

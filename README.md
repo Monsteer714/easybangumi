@@ -6,7 +6,7 @@
 
 前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理；目录、播放页元数据、登录会话、追番状态、播放源/进度写回和管理任务/RSS 已接入 API，放映室仍为本地 BroadcastChannel。
 后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路、Bangumi API 搜索/同步和 Mikan RSS 自动导入已实测，生产部署尚未验证。
-完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 和 [server/README.md](server/README.md)。
+完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) 和 [server/README.md](server/README.md)。
 
 | 首页 | 播放页 |
 | --- | --- |
@@ -41,11 +41,12 @@
 
 ### 播放器
 
-- HLS（hls.js 动态加载）+ 直连 MP4 回退，1080P 演示片源；后端转码目前只输出单档 HLS。
+- HLS（hls.js 动态加载）+ 直连 MP4 回退，1080P 演示片源；后端只输出单档 HLS，不做多码率自适应。
 - 自定义控制条：拖拽进度、缓冲显示、音量、倍速、画中画、全屏。
 - 键盘快捷键：`Space / K` 播放暂停，`← →` 5 秒，`↑ ↓` 音量，`F` 全屏，`M` 静音。
 - 断点续播、自动保存进度、播完下一话。
-- 弹幕层：演示弹幕 + 本地发送、开关、暂停时冻结。
+- 字幕：文本字幕转 WebVTT；ASS 特效简化，PGS/VobSub 图形字幕忽略。
+- 弹幕层：仅 Demo 本地演示；生产不显示入口，当前不做弹幕系统。
 - 移动端适配：点击视频显隐控制台、双击全屏。
 
 ### 放映室
@@ -137,7 +138,7 @@ npm run dev:demo
 | 放映室 | BroadcastChannel 本地同步；首页不展示示例房间，房间内不播放示例视频 | seed 房间、好友与示例片源 |
 | 任务队列 | ADMIN 登录后从 `/api/admin` 读取 | 匿名/成员使用 mock 队列 |
 | 可观测性 | `/manage` 显示 worker 心跳、队列计数、DB/Redis 延迟、超时和卡住任务 | 同左 |
-| 评论/弹幕 | 仅本地弹幕；评论未接入 | mock 评论与弹幕 |
+| 评论/弹幕 | 评论未接入；生产不显示弹幕入口 | mock 评论与本地弹幕 |
 
 - 登录且后端片源就绪时播放 API HLS/直连；匿名时不会播放示例视频。
 - `/manage` 只对管理员开放；API 不可用时显示错误，不显示演示任务/订阅。
@@ -180,6 +181,7 @@ fanyu/
 ├── README.md
 ├── docs/
 │   ├── ARCHITECTURE.md          # 完整架构方案
+│   ├── REQUIREMENTS.md          # 明确的需求边界
 │   ├── commit-review.md         # 独立提交审查门禁
 │   └── preview-*.jpg
 ├── scripts/
@@ -240,7 +242,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 
 - **模块化单体 + 独立 Worker**：10 个用户不需要微服务；转码/下载不阻塞 API。
 - **React SPA + NestJS(Fastify) + Prisma + PostgreSQL + Redis/BullMQ**。
-- **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片）。仅兼容 MP4/H.264/AAC 的源直接播放，其他容器/编码转码，未实现重封装。
+- **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片），不做多码率自适应。仅兼容 MP4/H.264/AAC 的源直接播放，其他容器/编码转码，未实现重封装。
 - **Bangumi API** 是当前唯一目录源；文件名使用启发式解析，按标题 70% + 年份 15% + 集数 15% 打分匹配，置信度低于 0.8 进入人工确认；RSS 导入还会接受达到 0.7 且明显领先第二名的 Bangumi 搜索首条结果。未接入 AniList 或 Anitomy。
 - **Socket.IO** 后端已实现单实例同步放映：服务端权威时间轴、客户端时钟补偿、0.8 秒硬纠偏；未接 Redis adapter，前端仍使用 BroadcastChannel。
 - **单机 Docker Compose** 是目标形态：N100/N305 + 8–16TB HDD；Caddy 负责 TLS 和媒体文件直出。镜像运行、`forward_auth` 媒体鉴权和 TLS 尚未验证。

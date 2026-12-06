@@ -26,6 +26,14 @@
 
 **一句话拓扑**：浏览器（React + hls.js）→ Caddy → NestJS API / Socket.IO → PostgreSQL + Redis → Worker → qBittorrent / ffmpeg → 本地媒体盘（HLS）。
 
+### 1.1 明确的需求边界
+
+以下内容是当前接受的产品边界，不是待修复缺陷；完整列表见 [REQUIREMENTS.md](./REQUIREMENTS.md)。
+
+- **播放**：只做单档 HLS，不做多码率、ABR 自适应、清晰度切换或按需转码。
+- **字幕**：文本字幕统一转 WebVTT；ASS/SSA 特效简化为普通文本；PGS/VobSub 等图形字幕直接忽略。
+- **弹幕**：当前不做。生产模式不显示入口；Demo 保留本地层用于界面演示，不接后端。
+
 ---
 
 ## 2. 目标与约束
@@ -34,7 +42,7 @@
 
 1. **方便追番**：本季新番、放送日历、继续观看、追番列表、更新提醒。
 2. **顺手入库**：粘贴磁力链 / 订阅 RSS → 自动识别番剧与集数 → 自动刮削 → 自动转码 → 可播放。
-3. **好用的播放器**：HLS、倍速、字幕、弹幕、断点续播、快捷键、画中画、手机可用。
+3. **好用的播放器**：HLS、倍速、字幕、断点续播、快捷键、画中画、手机可用；弹幕当前不做。
 4. **一起看**：创建放映室、邀请码、播放/暂停/进度同步、聊天、迟到加入自动追进度。
 5. **低维护**：一个人能维护，坏了能看懂，数据能备份。
 
@@ -60,7 +68,7 @@
 flowchart LR
   subgraph Client["浏览器 · 10 人以内"]
     SPA["React SPA<br/>React Router / TanStack Query"]
-    Player["自定义播放器<br/>hls.js + 弹幕层"]
+    Player["自定义播放器<br/>hls.js + WebVTT 字幕"]
     WS["Socket.IO Client<br/>放映室（待接入）"]
   end
 
@@ -174,14 +182,14 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | `/` | 首页 | 继续观看、新番、放映室 |
 | `/browse` | 番剧库 | 关键词 + 类型 + 状态 + 排序，URL 可分享 |
 | `/anime/:slug` | 番剧详情 | 简介、评分、追番、分集网格、进度、相关推荐、评论 |
-| `/watch/:slug/:ep` | 播放页 | 自定义播放器、HLS、弹幕、选集、断点续播、评论 |
+| `/watch/:slug/:ep` | 播放页 | 自定义播放器、HLS、字幕、选集、断点续播、评论 |
 | `/rooms` | 放映室列表 | 创建房间、邀请码加入、说明 |
 | `/rooms/:id` | 放映室 | 播放器、聊天、成员、同步指标（本地 BroadcastChannel） |
 | `/library` | 我的追番 | 统计、追番日历、在看/想看/已看完 |
 | `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
 
 - **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 仅在 `VITE_DEMO_MODE=true` 时作为演示数据启用。
-- **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、弹幕层。
+- **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、字幕轨；Demo 额外保留本地弹幕层。
 - **放映室同步**：`src/lib/useRoomSync.ts`，用 BroadcastChannel 模拟服务端协议，多标签页可实际同步；换 Socket.IO 时上层无需改动。
 - **设计系统**：`src/styles/base.css` / `components.css` / `pages.css`，深色、樱粉强调色、衬线日文点缀，响应式到 360px。
 
@@ -200,7 +208,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 - **服务端状态**：番剧、分集、追番、进度、房间、任务 → TanStack Query。
 - **播放器瞬时状态**：currentTime、volume、全屏 → 组件内部 ref/state，不放进全局。
-- **本地 UI 状态**：弹幕开关、筛选条件、主题 → URL 参数或 localStorage。
+- **本地 UI 状态**：Demo 弹幕开关、筛选条件、主题 → URL 参数或 localStorage。
 - **进度写入**：本地节流 5s + `visibilitychange`/`beforeunload` 强制 flush；服务端按 `(userId, episodeId)` 和 `clientUpdatedAt` 条件写入。
 
 ### 5.4 播放器要点
@@ -644,7 +652,7 @@ ffprobe
 ```
 
 - 目标是**尽可能直连**。10 个用户的场景，转码只发生在入库时一次，不做 per-session 转码。
-- 当前未实现 MKV 重封装、硬件加速或多码率。
+- 多码率/ABR 按需求边界不做；当前也未实现 MKV 重封装、硬件加速。
 - HLS 参数：
   - 分片 2s，`-hls_playlist_type vod`，MPEG-TS；
   - 单档 `libx264 -preset veryfast -crf 21`；
@@ -971,7 +979,7 @@ fanyu.example.com {
 
 - [x] 首页 / 番剧库 / 详情 / 播放 / 放映室 / 追番 / 入库管理
 - [x] 响应式布局、深色设计系统
-- [x] 自定义播放器（HLS 动态加载、快捷键、进度、画中画、弹幕）
+- [x] 自定义播放器（HLS 动态加载、快捷键、进度、画中画；Demo 本地弹幕）
 - [x] 本地追番与进度持久化
 - [x] BroadcastChannel 多标签同步放映
 - [x] Bangumi 真实数据与本地封面
@@ -1022,7 +1030,7 @@ fanyu.example.com {
 | 路由与页面骨架 | `web/src/App.tsx`、`pages/` | 保持 |
 | 设计系统 | `web/src/styles/*.css` | 保持 |
 | 播放器 | `web/src/components/player/VideoPlayer.tsx` | 已接 API 播放源；文本字幕已生成并可切换，trickplay 未生成 |
-| 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 弹幕接口化后可接 WebSocket |
+| 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 当前不做弹幕系统；仅保留 Demo 本地层 |
 | 同步逻辑 | `web/src/lib/useRoomSync.ts` | BroadcastChannel（Socket.IO 后端已实现，前端待接入） |
 | 追番/进度 | `web/src/context/LibraryContext.tsx` | 追番状态 API + 乐观更新；进度本地优先 + API 写回，逐集历史未读取 |
 | 番剧数据 | `web/src/data/bangumi.seed.json` | 默认只读 API；demo 模式才启用 seed |

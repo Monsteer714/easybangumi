@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react'
 import {
-  Gauge,
   Loader2,
   Maximize,
   MessageSquare,
@@ -816,12 +815,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                   )}
                 </div>
                 <div className="player__menu-row">
-                  <span>清晰度</span>
-                  <strong>{qualityLabel ?? '自动'}</strong>
+                  <span>分辨率</span>
+                  <strong>{qualityLabel ?? '单档'}</strong>
                 </div>
                 <div className="player__menu-row">
-                  <span><Gauge size={12} /> 弱网自动降档</span>
-                  <strong>开启</strong>
+                  <span>码率模式</span>
+                  <strong>单档 HLS</strong>
                 </div>
               </div>
             )}

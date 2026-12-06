@@ -13,6 +13,15 @@
 - Do not claim runtime behavior, coverage, or performance that has not been executed and observed.
 - Keep the repository runnable at every commit. A docs-only change is valid; a broken build is not.
 
+## Product Scope Boundaries
+
+See [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md). Unless the user explicitly changes scope:
+
+- Playback is single-rendition HLS only. Do not add multi-bitrate, ABR, quality switching, or per-session transcoding.
+- Text subtitles are converted to WebVTT. ASS/SSA effects are simplified to plain text; do not add JASSUB/libass rendering.
+- PGS/VobSub and other bitmap subtitles are ignored. Do not add OCR, burn-in, or bitmap-to-text conversion.
+- Danmaku is out of scope. Production does not show a danmaku entry; the demo-only local layer is for UI demonstration, not a backend feature.
+
 ## Tech Stack
 
 - Frontend: React 19, Vite 7, TypeScript, React Router 7, hls.js, custom CSS.

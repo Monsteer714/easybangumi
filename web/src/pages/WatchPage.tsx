@@ -282,7 +282,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   const nextEpisode = anime.episodes.find(
     (item) => item.number === episode.number + 1 && item.number <= anime.airedEpisodes,
   )
-  const danmaku = DEMO_MODE ? [...mockDanmaku, ...extraDanmaku] : extraDanmaku
+  const danmaku = DEMO_MODE ? [...mockDanmaku, ...extraDanmaku] : []
 
   const copyLink = async () => {
     try {
@@ -348,7 +348,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
               startTime={initialStart}
               danmaku={danmaku}
               danmakuEnabled={danmakuEnabled}
-              onToggleDanmaku={() => setDanmakuEnabled((value) => !value)}
+              onToggleDanmaku={DEMO_MODE ? () => setDanmakuEnabled((value) => !value) : undefined}
               subtitles={playback?.subtitles ?? []}
               onProgress={(seconds, duration) => {
                 saveProgress(anime.slug, episode.number, seconds, duration)
@@ -376,26 +376,28 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
             />
           )}
 
-          <div className="danmaku-bar">
-            <span className="danmaku-bar__label">
-              <MessageCircle size={13} />
-              弹幕
-            </span>
-            <input
-              value={danmakuText}
-              maxLength={60}
-              placeholder="发一条弹幕…"
-              onChange={(event) => setDanmakuText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') sendDanmaku()
-              }}
-              aria-label="发送弹幕"
-            />
-            <button type="button" className="danmaku-bar__send" onClick={sendDanmaku} disabled={!danmakuText.trim()}>
-              <Send size={13} />
-              发送
-            </button>
-          </div>
+          {DEMO_MODE && (
+            <div className="danmaku-bar">
+              <span className="danmaku-bar__label">
+                <MessageCircle size={13} />
+                弹幕
+              </span>
+              <input
+                value={danmakuText}
+                maxLength={60}
+                placeholder="发一条弹幕…"
+                onChange={(event) => setDanmakuText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') sendDanmaku()
+                }}
+                aria-label="发送弹幕"
+              />
+              <button type="button" className="danmaku-bar__send" onClick={sendDanmaku} disabled={!danmakuText.trim()}>
+                <Send size={13} />
+                发送
+              </button>
+            </div>
+          )}
 
           <div className="watch-head">
             <div className="watch-head__main">

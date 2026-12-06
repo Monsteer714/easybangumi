@@ -148,6 +148,14 @@ function createHarness(initialTasks: DownloadTask[] = []) {
         number: 1,
       })),
     },
+    rssItem: {
+      findUnique: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
+      update: vi.fn(async (args: { data: Record<string, unknown> }) => ({
+        id: 'rss-1',
+        ...args.data,
+      })),
+      delete: vi.fn(async () => ({ id: 'rss-1' })),
+    },
     rssFeed: {
       findMany: vi.fn(async () => []),
       findUnique: vi.fn(async (): Promise<{ id: string } | null> => null),
@@ -175,13 +183,26 @@ function createHarness(initialTasks: DownloadTask[] = []) {
     getRssSyncJob,
   }
 
+  const catalog = {
+    ensureEpisode: vi.fn(async () => ({
+      id: 'episode-1',
+      number: 1,
+      provisional: false,
+    })),
+  } as unknown as CatalogImportService
+
   return {
-    service: new AcquisitionsService(prisma as unknown as PrismaService, jobs),
+    service: new AcquisitionsService(
+      prisma as unknown as PrismaService,
+      jobs,
+      catalog,
+    ),
     prisma,
     tasks,
     enqueueAcquire,
     enqueueRssSync,
     getRssSyncJob,
+    catalog,
   }
 }
 
@@ -431,6 +452,46 @@ describe('AcquisitionsService', () => {
 
       expect(result).toEqual({ jobId: 'rss-sync-all-all', status: 'existing' })
       expect(enqueueRssSync).toHaveBeenCalledWith(undefined, undefined)
+    })
+
+    it('binds a review item to an anime and queues a task', async () => {
+      const { service, prisma, enqueueAcquire, catalog } = createHarness()
+      prisma.rssItem.findUnique.mockResolvedValueOnce({
+        id: 'rss-1',
+        title: 'Release',
+        enclosureUrl: 'https://example.com/release.torrent',
+        episode: 9,
+        state: 'NEEDS_REVIEW',
+      })
+      prisma.rssItem.update.mockResolvedValueOnce({ id: 'rss-1' })
+
+      const result = await service.bindRssItem('rss-1', {
+        animeId: 'anime-1',
+        episodeNumber: 9,
+      })
+
+      expect(catalog.ensureEpisode).toHaveBeenCalledWith('anime-1', 9)
+      expect(prisma.downloadTask.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          animeId: 'anime-1',
+          episodeId: 'episode-1',
+          matchedEpisode: 9,
+          matchSource: 'RSS_BOUND',
+          sourceUrl: 'https://example.com/release.torrent',
+        }),
+      })
+      expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
+      expect(result.task.id).toBe('task-1')
+      expect(prisma.rssItem.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            state: 'TASK_CREATED',
+            animeId: 'anime-1',
+            episodeId: 'episode-1',
+            taskId: 'task-1',
+          }),
+        }),
+      )
     })
 
     it('reports a completed job as a fresh queued sync', async () => {

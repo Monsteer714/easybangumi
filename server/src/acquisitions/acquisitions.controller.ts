@@ -19,17 +19,21 @@ import {
   ConfirmMatchSchema,
   CreateFeedSchema,
   CreateMagnetSchema,
+  BindRssItemSchema,
   FeedIdParamsSchema,
+  RssItemIdParamsSchema,
   RssItemListQuerySchema,
   RssSyncJobIdParamsSchema,
   SyncFeedsSchema,
   TaskIdParamsSchema,
   TaskListQuerySchema,
   UpdateFeedSchema,
+  type BindRssItemInput,
   type ConfirmMatchInput,
   type CreateFeedInput,
   type CreateMagnetInput,
   type FeedIdParams,
+  type RssItemIdParams,
   type RssItemListQuery,
   type RssSyncJobIdParams,
   type SyncFeedsInput,
@@ -127,6 +131,22 @@ export class AcquisitionsController {
     @Query(new ZodValidationPipe(RssItemListQuerySchema)) query: RssItemListQuery,
   ) {
     return this.acquisitions.listRssItems(query)
+  }
+
+  @Post('rss/items/:id/bind')
+  @HttpCode(HttpStatus.OK)
+  bindRssItem(
+    @Param(new ZodValidationPipe(RssItemIdParamsSchema)) params: RssItemIdParams,
+    @Body(new ZodValidationPipe(BindRssItemSchema)) body: BindRssItemInput,
+  ) {
+    return this.acquisitions.bindRssItem(params.id, body)
+  }
+
+  @Delete('rss/items/:id')
+  ignoreRssItem(
+    @Param(new ZodValidationPipe(RssItemIdParamsSchema)) params: RssItemIdParams,
+  ) {
+    return this.acquisitions.ignoreRssItem(params.id)
   }
 
   @Get('stats')

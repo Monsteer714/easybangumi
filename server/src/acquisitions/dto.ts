@@ -146,6 +146,29 @@ export const RssItemListQuerySchema = z.object({
 
 export type RssItemListQuery = z.infer<typeof RssItemListQuerySchema>
 
+export const RssItemIdParamsSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid RSS item id'),
+})
+
+export type RssItemIdParams = z.infer<typeof RssItemIdParamsSchema>
+
+export const BindRssItemSchema = z.object({
+  animeId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid anime id'),
+  episodeNumber: z.coerce.number().finite().positive().max(100_000).optional(),
+})
+
+export type BindRssItemInput = z.infer<typeof BindRssItemSchema>
+
 export const TaskIdParamsSchema = z.object({
   id: z
     .string()

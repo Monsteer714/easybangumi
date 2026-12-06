@@ -6,7 +6,8 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common'
-import { Prisma, TaskState, type DownloadTask, type RssFeed } from '@prisma/client'
+import { Prisma, TaskState, type DownloadTask, type RssFeed, type RssItem } from '@prisma/client'
+import { CatalogImportService } from '../catalog/catalog-import.service'
 import {
   JOBS_PORT,
   rssSyncJobId,
@@ -15,6 +16,7 @@ import {
 } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
 import type {
+  BindRssItemInput,
   ConfirmMatchInput,
   CreateFeedInput,
   CreateMagnetInput,
@@ -75,6 +77,11 @@ export interface RssSyncEnqueueResult {
   status: 'queued' | 'existing'
 }
 
+export interface RssItemBindResult {
+  item: RssItem
+  task: DownloadTask
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -94,6 +101,7 @@ export class AcquisitionsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(JOBS_PORT) private readonly jobs: JobsPort,
+    private readonly catalog: CatalogImportService,
   ) {}
 
   async createMagnet(input: CreateMagnetInput): Promise<DownloadTask> {
@@ -405,6 +413,105 @@ export class AcquisitionsService {
       pageSize,
       totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
     }
+  }
+
+  async bindRssItem(id: string, input: BindRssItemInput): Promise<RssItemBindResult> {
+    const item = await this.prisma.rssItem.findUnique({ where: { id } })
+    if (!item) throw new NotFoundException('RSS item not found')
+
+    const episodeNumber = input.episodeNumber ?? item.episode
+    if (episodeNumber == null || !Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+      throw new BadRequestException('A positive episode number is required')
+    }
+
+    const anime = await this.prisma.anime.findUnique({
+      where: { id: input.animeId },
+      select: { id: true, titleCn: true },
+    })
+    if (!anime) throw new NotFoundException('Anime not found')
+
+    const episode = await this.catalog.ensureEpisode(input.animeId, episodeNumber)
+    const magnet = parseMagnet(item.enclosureUrl)
+    const existing = magnet
+      ? await this.prisma.downloadTask.findUnique({ where: { infohash: magnet.infohash } })
+      : await this.prisma.downloadTask.findUnique({
+          where: { sourceUrl: item.enclosureUrl },
+        })
+
+    let task: DownloadTask
+    if (existing) {
+      if (existing.animeId && existing.animeId !== input.animeId) {
+        throw new ConflictException('This torrent is already bound to another anime')
+      }
+      task = await this.prisma.downloadTask.update({
+        where: { id: existing.id },
+        data: {
+          animeId: input.animeId,
+          episodeId: episode.id,
+          matchedEpisode: episodeNumber,
+          matchConfidence: 1,
+          matchSource: 'RSS_BOUND',
+          needsReview: false,
+          error: null,
+        },
+      })
+      if (task.state === 'QUEUED' || task.state === 'FAILED') {
+        await this.enqueueAcquire(task)
+      }
+    } else {
+      try {
+        task = await this.prisma.downloadTask.create({
+          data: {
+            title: item.title,
+            magnet: magnet ? item.enclosureUrl : null,
+            sourceUrl: magnet ? null : item.enclosureUrl,
+            infohash: magnet?.infohash ?? null,
+            animeId: input.animeId,
+            episodeId: episode.id,
+            matchedEpisode: episodeNumber,
+            matchConfidence: 1,
+            matchSource: 'RSS_BOUND',
+            needsReview: false,
+            state: 'QUEUED',
+          },
+        })
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error
+        const raced = magnet
+          ? await this.prisma.downloadTask.findUnique({
+              where: { infohash: magnet.infohash },
+            })
+          : await this.prisma.downloadTask.findUnique({
+              where: { sourceUrl: item.enclosureUrl },
+            })
+        if (!raced) throw error
+        task = raced
+      }
+      await this.enqueueAcquire(task)
+    }
+
+    const updated = await this.prisma.rssItem.update({
+      where: { id: item.id },
+      data: {
+        animeId: input.animeId,
+        episodeId: episode.id,
+        taskId: task.id,
+        state: 'TASK_CREATED',
+        matchConfidence: 1,
+        error: null,
+      },
+    })
+    return { item: updated, task }
+  }
+
+  async ignoreRssItem(id: string): Promise<DeleteResult> {
+    const item = await this.prisma.rssItem.findUnique({ where: { id } })
+    if (!item) throw new NotFoundException('RSS item not found')
+    if (item.state === 'TASK_CREATED') {
+      throw new ConflictException('A task already exists for this RSS item')
+    }
+    await this.prisma.rssItem.delete({ where: { id } })
+    return { id, deleted: true }
   }
 
   async stats(): Promise<AcquisitionStats> {

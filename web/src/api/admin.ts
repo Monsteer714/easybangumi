@@ -8,9 +8,11 @@ import type {
   ApiDownloadTask,
   ApiRssFeed,
   ApiRssItemList,
-  ApiRssSyncSummary,
+  ApiRssSyncJob,
+  ApiRssSyncQueued,
   ApiTaskList,
   ApiTaskState,
+  ApiUpdateFeedInput,
 } from './types'
 
 export interface TaskListParams {
@@ -66,12 +68,19 @@ export function listFeeds(signal?: AbortSignal): Promise<ApiRssFeed[]> {
   return apiFetch<ApiRssFeed[]>('/admin/feeds', { signal })
 }
 
-export function syncFeeds(feedId?: string, signal?: AbortSignal): Promise<ApiRssSyncSummary> {
-  return apiFetch<ApiRssSyncSummary>('/admin/feeds/sync', {
+export function syncFeeds(feedId?: string, signal?: AbortSignal): Promise<ApiRssSyncQueued> {
+  return apiFetch<ApiRssSyncQueued>('/admin/feeds/sync', {
     method: 'POST',
     json: feedId ? { feedId } : {},
     signal,
   })
+}
+
+export function getRssSyncJob(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ApiRssSyncJob> {
+  return apiFetch<ApiRssSyncJob>(`/admin/jobs/${encodeURIComponent(id)}`, { signal })
 }
 
 export function createFeed(
@@ -80,6 +89,18 @@ export function createFeed(
 ): Promise<ApiRssFeed> {
   return apiFetch<ApiRssFeed>('/admin/feeds', {
     method: 'POST',
+    json: input,
+    signal,
+  })
+}
+
+export function updateFeed(
+  id: string,
+  input: ApiUpdateFeedInput,
+  signal?: AbortSignal,
+): Promise<ApiRssFeed> {
+  return apiFetch<ApiRssFeed>(`/admin/feeds/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
     json: input,
     signal,
   })

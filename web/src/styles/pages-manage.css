@@ -713,6 +713,24 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
+.rss-row__toggle {
+  flex: none;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 7px;
+}
+
+.rss-row__toggle:hover:not(:disabled) {
+  border-color: var(--pink);
+  color: var(--pink-bright);
+}
+
+.rss-row__toggle:disabled {
+  opacity: 0.5;
+}
+
 .pipeline {
   display: flex;
   flex-direction: column;

@@ -30,11 +30,13 @@ import {
   createFeed,
   createMagnet,
   getAcquisitionStats,
+  getRssSyncJob,
   listFeeds,
   listRssItems,
   listTasks,
   retryTask,
   syncFeeds,
+  updateFeed,
 } from '../api/admin'
 import type {
   ApiAcquisitionStats,
@@ -170,6 +172,8 @@ export function ManagePage() {
   const [feedAutoImport, setFeedAutoImport] = useState(true)
   const [feedOffset, setFeedOffset] = useState('0')
   const [feedSubmitting, setFeedSubmitting] = useState(false)
+  const [feedToggling, setFeedToggling] = useState<string | null>(null)
+  const [rssSyncing, setRssSyncing] = useState(false)
   const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
     scrapeCandidates[0] ?? null,
   )
@@ -405,28 +409,51 @@ export function ManagePage() {
       toast('后端管理 API 不可用，当前是演示数据', 'info')
       return
     }
+    setRssSyncing(true)
     try {
-      const result = await syncFeeds()
-      const failed = result.feeds.filter((feed) => feed.error)
-      if (failed.length > 0) {
-        toast(
-          `RSS 同步完成，${failed.length} 个订阅失败：${failed[0].error ?? '未知错误'}`,
-          'info',
-        )
-      } else {
-        toast(
-          `RSS 同步完成 · 新增 ${result.created} 条 · 待审核 ${result.review} 条`,
-          'info',
-        )
+      const queued = await syncFeeds()
+      toast(
+        queued.status === 'existing'
+          ? 'RSS 同步已在队列中执行'
+          : 'RSS 同步已加入后台队列',
+        'info',
+      )
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1_500))
+        if (!mountedRef.current) return
+        const job = await getRssSyncJob(queued.jobId)
+        if (job.state === 'completed' && job.result) {
+          const failed = job.result.feeds.filter((feed) => feed.error)
+          if (failed.length > 0) {
+            toast(
+              `RSS 同步完成，${failed.length} 个订阅失败：${failed[0].error ?? '未知错误'}`,
+              'info',
+            )
+          } else {
+            toast(
+              `RSS 同步完成 · 新增 ${job.result.created} 条 · 待审核 ${job.result.review} 条`,
+              'info',
+            )
+          }
+          void refresh()
+          return
+        }
+        if (job.state === 'failed') {
+          toast(job.error ?? 'RSS 同步失败', 'info')
+          void refresh()
+          return
+        }
       }
+      toast('RSS 同步仍在后台执行，稍后刷新查看结果', 'info')
       void refresh()
     } catch (error) {
       handleApiError(error)
+    } finally {
+      if (mountedRef.current) setRssSyncing(false)
     }
   }
 
-  const addFeed = async () => {
-    if (!isAdmin) {
+  const addFeed = async () => {    if (!isAdmin) {
       toast('登录管理员后才能添加订阅', 'info')
       return
     }
@@ -460,6 +487,23 @@ export function ManagePage() {
       handleApiError(error)
     } finally {
       setFeedSubmitting(false)
+    }
+  }
+
+  const toggleFeed = async (feed: FeedView) => {
+    if (!isAdmin || source !== 'api') {
+      toast('后端管理 API 不可用，当前是演示数据', 'info')
+      return
+    }
+    setFeedToggling(feed.id)
+    try {
+      await updateFeed(feed.id, { active: !feed.active })
+      toast(feed.active ? '订阅已暂停' : '订阅已启用')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setFeedToggling(null)
     }
   }
 
@@ -634,8 +678,8 @@ export function ManagePage() {
           </p>
           <div className="magnet-card__foot">
             <span><ShieldCheck size={12} /> 仅接受私网白名单来源</span>
-            <button type="button" onClick={() => void syncRss()}>
-              <RefreshCw size={12} /> 从 RSS 同步
+            <button type="button" onClick={() => void syncRss()} disabled={rssSyncing}>
+              <RefreshCw size={12} /> {rssSyncing ? '同步中…' : '从 RSS 同步'}
             </button>
           </div>
         </section>
@@ -869,6 +913,14 @@ export function ManagePage() {
                 <span className={cx('rss-row__status', feed.active ? 'is-on' : 'is-off')}>
                   {feed.active ? '订阅中' : '已暂停'}
                 </span>
+                <button
+                  type="button"
+                  className="rss-row__toggle"
+                  onClick={() => void toggleFeed(feed)}
+                  disabled={feedToggling === feed.id}
+                >
+                  {feedToggling === feed.id ? '…' : feed.active ? '暂停' : '启用'}
+                </button>
               </div>
             ))}
           </div>

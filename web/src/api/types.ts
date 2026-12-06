@@ -337,6 +337,18 @@ export interface ApiRssItem {
   updatedAt: string
 }
 
+export interface ApiRssSyncQueued {
+  jobId: string
+  status: 'queued' | 'existing'
+}
+
+export interface ApiRssSyncJob {
+  id: string
+  state: string
+  result?: ApiRssSyncSummary
+  error?: string
+}
+
 export interface ApiRssItemList {
   items: ApiRssItem[]
   total: number
@@ -350,6 +362,16 @@ export interface ApiCreateFeedInput {
   url: string
   kind?: ApiRssFeedKind
   animeId?: string
+  autoImport?: boolean
+  episodeOffset?: number
+}
+
+export interface ApiUpdateFeedInput {
+  name?: string
+  url?: string
+  active?: boolean
+  kind?: ApiRssFeedKind
+  animeId?: string | null
   autoImport?: boolean
   episodeOffset?: number
 }

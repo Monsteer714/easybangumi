@@ -205,6 +205,73 @@ describe('CatalogImportService', () => {
     expect(prisma.animeAlias.createMany).toHaveBeenCalled()
   })
 
+  it('auto-imports a partial title when it is the top search result', async () => {
+    const { service, client, bangumi } = makeService({
+      search: [
+        {
+          id: 400602,
+          name: "Sousou no Frieren: Beyond Journey's End",
+          name_cn: '葬送的芙莉莲',
+          date: '2023-09-29',
+          eps: 28,
+          images: null,
+          rating: null,
+        },
+        {
+          id: 999,
+          name: 'Bocchi the Rock!',
+          name_cn: '孤独摇滚！',
+          date: '2022-10-09',
+          eps: 12,
+          images: null,
+          rating: null,
+        },
+      ],
+    })
+
+    const result = await service.resolveByTitle('Frieren', { allowImport: true })
+
+    expect(client.searchSubjects).toHaveBeenCalledWith('Frieren', 10)
+    expect(result).toMatchObject({
+      animeId: 'anime-1',
+      imported: true,
+      source: 'bangumi',
+    })
+    expect(result?.confidence).toBeGreaterThanOrEqual(0.7)
+    expect(result?.confidence).toBeLessThan(0.8)
+    expect(bangumi.syncSubject).toHaveBeenCalledWith(400602)
+  })
+
+  it('still rejects a close first-result race', async () => {
+    const { service, bangumi } = makeService({
+      search: [
+        {
+          id: 1,
+          name: "Frieren: Beyond Journey's End The Movie",
+          name_cn: null,
+          date: '2023-09-29',
+          eps: 28,
+          images: null,
+          rating: null,
+        },
+        {
+          id: 2,
+          name: "Frieren: Beyond Journey's End The Animation",
+          name_cn: null,
+          date: '2023-09-29',
+          eps: 28,
+          images: null,
+          rating: null,
+        },
+      ],
+    })
+
+    const result = await service.resolveByTitle('Frieren', { allowImport: true })
+
+    expect(result).toBeNull()
+    expect(bangumi.syncSubject).not.toHaveBeenCalled()
+  })
+
   it('does not import when the Bangumi match is ambiguous', async () => {
     const { service, bangumi } = makeService({
       search: [

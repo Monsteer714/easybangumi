@@ -5,7 +5,8 @@ import { BangumiClient, type BangumiSubjectSearchResult } from './bangumi.client
 import { BangumiService } from './bangumi.service'
 import { normalizeTitle, seasonFromTitle, titleSimilarity } from '../acquisitions/title-similarity'
 
-const AUTO_IMPORT_THRESHOLD = 0.9
+const AUTO_IMPORT_THRESHOLD = 0.8
+const AUTO_IMPORT_FIRST_RESULT_THRESHOLD = 0.7
 const AMBIGUITY_MARGIN = 0.02
 const MAX_LOCAL_CANDIDATES = 30
 
@@ -270,25 +271,30 @@ export class CatalogImportService {
           searchResultYear(result),
         ),
       }))
-      .filter((entry) => entry.confidence >= AUTO_IMPORT_THRESHOLD)
-      .sort((left, right) => right.confidence - left.confidence)
 
     if (scored.length === 0) return null
-    const best = scored[0]
-    if (
-      scored.length > 1 &&
-      best.confidence - scored[1].confidence < AMBIGUITY_MARGIN
-    ) {
-      return null
-    }
 
-    const imported = await this.importByBangumiId(best.result.id)
+    const ranked = [...scored].sort((left, right) => right.confidence - left.confidence)
+    const best = ranked[0]
+    const first = scored[0]
+    const runnerUp = ranked[1]
+    const bestAccepted =
+      best.confidence >= AUTO_IMPORT_THRESHOLD &&
+      (!runnerUp || best.confidence - runnerUp.confidence >= AMBIGUITY_MARGIN)
+    const firstAccepted =
+      !bestAccepted &&
+      first.confidence >= AUTO_IMPORT_FIRST_RESULT_THRESHOLD &&
+      (!runnerUp || first.confidence - runnerUp.confidence >= AMBIGUITY_MARGIN)
+    const selected = bestAccepted ? best : firstAccepted ? first : null
+    if (!selected) return null
+
+    const imported = await this.importByBangumiId(selected.result.id)
     await this.addAliases(imported.anime.id, [title], 'RSS')
     return {
       animeId: imported.anime.id,
       slug: imported.anime.slug,
       titleCn: imported.anime.titleCn,
-      confidence: best.confidence,
+      confidence: selected.confidence,
       imported: true,
       source: 'bangumi',
     }

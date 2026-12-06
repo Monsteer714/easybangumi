@@ -501,7 +501,7 @@ flowchart TD
   D -->|是| E["直接绑定"]
   D -->|否| F["Bangumi 搜索<br/>中文 / 日文 / 罗马音"]
   F --> G["候选评分<br/>标题 70% + 年份 15%<br/>+ 集数 15%"]
-  G --> H{"置信度 ≥ 0.90?"}
+  G --> H{"置信度 ≥ 0.80?"}
   H -->|是| I["自动匹配"]
   H -->|否| J["进入待确认队列"]
   J --> K["前端确认 / 选择正确条目"]
@@ -589,7 +589,7 @@ sequenceDiagram
 ### 8.3 识别与确认
 
 - 文件名启发式解析失败时不要把文件名直接当标题；标记 `NEEDS_REVIEW`，前端展示候选。
-- 置信度 <0.9 的条目不自动入库，避免把“第二季 第 10 话”挂到第一季。
+- 置信度 <0.8 的条目不自动入库，避免把“第二季 第 10 话”挂到第一季。
 - 同一个 infohash 只允许一个任务；重复提交直接返回已有任务。
 - 任务状态：`QUEUED → SCRAPING → DOWNLOADING → IDENTIFYING → TRANSCODING → READY / FAILED / NEEDS_REVIEW`。
 
@@ -614,7 +614,7 @@ RSS 条目
   - `AGGREGATE`：聚合 RSS，每条独立匹配；高置信度自动导入，低置信度进入 `RssItem.state=NEEDS_REVIEW`。
 - `RssFeed.autoImport=false` 时只匹配已存在的目录，不自动新建番剧。
 - `RssItem` 记录 guid/enclosure/title/解析结果/状态/错误，按 enclosure URL 去重，失败或待审核条目可随下一轮同步重试。
-- 自动导入置信度阈值 0.9，且要求与第二名有足够差距；否则进入待审核，避免错误建目。
+- 自动导入置信度阈值 0.8，且要求与第二名有足够差距；RSS 搜索还接受达到 0.7 且明显领先第二名的首条结果，否则进入待审核，避免错误建目。
 - 临时集写 `Episode.provisional=true`；后续 Bangumi 同步会覆盖标题/日期并清除 provisional。
 - 支持 magnet 和 HTTP(S) `.torrent` enclosure。
 - 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。

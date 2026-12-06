@@ -3,8 +3,8 @@ import { Prisma, type Anime } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { normalizeTitle, titleSimilarity } from './title-similarity'
 
-const AUTO_MATCH_THRESHOLD = 0.9
-const SAME_TITLE_THRESHOLD = 0.9
+const AUTO_MATCH_THRESHOLD = 0.8
+const SAME_TITLE_THRESHOLD = 0.8
 const MAX_CANDIDATES = 20
 
 const VIDEO_EXTENSION = /\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts|flv|wmv|rmvb|ogm)$/i

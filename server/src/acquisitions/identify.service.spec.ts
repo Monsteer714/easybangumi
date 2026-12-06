@@ -171,6 +171,36 @@ describe('IdentifyService', () => {
       })
     })
 
+    it('auto-matches a partial title at the lowered threshold', async () => {
+      const { service } = createService([frieren])
+
+      const result = await service.identify(
+        '[SubsPlease] Frieren - 01 (1080p).mkv',
+      )
+
+      expect(result).toMatchObject({
+        animeId: 'anime-frieren',
+        episodeNumber: 1,
+        needsReview: false,
+        candidateTitle: '葬送的芙莉莲',
+      })
+      expect(result.confidence).toBeGreaterThanOrEqual(0.8)
+      expect(result.confidence).toBeLessThan(0.9)
+    })
+
+    it('routes a partial title across multiple seasons to review', async () => {
+      const { service } = createService([frieren, frierenSeason2])
+
+      const result = await service.identify(
+        '[SubsPlease] Frieren - 01 (1080p).mkv',
+      )
+
+      expect(result).toMatchObject({
+        episodeNumber: 1,
+        needsReview: true,
+      })
+    })
+
     it('requires review when no candidate matches', async () => {
       const { service } = createService([frieren])
 

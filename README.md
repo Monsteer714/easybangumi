@@ -241,7 +241,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 - **模块化单体 + 独立 Worker**：10 个用户不需要微服务；转码/下载不阻塞 API。
 - **React SPA + NestJS(Fastify) + Prisma + PostgreSQL + Redis/BullMQ**。
 - **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片）。仅兼容 MP4/H.264/AAC 的源直接播放，其他容器/编码转码，未实现重封装。
-- **Bangumi API** 是当前唯一目录源；文件名使用启发式解析，按标题 70% + 年份 15% + 集数 15% 打分匹配，置信度低于 0.9 进入人工确认。未接入 AniList 或 Anitomy。
+- **Bangumi API** 是当前唯一目录源；文件名使用启发式解析，按标题 70% + 年份 15% + 集数 15% 打分匹配，置信度低于 0.8 进入人工确认；RSS 导入还会接受达到 0.7 且明显领先第二名的 Bangumi 搜索首条结果。未接入 AniList 或 Anitomy。
 - **Socket.IO** 后端已实现单实例同步放映：服务端权威时间轴、客户端时钟补偿、0.8 秒硬纠偏；未接 Redis adapter，前端仍使用 BroadcastChannel。
 - **单机 Docker Compose** 是目标形态：N100/N305 + 8–16TB HDD；Caddy 负责 TLS 和媒体文件直出。镜像运行、`forward_auth` 媒体鉴权和 TLS 尚未验证。
 - 私人站点不开注册，管理员邀请制 + HttpOnly Session；API 直连媒体带会话校验，Caddy 直出媒体需先启用 `forward_auth`。

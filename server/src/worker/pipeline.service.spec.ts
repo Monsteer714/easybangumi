@@ -535,7 +535,7 @@ describe('PipelineService', () => {
       identify.identify.mockResolvedValue({
         animeId: 'anime-1',
         episodeNumber: 1,
-        confidence: 0.95,
+        confidence: 0.85,
         needsReview: false,
       })
       prisma.downloadTask.findUnique.mockResolvedValue(queuedTask())

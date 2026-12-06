@@ -538,6 +538,7 @@
   outline: none;
   isolation: isolate;
   user-select: none;
+  container-type: inline-size;
   box-shadow: 0 30px 70px -32px rgba(0, 0, 0, 0.9);
   transition: border-radius 0.2s ease;
 }
@@ -692,8 +693,8 @@
 .player__poster-play {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
+  width: clamp(52px, 7.2cqw, 82px);
+  height: clamp(52px, 7.2cqw, 82px);
   border: 1px solid rgba(255, 255, 255, 0.3);
   border-radius: 50%;
   color: #250c15;
@@ -705,6 +706,8 @@
 }
 
 .player__poster-play svg {
+  width: clamp(22px, 2.8cqw, 36px);
+  height: clamp(22px, 2.8cqw, 36px);
   margin-left: 3px;
 }
 
@@ -797,8 +800,8 @@
   z-index: 6;
   display: grid;
   place-items: center;
-  width: 58px;
-  height: 58px;
+  width: clamp(52px, 5.8cqw, 82px);
+  height: clamp(52px, 5.8cqw, 82px);
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 50%;
   color: #fff;
@@ -812,6 +815,8 @@
 }
 
 .player__center-play svg {
+  width: clamp(22px, 2.4cqw, 34px);
+  height: clamp(22px, 2.4cqw, 34px);
   margin-left: 3px;
 }
 
@@ -864,7 +869,7 @@
   right: 0;
   bottom: 0;
   z-index: 7;
-  padding: 30px 16px 10px;
+  padding: clamp(22px, 4.2cqw, 54px) clamp(9px, 1.6cqw, 22px) clamp(8px, 1.2cqw, 16px);
   background: linear-gradient(to top, rgba(3, 4, 7, 0.94), rgba(3, 4, 7, 0.4) 62%, transparent);
   visibility: visible;
   transition:
@@ -884,7 +889,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 16px;
+  height: clamp(14px, 2.4cqw, 26px);
   cursor: pointer;
   touch-action: none;
 }
@@ -892,7 +897,7 @@
 .player__seek-track {
   position: relative;
   width: 100%;
-  height: 3px;
+  height: clamp(3px, 0.4cqw, 6px);
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.16);
   transition: height 0.15s ease;
@@ -900,7 +905,7 @@
 
 .player__seek-wrap:hover .player__seek-track,
 .player__seek-wrap:active .player__seek-track {
-  height: 5px;
+  height: clamp(5px, 0.65cqw, 9px);
 }
 
 .player__seek-buffer,
@@ -924,11 +929,11 @@
 .player__seek-thumb {
   position: absolute;
   top: 50%;
-  width: 11px;
-  height: 11px;
+  width: clamp(10px, 1.2cqw, 18px);
+  height: clamp(10px, 1.2cqw, 18px);
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(255, 107, 157, 0.22);
+  box-shadow: 0 0 0 clamp(2px, 0.25cqw, 4px) rgba(255, 107, 157, 0.22);
   transform: translate(-50%, -50%) scale(0);
   transition: transform 0.15s ease;
 }
@@ -940,15 +945,15 @@
 
 .player__seek-tooltip {
   position: absolute;
-  bottom: 20px;
+  bottom: clamp(18px, 2.6cqw, 32px);
   z-index: 3;
-  padding: 3px 7px;
+  padding: clamp(3px, 0.45cqw, 6px) clamp(7px, 1cqw, 12px);
   border: 1px solid var(--line);
   border-radius: 5px;
   color: rgba(255, 255, 255, 0.85);
   background: rgba(8, 9, 13, 0.88);
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: clamp(10px, 1.05cqw, 13px);
   pointer-events: none;
   transform: translateX(-50%);
 }
@@ -956,21 +961,26 @@
 .player__control-row {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-top: 3px;
+  gap: clamp(1px, 0.3cqw, 5px);
+  margin-top: clamp(2px, 0.4cqw, 7px);
   color: #fff;
 }
 
 .player__btn {
   display: grid;
   place-items: center;
-  width: 33px;
-  height: 33px;
-  border-radius: 8px;
+  width: clamp(30px, 3.4cqw, 48px);
+  height: clamp(30px, 3.4cqw, 48px);
+  border-radius: clamp(7px, 0.9cqw, 12px);
   color: rgba(255, 255, 255, 0.78);
   transition:
     color 0.18s ease,
     background 0.18s ease;
+}
+
+.player__btn svg {
+  width: clamp(16px, 1.7cqw, 24px);
+  height: clamp(16px, 1.7cqw, 24px);
 }
 
 .player__btn:hover {
@@ -990,11 +1000,11 @@
 .player__time {
   display: flex;
   align-items: baseline;
-  gap: 3px;
-  margin-left: 5px;
+  gap: clamp(2px, 0.35cqw, 5px);
+  margin-left: clamp(4px, 0.7cqw, 10px);
   color: rgba(255, 255, 255, 0.38);
   font-family: var(--font-display);
-  font-size: 9.5px;
+  font-size: clamp(10.5px, 1.05cqw, 14px);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -1016,7 +1026,7 @@
 
 .player__volume-range {
   width: 0;
-  height: 3px;
+  height: clamp(3px, 0.35cqw, 5px);
   margin: 0;
   opacity: 0;
   overflow: hidden;
@@ -1030,8 +1040,8 @@
 
 .player__volume:hover .player__volume-range,
 .player__volume-range:focus-visible {
-  width: 60px;
-  margin: 0 8px 0 2px;
+  width: clamp(48px, 6cqw, 90px);
+  margin: 0 clamp(6px, 0.9cqw, 14px) 0 clamp(2px, 0.3cqw, 4px);
   opacity: 1;
 }
 
@@ -1041,13 +1051,13 @@
 
 .player__menu {
   position: absolute;
-  right: -12px;
-  bottom: 42px;
+  right: clamp(-10px, -0.8cqw, -6px);
+  bottom: clamp(38px, 5.2cqw, 66px);
   z-index: 20;
-  width: 222px;
-  padding: 11px;
+  width: clamp(196px, 24cqw, 280px);
+  padding: clamp(10px, 1.4cqw, 18px);
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  border-radius: clamp(10px, 1.2cqw, 15px);
   background: rgba(14, 16, 24, 0.96);
   box-shadow: 0 22px 50px -18px rgba(0, 0, 0, 0.85);
   backdrop-filter: blur(20px);
@@ -1055,16 +1065,16 @@
 }
 
 .player__menu-section {
-  padding-bottom: 9px;
+  padding-bottom: clamp(7px, 0.9cqw, 12px);
   border-bottom: 1px solid var(--line);
 }
 
 .player__menu-label {
   display: block;
-  margin-bottom: 7px;
+  margin-bottom: clamp(6px, 0.8cqw, 10px);
   color: var(--muted-dim);
   font-family: var(--font-display);
-  font-size: 8px;
+  font-size: clamp(9.5px, 0.95cqw, 12px);
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1077,11 +1087,11 @@
 }
 
 .player__speeds button {
-  height: 24px;
+  height: clamp(24px, 2.8cqw, 36px);
   border-radius: 5px;
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: clamp(10px, 1cqw, 13px);
 }
 
 .player__speeds button:hover {
@@ -1112,11 +1122,11 @@
 .player__subtitle-list button {
   display: flex;
   align-items: center;
-  min-height: 28px;
-  padding: 0 8px;
+  min-height: clamp(28px, 3.4cqw, 44px);
+  padding: 0 clamp(8px, 1cqw, 12px);
   border-radius: 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: clamp(11px, 1.1cqw, 14px);
   text-align: left;
 }
 
@@ -1134,7 +1144,7 @@
 .player__menu-empty {
   display: block;
   color: var(--muted-dim);
-  font-size: 9px;
+  font-size: clamp(10.5px, 1.05cqw, 13px);
 }
 
 .player__menu-row {
@@ -1142,9 +1152,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 9px;
+  padding-top: clamp(7px, 0.9cqw, 12px);
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: clamp(10.5px, 1.05cqw, 13px);
 }
 
 .player__menu-row span {
@@ -1156,7 +1166,7 @@
 .player__menu-row strong {
   color: var(--text-soft);
   font-family: var(--font-display);
-  font-size: 8.5px;
+  font-size: clamp(10px, 1cqw, 12.5px);
   font-weight: 600;
 }
 
@@ -1166,7 +1176,7 @@
 }
 
 .player.is-fullscreen .player__controls {
-  padding: 46px 3vw 2vh;
+  padding: clamp(28px, 4.2cqw, 68px) clamp(16px, 2.2cqw, 40px) clamp(10px, 1.2cqw, 22px);
 }
 
 /* ---------- Danmaku ---------- */

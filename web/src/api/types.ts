@@ -420,6 +420,49 @@ export interface ApiAcquisitionStats {
   feeds: { total: number; active: number }
 }
 
+export interface ApiQueueCounts {
+  wait: number
+  active: number
+  completed: number
+  failed: number
+  delayed: number
+  paused: number
+}
+
+export interface ApiWorkerHeartbeat {
+  pid: number
+  startedAt: string
+  updatedAt: string
+  queues: string[]
+  jobsCompleted: number
+  jobsFailed: number
+}
+
+export interface ApiSystemStatus {
+  time: string
+  uptimeSec: number
+  memoryRssBytes: number
+  nodeVersion: string
+  database: { ok: boolean; latencyMs: number }
+  redis: { ok: boolean; latencyMs: number }
+  worker: {
+    online: boolean
+    ageMs: number | null
+    heartbeat: ApiWorkerHeartbeat | null
+  }
+  queues: {
+    acquisition: ApiQueueCounts
+    transcode: ApiQueueCounts
+    maintenance: ApiQueueCounts
+  }
+  tasks: {
+    total: number
+    byState: Record<ApiTaskState, number>
+    stalledDownloads: number
+    timedOut: number
+  }
+}
+
 export interface ApiDeleteTaskResult {
   id: string
   deleted: true

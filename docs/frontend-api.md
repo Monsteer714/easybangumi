@@ -183,6 +183,10 @@ Implemented:
   Create magnet, retry, confirm match, RSS sync, feed edit/delete, and review
   bind/ignore call the API. Non-admin sessions see an access gate; demo mode
   restores the mock queue.
+- `/manage` also polls `GET /api/admin/system/status` for worker heartbeat,
+  queue counts, database/Redis latency, timed-out tasks, and downloads with no
+  progress for more than five minutes. Timed-out tasks carry a `TIMEOUT:`
+  error prefix and render a dedicated badge.
 
 Remaining:
 

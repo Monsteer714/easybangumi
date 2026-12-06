@@ -48,6 +48,11 @@ vi.mock('bullmq', () => {
       },
     )
     readonly getJob = vi.fn(async (id: string) => this.jobs.get(id) ?? null)
+    readonly getJobCounts = vi.fn(async (...types: string[]) =>
+      Object.fromEntries(
+        types.map((type) => [type, type === 'wait' ? this.jobs.size : 0]),
+      ),
+    )
     readonly close = vi.fn(async () => undefined)
 
     constructor(name: string) {
@@ -102,6 +107,16 @@ describe('JobsService', () => {
       { taskId: 'task-1' },
       expect.objectContaining({ jobId: 'acquire-task-1' }),
     )
+  })
+
+  it('reports normalized counts for every queue', async () => {
+    await service.enqueueAcquire('task-1')
+
+    const counts = await service.getQueueCounts()
+
+    expect(counts.acquisition).toMatchObject({ wait: 1, active: 0, failed: 0 })
+    expect(counts.transcode).toMatchObject({ wait: 0, active: 0, failed: 0 })
+    expect(counts.maintenance).toMatchObject({ wait: 0, active: 0, failed: 0 })
   })
 
   it('enqueues one transcode job per task and carries the task id', async () => {

@@ -35,9 +35,31 @@ function transcodeJobId(taskId: string): string {
   return `transcode-${taskId}`
 }
 
-interface StableJob {
+export interface StableJob {
   getState(): Promise<string>
   remove(): Promise<void>
+}
+
+export interface QueueCounts {
+  wait: number
+  active: number
+  completed: number
+  failed: number
+  delayed: number
+  paused: number
+}
+
+export type QueueSnapshot = Record<'acquisition' | 'transcode' | 'maintenance', QueueCounts>
+
+function normalizeQueueCounts(raw: Record<string, number>): QueueCounts {
+  return {
+    wait: raw.wait ?? 0,
+    active: raw.active ?? 0,
+    completed: raw.completed ?? 0,
+    failed: raw.failed ?? 0,
+    delayed: raw.delayed ?? 0,
+    paused: raw.paused ?? 0,
+  }
 }
 
 @Injectable()
@@ -73,6 +95,26 @@ export class JobsService implements JobsPort, OnModuleDestroy {
 
   get redis(): IORedis {
     return this.connection
+  }
+
+  async getQueueCounts(): Promise<QueueSnapshot> {
+    const [acquisition, transcode, maintenance] = await Promise.all([
+      this.acquisition.getJobCounts('wait', 'active', 'completed', 'failed', 'delayed', 'paused'),
+      this.transcode.getJobCounts('wait', 'active', 'completed', 'failed', 'delayed', 'paused'),
+      this.maintenance.getJobCounts(
+        'wait',
+        'active',
+        'completed',
+        'failed',
+        'delayed',
+        'paused',
+      ),
+    ])
+    return {
+      acquisition: normalizeQueueCounts(acquisition),
+      transcode: normalizeQueueCounts(transcode),
+      maintenance: normalizeQueueCounts(maintenance),
+    }
   }
 
   async enqueueAcquire(taskId: string): Promise<void> {

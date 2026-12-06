@@ -621,6 +621,8 @@ RSS 条目
 - RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。
 - 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`（202 + jobId）、`GET /api/admin/jobs/:id`、`GET /api/admin/rss/items`、`POST /api/admin/rss/items/:id/bind`、`DELETE /api/admin/rss/items/:id`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
 - 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。RSS 维护队列并发为 1，保证同一进程内同步串行；acquisition 队列并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3，与 qBittorrent `max_active_downloads` 对齐）。
+- `GET /api/admin/system/status`（管理员）返回数据库/Redis 延迟、worker 心跳、三个 BullMQ 队列计数，以及任务总数/超时/下载卡住计数。Worker 每 10 秒向 Redis 写入 `easybangumi:worker:heartbeat`（30 秒 TTL）；管理页每 10 秒轮询该接口。
+- 下载超时错误使用 `TIMEOUT: ` 前缀；管理页显示独立的“超时”徽标。当前未引入 Prometheus/Grafana，后续可在同一服务上增加 `/metrics`。
 - `.torrent` enclosure 由后端通过代理抓取、限制 10 MB、拒绝 HTML、multipart 上传 qBittorrent；qBittorrent 不需要访问 Mikan 等 RSS 站点。magnet 仍走 URL 添加。
 - `BANGUMI_TIMEOUT_MS` 可配置（默认 120 秒，上限 300 秒），用于 Bangumi episodes 等慢接口；超时会返回 504。
 - 限制：尚未实现按番剧的字幕组/分辨率偏好、批量种子拆分和 OVA/SP 独立模型；Review 已支持绑定已有番剧、忽略、搜索 Bangumi 并导入缺失条目。

@@ -136,6 +136,7 @@ npm run dev:demo
 | 播放 | 登录后只播放 `/api/playback` 返回的 HLS/直连；未登录显示登录提示 | 未就绪回退 Big Buck Bunny |
 | 放映室 | BroadcastChannel 本地同步；首页不展示示例房间，房间内不播放示例视频 | seed 房间、好友与示例片源 |
 | 任务队列 | ADMIN 登录后从 `/api/admin` 读取 | 匿名/成员使用 mock 队列 |
+| 可观测性 | `/manage` 显示 worker 心跳、队列计数、DB/Redis 延迟、超时和卡住任务 | 同左 |
 | 评论/弹幕 | 仅本地弹幕；评论未接入 | mock 评论与弹幕 |
 
 - 登录且后端片源就绪时播放 API HLS/直连；匿名时不会播放示例视频。

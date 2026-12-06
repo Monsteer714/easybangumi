@@ -37,6 +37,7 @@ import {
   deleteFeed,
   getAcquisitionStats,
   getRssSyncJob,
+  getSystemStatus,
   ignoreRssItem,
   importBangumi,
   listFeeds,
@@ -54,6 +55,7 @@ import type {
   ApiRssFeed,
   ApiRssFeedKind,
   ApiRssItem,
+  ApiSystemStatus,
   ApiTaskState,
   ApiUpdateFeedInput,
 } from '../api/types'
@@ -101,8 +103,29 @@ interface FeedView {
   lastError?: string | null
 }
 
+const TIMEOUT_ERROR_PREFIX = 'TIMEOUT: '
+
 function mapApiTask(task: ApiDownloadTask): DownloadTask {
   const speedBps = task.speedBps === null ? null : Number(task.speedBps)
+  const error = task.error
+  const timedOut =
+    error?.startsWith(TIMEOUT_ERROR_PREFIX) ||
+    Boolean(
+      error &&
+        /(no seeds|made no progress|did not appear in qbittorrent|timed out after)/i.test(
+          error,
+        ),
+    )
+  const detail = timedOut
+    ? error!.slice(TIMEOUT_ERROR_PREFIX.length)
+    : error ??
+      (task.state === 'NEEDS_REVIEW'
+        ? '识别完成，等待人工确认'
+        : task.state === 'READY'
+          ? '入库完成'
+          : task.state === 'SEEDING'
+            ? '已入库，正在做种'
+            : 'Worker 处理中')
   return {
     id: task.id,
     title: task.title || task.fileName || task.id,
@@ -110,15 +133,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
     kind: task.magnet ? 'magnet' : 'rss',
     state: API_STATE_MAP[task.state],
     progress: task.progress,
-    detail:
-      task.error ??
-      (task.state === 'NEEDS_REVIEW'
-        ? '识别完成，等待人工确认'
-        : task.state === 'READY'
-          ? '入库完成'
-          : task.state === 'SEEDING'
-            ? '已入库，正在做种'
-            : 'Worker 处理中'),
+    detail,
     size: '—',
     speed:
       speedBps && Number.isFinite(speedBps) && speedBps > 0
@@ -128,6 +143,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
       task.etaSec && task.etaSec > 0 && task.etaSec < 86_400
         ? `约 ${Math.max(1, Math.ceil(task.etaSec / 60))} 分钟`
         : undefined,
+    timedOut,
   }
 }
 
@@ -183,6 +199,12 @@ function safeBangumiImage(raw: string | null): string | undefined {
   }
 }
 
+function uptimeLabel(seconds: number): string {
+  const hours = Math.floor(seconds / 3_600)
+  const minutes = Math.floor((seconds % 3_600) / 60)
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`
+}
+
 export function ManagePage() {
   const { toast } = useToast()
   const { user, refresh: refreshAuth } = useAuth()
@@ -194,6 +216,7 @@ export function ManagePage() {
   const [apiTasks, setApiTasks] = useState<ApiDownloadTask[]>([])
   const [feeds, setFeeds] = useState<FeedView[]>(() => (DEMO_MODE ? demoFeedViews() : []))
   const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
+  const [systemStatus, setSystemStatus] = useState<ApiSystemStatus | null>(null)
   const [reviewCount, setReviewCount] = useState(0)
   const [rssReview, setRssReview] = useState<ApiRssItem[]>([])
   const [reviewBindings, setReviewBindings] = useState<
@@ -254,6 +277,7 @@ export function ManagePage() {
   const clearApiData = useCallback(() => {
     setApiTasks([])
     setStats(null)
+    setSystemStatus(null)
     setReviewCount(0)
     setRssReview([])
     setFeeds(DEMO_MODE ? demoFeedViews() : [])
@@ -282,16 +306,19 @@ export function ManagePage() {
         }
         return items
       }
-      const [taskItems, feedResult, statsResult, reviewResult] = await Promise.all([
-        loadTasks(),
-        listFeeds(controller.signal),
-        getAcquisitionStats(controller.signal),
-        listRssItems({ state: 'NEEDS_REVIEW', pageSize: 20 }, controller.signal),
-      ])
+      const [taskItems, feedResult, statsResult, reviewResult, statusResult] =
+        await Promise.all([
+          loadTasks(),
+          listFeeds(controller.signal),
+          getAcquisitionStats(controller.signal),
+          listRssItems({ state: 'NEEDS_REVIEW', pageSize: 20 }, controller.signal),
+          getSystemStatus(controller.signal).catch(() => null),
+        ])
       if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
       setApiTasks(taskItems)
       setFeeds(feedResult.map(mapApiFeed))
       setStats(statsResult)
+      setSystemStatus(statusResult)
       setRssReview(reviewResult.items)
       setReviewCount(reviewResult.total)
       setSource('api')
@@ -983,6 +1010,96 @@ export function ManagePage() {
         </div>
       </div>
 
+      {source === 'api' && (
+        <section className="system-panel panel">
+          <div className="system-panel__head">
+          <div>
+            <span className="eyebrow">Observability</span>
+            <h2>系统状态</h2>
+          </div>
+          <span
+            className={cx(
+              'system-pill',
+              systemStatus?.worker.online && 'is-online',
+            )}
+          >
+            <i />
+            {systemStatus
+              ? systemStatus.worker.online
+                ? 'Worker 在线'
+                : 'Worker 离线'
+              : '状态不可用'}
+          </span>
+        </div>
+        <div className="system-grid">
+          <div className="system-metric">
+            <span>下载队列</span>
+            <strong>
+              {systemStatus
+                ? `${systemStatus.queues.acquisition.active} 进行 / ${systemStatus.queues.acquisition.wait} 等待`
+                : '—'}
+            </strong>
+            <small>
+              {systemStatus
+                ? `${systemStatus.queues.acquisition.failed} 失败`
+                : 'API 不可用'}
+            </small>
+          </div>
+          <div className="system-metric">
+            <span>任务状态</span>
+            <strong>{systemStatus ? `${systemStatus.tasks.total} 个任务` : '—'}</strong>
+            <small>
+              {systemStatus
+                ? `${systemStatus.tasks.byState.FAILED} 失败 · ${systemStatus.tasks.timedOut} 超时`
+                : '—'}
+            </small>
+          </div>
+          <div className="system-metric">
+            <span>下载卡住</span>
+            <strong>{systemStatus ? `${systemStatus.tasks.stalledDownloads} 个` : '—'}</strong>
+            <small>超过 5 分钟无进度</small>
+          </div>
+          <div className="system-metric">
+            <span>服务依赖</span>
+            <strong>
+              {systemStatus
+                ? `${systemStatus.database.ok ? 'DB OK' : 'DB DOWN'} · ${
+                    systemStatus.redis.ok ? 'Redis OK' : 'Redis DOWN'
+                  }`
+                : '—'}
+            </strong>
+            <small>
+              {systemStatus
+                ? `DB ${systemStatus.database.latencyMs}ms · Redis ${systemStatus.redis.latencyMs}ms`
+                : '—'}
+            </small>
+          </div>
+          <div className="system-metric">
+            <span>Worker 心跳</span>
+            <strong>
+              {systemStatus?.worker.heartbeat
+                ? `${systemStatus.worker.heartbeat.jobsCompleted} 完成 / ${systemStatus.worker.heartbeat.jobsFailed} 失败`
+                : '—'}
+            </strong>
+            <small>
+              {systemStatus?.worker.ageMs != null
+                ? `${Math.round(systemStatus.worker.ageMs / 1_000)} 秒前`
+                : '无心跳'}
+            </small>
+          </div>
+          <div className="system-metric">
+            <span>API</span>
+            <strong>{systemStatus ? `运行 ${uptimeLabel(systemStatus.uptimeSec)}` : '—'}</strong>
+            <small>
+              {systemStatus
+                ? `RSS ${systemStatus.queues.maintenance.active} 进行 · ${systemStatus.queues.maintenance.wait} 等待`
+                : '—'}
+            </small>
+          </div>
+        </div>
+        </section>
+      )}
+
       <div className="manage-top">
         <section className="magnet-card panel">
           <div className="magnet-card__head">
@@ -1105,12 +1222,24 @@ export function ManagePage() {
                 <div className="task-row__main">
                   <div className="task-row__top">
                     <strong>{task.title}</strong>
-                    <span className={cx('task-state', `is-${task.state}`)}>
-                      {task.state === 'downloading' && <Download size={10} />}
-                      {task.state === 'transcoding' && <FileVideo size={10} />}
-                      {task.state === 'seeding' && <Check size={10} />}
-                      {task.state === 'scraping' && <Search size={10} />}
-                      {STATE_LABEL[task.state]}
+                    <span
+                      className={cx(
+                        'task-state',
+                        `is-${task.state}`,
+                        task.timedOut && 'is-timeout',
+                      )}
+                    >
+                      {task.timedOut ? (
+                        <Clock3 size={10} />
+                      ) : (
+                        <>
+                          {task.state === 'downloading' && <Download size={10} />}
+                          {task.state === 'transcoding' && <FileVideo size={10} />}
+                          {task.state === 'seeding' && <Check size={10} />}
+                          {task.state === 'scraping' && <Search size={10} />}
+                        </>
+                      )}
+                      {task.timedOut ? '超时' : STATE_LABEL[task.state]}
                     </span>
                   </div>
                   <div className="task-row__bar">

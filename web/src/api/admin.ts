@@ -14,6 +14,7 @@ import type {
   ApiRssItemList,
   ApiRssSyncJob,
   ApiRssSyncQueued,
+  ApiSystemStatus,
   ApiTaskList,
   ApiTaskState,
   ApiUpdateFeedInput,
@@ -150,6 +151,10 @@ export function ignoreRssItem(
 
 export function getAcquisitionStats(signal?: AbortSignal): Promise<ApiAcquisitionStats> {
   return apiFetch<ApiAcquisitionStats>('/admin/stats', { signal })
+}
+
+export function getSystemStatus(signal?: AbortSignal): Promise<ApiSystemStatus> {
+  return apiFetch<ApiSystemStatus>('/admin/system/status', { signal })
 }
 
 export function searchBangumi(

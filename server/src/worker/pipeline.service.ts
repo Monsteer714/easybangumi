@@ -68,9 +68,18 @@ export function downloadStallReason(
   stallMs = DOWNLOAD_STALL_MS,
 ): string | null {
   if (stats.progress >= 0.9999) return null
-  // qBittorrent is holding this torrent until an active-download slot frees
-  // up. It is not dead; the active torrents are monitored separately.
-  if (stats.state === 'queuedDL' || stats.state === 'queuedUP') return null
+  // qBittorrent is holding this torrent for an active-download slot or running
+  // an internal check. These states are not evidence of a dead download.
+  if (
+    stats.state === 'queuedDL' ||
+    stats.state === 'queuedUP' ||
+    stats.state === 'checkingDL' ||
+    stats.state === 'checkingUP' ||
+    stats.state === 'checkingResumeData' ||
+    stats.state === 'allocating'
+  ) {
+    return null
+  }
   if (stats.dlspeed > 0) return null
   if (
     stats.progress <= 0 &&
@@ -78,7 +87,7 @@ export function downloadStallReason(
     (stats.num_complete ?? 0) === 0 &&
     noProgressMs >= noSeedMs
   ) {
-    return `Torrent has no seeds or peers after ${Math.round(noSeedMs / 60_000)} minutes`
+    return `Torrent has no seeds after ${Math.round(noSeedMs / 60_000)} minutes`
   }
   if (noProgressMs >= stallMs) {
     return `Torrent made no progress for ${Math.round(stallMs / 60_000)} minutes`
@@ -399,6 +408,7 @@ export class PipelineService {
   ): Promise<QbittorrentTorrent | null> {
     const startedAt = Date.now()
     let torrent: QbittorrentTorrent | null = null
+    let observedTorrent = false
     let lastProgressAt = startedAt
     let lastProgress = 0
 
@@ -415,6 +425,11 @@ export class PipelineService {
       }
 
       if (torrent) {
+        if (!observedTorrent) {
+          observedTorrent = true
+          lastProgress = torrent.progress
+          lastProgressAt = Date.now()
+        }
         if (!knownHash) {
           knownHash = torrent.hash
           await this.prisma.downloadTask.update({
@@ -432,9 +447,15 @@ export class PipelineService {
           },
         })
         if (isTorrentComplete(torrent)) return torrent
-        if (torrent.state === 'queuedDL' || torrent.state === 'queuedUP') {
-          // qBittorrent is holding this torrent for an active-download slot.
-          // Queue time must not count toward the no-progress stall window.
+        if (
+          torrent.state === 'queuedDL' ||
+          torrent.state === 'queuedUP' ||
+          torrent.state === 'checkingDL' ||
+          torrent.state === 'checkingUP' ||
+          torrent.state === 'checkingResumeData' ||
+          torrent.state === 'allocating'
+        ) {
+          // Queue/check time must not count toward the no-progress window.
           lastProgressAt = Date.now()
         } else if (torrent.progress > lastProgress || torrent.dlspeed > 0) {
           lastProgress = torrent.progress
@@ -465,13 +486,14 @@ export class PipelineService {
     message: string,
   ): Promise<void> {
     this.logger.warn(`Failing stalled task ${taskId}: ${message}`)
-    await this.prisma.downloadTask.updateMany({
+    const updated = await this.prisma.downloadTask.updateMany({
       where: {
         id: taskId,
         state: { in: [TaskState.SCRAPING, TaskState.DOWNLOADING] },
       },
       data: { state: TaskState.FAILED, error: truncate(taskTimeoutError(message), 1_000) },
     })
+    if (updated.count === 0) return
     await this.deleteStalledTorrent(taskId, hash)
   }
 

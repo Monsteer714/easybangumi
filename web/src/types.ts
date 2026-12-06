@@ -98,6 +98,7 @@ export interface DownloadTask {
   size: string
   speed?: string
   eta?: string
+  timedOut?: boolean
 }
 
 export interface ScrapeCandidate {

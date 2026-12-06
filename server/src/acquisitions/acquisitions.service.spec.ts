@@ -1,10 +1,17 @@
-import { BadGatewayException, BadRequestException, ConflictException } from '@nestjs/common'
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common'
+import { HTTP_CODE_METADATA } from '@nestjs/common/constants'
 import type { DownloadTask, RssFeed, TaskState } from '@prisma/client'
 import { Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import type { JobsPort } from '../jobs/contracts'
+import type { JobsPort, RssSyncJobInfo } from '../jobs/contracts'
 import type { PrismaService } from '../prisma/prisma.service'
 import type { CatalogImportService } from '../catalog/catalog-import.service'
+import { AcquisitionsController } from './acquisitions.controller'
 import { AcquisitionsService } from './acquisitions.service'
 import type { IdentifyService } from './identify.service'
 import { parseMagnet } from './magnet'
@@ -143,7 +150,7 @@ function createHarness(initialTasks: DownloadTask[] = []) {
     },
     rssFeed: {
       findMany: vi.fn(async () => []),
-      findUnique: vi.fn(async () => null),
+      findUnique: vi.fn(async (): Promise<{ id: string } | null> => null),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -152,29 +159,29 @@ function createHarness(initialTasks: DownloadTask[] = []) {
   }
 
   const enqueueAcquire = vi.fn(async (_taskId: string): Promise<void> => undefined)
+  const enqueueRssSync = vi.fn(
+    async (feedId?: string, limit?: number): Promise<string> =>
+      `rss-sync-${feedId ?? 'all'}-${limit ?? 'all'}`,
+  )
+  const getRssSyncJob = vi.fn(
+    async (_jobId: string): Promise<RssSyncJobInfo | null> => null,
+  )
   const jobs: JobsPort = {
     enqueueAcquire,
     enqueueTranscode: vi.fn(
       async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> => undefined,
     ),
-    enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
+    enqueueRssSync,
+    getRssSyncJob,
   }
 
-  const syncFeed = vi.fn(async (_feedId?: string) => ({
-    feeds: [],
-    created: 0,
-    skipped: 0,
-    review: 0,
-    failed: 0,
-  }))
-  const rss = { syncFeed } as unknown as RssService
-
   return {
-    service: new AcquisitionsService(prisma as unknown as PrismaService, jobs, rss),
+    service: new AcquisitionsService(prisma as unknown as PrismaService, jobs),
     prisma,
     tasks,
     enqueueAcquire,
-    syncFeed,
+    enqueueRssSync,
+    getRssSyncJob,
   }
 }
 
@@ -405,12 +412,56 @@ describe('AcquisitionsService', () => {
       expect(prisma.rssFeed.create).not.toHaveBeenCalled()
     })
 
-    it('delegates sync to the RSS service', async () => {
-      const { service, syncFeed } = createHarness()
+    it('enqueues a sync job instead of running it in the request', async () => {
+      const { service, prisma, enqueueRssSync, getRssSyncJob } = createHarness()
+      prisma.rssFeed.findUnique.mockResolvedValueOnce({ id: 'feed-1' })
 
-      await service.syncFeed('feed-1')
+      const result = await service.syncFeed('feed-1', 10)
 
-      expect(syncFeed).toHaveBeenCalledWith('feed-1', undefined)
+      expect(getRssSyncJob).toHaveBeenCalledWith('rss-sync-feed-1-10')
+      expect(enqueueRssSync).toHaveBeenCalledWith('feed-1', 10)
+      expect(result).toEqual({ jobId: 'rss-sync-feed-1-10', status: 'queued' })
+    })
+
+    it('reports an existing active job without re-queueing it', async () => {
+      const { service, enqueueRssSync, getRssSyncJob } = createHarness()
+      getRssSyncJob.mockResolvedValue({ id: 'rss-sync-all-all', state: 'active' })
+
+      const result = await service.syncFeed()
+
+      expect(result).toEqual({ jobId: 'rss-sync-all-all', status: 'existing' })
+      expect(enqueueRssSync).toHaveBeenCalledWith(undefined, undefined)
+    })
+
+    it('reports a completed job as a fresh queued sync', async () => {
+      const { service, getRssSyncJob } = createHarness()
+      getRssSyncJob.mockResolvedValue({
+        id: 'rss-sync-all-all',
+        state: 'completed',
+        result: { feeds: [], created: 0, skipped: 0, review: 0, failed: 0 },
+      })
+
+      await expect(service.syncFeed()).resolves.toEqual({
+        jobId: 'rss-sync-all-all',
+        status: 'queued',
+      })
+    })
+
+    it('returns a job and rejects an unknown job id', async () => {
+      const info: RssSyncJobInfo = {
+        id: 'rss-sync-feed-1-10',
+        state: 'completed',
+        result: { feeds: [], created: 1, skipped: 0, review: 0, failed: 0 },
+      }
+      const { service, getRssSyncJob } = createHarness()
+      getRssSyncJob.mockResolvedValueOnce(info)
+
+      await expect(service.getRssSyncJob(info.id)).resolves.toEqual(info)
+
+      getRssSyncJob.mockResolvedValueOnce(null)
+      await expect(service.getRssSyncJob('rss-sync-missing-all')).rejects.toBeInstanceOf(
+        NotFoundException,
+      )
     })
   })
 
@@ -429,6 +480,37 @@ describe('AcquisitionsService', () => {
       expect(stats.byState.READY).toBe(2)
       expect(stats.byState.FAILED).toBe(0)
     })
+  })
+})
+
+describe('AcquisitionsController RSS sync', () => {
+  it('returns 202 and the queued job shape', async () => {
+    const result = { jobId: 'rss-sync-all-all', status: 'queued' as const }
+    const syncFeed = vi.fn(async () => result)
+    const controller = new AcquisitionsController({
+      syncFeed,
+    } as unknown as AcquisitionsService)
+
+    await expect(controller.syncFeed({})).resolves.toEqual(result)
+    expect(syncFeed).toHaveBeenCalledWith(undefined, undefined)
+    expect(
+      Reflect.getMetadata(HTTP_CODE_METADATA, AcquisitionsController.prototype.syncFeed),
+    ).toBe(202)
+  })
+
+  it('delegates job inspection to the service', async () => {
+    const info: RssSyncJobInfo = {
+      id: 'rss-sync-all-all',
+      state: 'completed',
+      result: { feeds: [], created: 1, skipped: 0, review: 0, failed: 0 },
+    }
+    const getRssSyncJob = vi.fn(async () => info)
+    const controller = new AcquisitionsController({
+      getRssSyncJob,
+    } as unknown as AcquisitionsService)
+
+    await expect(controller.getRssSyncJob({ id: 'rss-sync-all-all' })).resolves.toEqual(info)
+    expect(getRssSyncJob).toHaveBeenCalledWith('rss-sync-all-all')
   })
 })
 
@@ -697,7 +779,8 @@ function makeRssService(
       async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> =>
         undefined,
     ),
-    enqueueRssSync: vi.fn(async (_feedId?: string): Promise<void> => undefined),
+    enqueueRssSync: vi.fn(async (_feedId?: string): Promise<string> => 'rss-sync-all-all'),
+    getRssSyncJob: vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null),
   }
   const identify = {
     parseReleaseName: vi.fn(

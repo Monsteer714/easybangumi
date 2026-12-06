@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BadRequestException } from '@nestjs/common'
 import { Queue } from 'bullmq'
 import { JOB_NAMES, QUEUE_NAMES } from './contracts'
 import { JobsService } from './jobs.service'
@@ -8,6 +9,8 @@ interface FakeJob {
   name: string
   data: unknown
   state: string
+  returnvalue?: unknown
+  failedReason?: string
   getState: () => Promise<string>
   remove: () => Promise<void>
 }
@@ -139,5 +142,108 @@ describe('JobsService', () => {
     expect(first.remove).toHaveBeenCalledTimes(1)
     expect(acquisition.add).toHaveBeenCalledTimes(2)
     expect(acquisition.jobs.get('acquire-task-1')).not.toBe(first)
+  })
+
+  it('enqueues one stable RSS job per feed and limit', async () => {
+    const maintenance = findQueue(QUEUE_NAMES.maintenance)
+
+    const first = await service.enqueueRssSync('feed-1', 10)
+    const second = await service.enqueueRssSync('feed-1', 10)
+
+    expect(first).toBe('rss-sync-feed-1-10')
+    expect(second).toBe(first)
+    expect(maintenance.add).toHaveBeenCalledTimes(1)
+    expect(maintenance.add).toHaveBeenCalledWith(
+      JOB_NAMES.rssSync,
+      { feedId: 'feed-1', limit: 10 },
+      expect.objectContaining({ jobId: 'rss-sync-feed-1-10' }),
+    )
+  })
+
+  it('uses all/all for the scheduled RSS sync id', async () => {
+    const maintenance = findQueue(QUEUE_NAMES.maintenance)
+
+    const jobId = await service.enqueueRssSync()
+
+    expect(jobId).toBe('rss-sync-all-all')
+    expect(maintenance.add).toHaveBeenCalledWith(
+      JOB_NAMES.rssSync,
+      {},
+      expect.objectContaining({ jobId: 'rss-sync-all-all' }),
+    )
+  })
+
+  it('does not duplicate an active RSS job', async () => {
+    const maintenance = findQueue(QUEUE_NAMES.maintenance)
+
+    await service.enqueueRssSync('feed-1', 10)
+    const first = maintenance.jobs.get('rss-sync-feed-1-10')
+    if (!first) throw new Error('missing first job')
+    first.state = 'active'
+
+    const jobId = await service.enqueueRssSync('feed-1', 10)
+
+    expect(jobId).toBe('rss-sync-feed-1-10')
+    expect(maintenance.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('replaces a completed RSS job so a manual sync runs again', async () => {
+    const maintenance = findQueue(QUEUE_NAMES.maintenance)
+
+    await service.enqueueRssSync()
+    const first = maintenance.jobs.get('rss-sync-all-all')
+    if (!first) throw new Error('missing first job')
+    first.state = 'completed'
+    first.returnvalue = { feeds: [], created: 0, skipped: 0, review: 0, failed: 0 }
+
+    const jobId = await service.enqueueRssSync()
+
+    expect(jobId).toBe('rss-sync-all-all')
+    expect(first.remove).toHaveBeenCalledTimes(1)
+    expect(maintenance.add).toHaveBeenCalledTimes(2)
+    expect(maintenance.jobs.get('rss-sync-all-all')).not.toBe(first)
+  })
+
+  it('reports the RSS job state and return value', async () => {
+    const maintenance = findQueue(QUEUE_NAMES.maintenance)
+    const summary = { feeds: [], created: 2, skipped: 1, review: 0, failed: 0 }
+
+    await service.enqueueRssSync('feed-1', 5)
+    const job = maintenance.jobs.get('rss-sync-feed-1-5')
+    if (!job) throw new Error('missing job')
+
+    await expect(service.getRssSyncJob('rss-sync-feed-1-5')).resolves.toEqual({
+      id: 'rss-sync-feed-1-5',
+      state: 'waiting',
+    })
+
+    job.state = 'completed'
+    job.returnvalue = summary
+    await expect(service.getRssSyncJob('rss-sync-feed-1-5')).resolves.toEqual({
+      id: 'rss-sync-feed-1-5',
+      state: 'completed',
+      result: summary,
+    })
+
+    job.state = 'failed'
+    job.failedReason = 'feed unavailable'
+    await expect(service.getRssSyncJob('rss-sync-feed-1-5')).resolves.toEqual({
+      id: 'rss-sync-feed-1-5',
+      state: 'failed',
+      error: 'feed unavailable',
+    })
+  })
+
+  it('rejects a malformed RSS job id before lookup', async () => {
+    const maintenance = findQueue(QUEUE_NAMES.maintenance)
+
+    await expect(service.getRssSyncJob('not-a-job')).rejects.toBeInstanceOf(
+      BadRequestException,
+    )
+    expect(maintenance.getJob).not.toHaveBeenCalled()
+  })
+
+  it('returns null for an unknown RSS job id', async () => {
+    await expect(service.getRssSyncJob('rss-sync-missing-all')).resolves.toBeNull()
   })
 })

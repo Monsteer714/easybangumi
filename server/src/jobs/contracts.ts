@@ -1,3 +1,5 @@
+import type { RssSyncSummary } from '../acquisitions/rss.service'
+
 export const QUEUE_NAMES = {
   acquisition: 'acquisition',
   transcode: 'transcode',
@@ -12,6 +14,8 @@ export const JOB_NAMES = {
   cleanup: 'cleanup',
 } as const
 
+export const RSS_SYNC_JOB_ID_PATTERN = /^rss-sync[-:][A-Za-z0-9_:-]+$/
+
 export interface AcquireJobData {
   taskId: string
 }
@@ -24,12 +28,25 @@ export interface TranscodeJobData {
 
 export interface RssSyncJobData {
   feedId?: string
+  limit?: number
+}
+
+export interface RssSyncJobInfo {
+  id: string
+  state: string
+  result?: RssSyncSummary
+  error?: string
 }
 
 export interface JobsPort {
   enqueueAcquire(taskId: string): Promise<void>
   enqueueTranscode(taskId: string, episodeId: string, sourcePath: string): Promise<void>
-  enqueueRssSync(feedId?: string): Promise<void>
+  enqueueRssSync(feedId?: string, limit?: number): Promise<string>
+  getRssSyncJob(jobId: string): Promise<RssSyncJobInfo | null>
+}
+
+export function rssSyncJobId(feedId?: string, limit?: number): string {
+  return `rss-sync-${feedId ?? 'all'}-${limit ?? 'all'}`
 }
 
 export const JOBS_PORT = Symbol('JOBS_PORT')

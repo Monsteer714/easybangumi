@@ -44,7 +44,7 @@ export class WorkerService implements OnApplicationShutdown {
       QUEUE_NAMES.maintenance,
       async (job) => {
         if (job.name !== JOB_NAMES.rssSync) return
-        await this.pipeline.processRss(job.data.feedId)
+        return this.pipeline.processRss(job.data.feedId, job.data.limit)
       },
       { connection, concurrency: 1 },
     )

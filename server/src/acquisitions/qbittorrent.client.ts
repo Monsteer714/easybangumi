@@ -9,11 +9,14 @@ import {
 } from '@nestjs/common'
 import { env } from '../common/env'
 import { parseHttpSource, parseMagnet } from './magnet'
+import { fetchPublicHttpBuffer } from './rss.service'
 
 const HASH_PATTERN = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i
 const LOGIN_TTL_MS = 25 * 60_000
 const LOGIN_TIMEOUT_MS = 10_000
 const REQUEST_TIMEOUT_MS = 15_000
+const TORRENT_FETCH_TIMEOUT_MS = 30_000
+const TORRENT_MAX_BYTES = 10 * 1024 * 1024
 
 export interface QbittorrentTorrent {
   hash: string
@@ -88,12 +91,32 @@ export class QbittorrentService {
     this.ensureEnabled()
 
     const value = source.trim()
-    if (!parseMagnet(value) && !parseHttpSource(value)) {
+    const magnet = parseMagnet(value)
+    if (magnet) {
+      await this.addTorrentUrl(value, savePath, category, tags)
+      return
+    }
+
+    const httpSource = parseHttpSource(value)
+    if (!httpSource) {
       throw new BadRequestException(
         'Torrent source must be a magnet link (magnet:?xt=urn:btih:...) or an http(s) URL',
       )
     }
 
+    // Fetch the .torrent in the backend instead of asking qBittorrent to
+    // reach the feed's origin. This keeps the downloader isolated from RSS
+    // sites and lets the API/worker use the configured HTTP proxy.
+    const file = await this.fetchTorrentFile(httpSource)
+    await this.addTorrentFile(file.buffer, file.name, savePath, category, tags)
+  }
+
+  private async addTorrentUrl(
+    value: string,
+    savePath?: string,
+    category?: string,
+    tags?: string,
+  ): Promise<void> {
     const body = new URLSearchParams()
     body.set('urls', value)
     const targetCategory = category?.trim() || this.defaultCategory
@@ -112,6 +135,99 @@ export class QbittorrentService {
     const result = (await response.text()).trim()
     if (result.toLowerCase() !== 'ok.' && result.toLowerCase() !== 'ok') {
       throw new BadGatewayException('qBittorrent rejected the torrent')
+    }
+  }
+
+  private async addTorrentFile(
+    buffer: Buffer,
+    fileName: string,
+    savePath?: string,
+    category?: string,
+    tags?: string,
+  ): Promise<void> {
+    const form = new FormData()
+    form.append(
+      'torrents',
+      new Blob([new Uint8Array(buffer)], { type: 'application/x-bittorrent' }),
+      fileName,
+    )
+    const targetCategory = category?.trim() || this.defaultCategory
+    if (targetCategory) form.append('category', targetCategory)
+    if (tags?.trim()) form.append('tags', tags.trim())
+    if (savePath?.trim()) {
+      form.append('savepath', savePath.trim())
+      form.append('autoTMM', 'false')
+    }
+
+    const response = await this.request('/api/v2/torrents/add', {
+      method: 'POST',
+      body: form,
+    })
+    const result = (await response.text()).trim()
+    if (result.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(result) as {
+          success_count?: number
+          failure_count?: number
+          added_torrent_ids?: string[]
+        }
+        const success =
+          (parsed.added_torrent_ids?.length ?? 0) > 0 ||
+          (parsed.success_count ?? 0) > 0
+        if (!success) {
+          throw new BadGatewayException('qBittorrent did not confirm the torrent')
+        }
+        return
+      } catch (error) {
+        if (error instanceof BadGatewayException) throw error
+        throw new BadGatewayException('qBittorrent returned invalid add-torrent JSON')
+      }
+    }
+    if (result.toLowerCase() !== 'ok.' && result.toLowerCase() !== 'ok') {
+      throw new BadGatewayException('qBittorrent rejected the torrent')
+    }
+  }
+
+  private async fetchTorrentFile(
+    source: URL,
+  ): Promise<{ buffer: Buffer; name: string }> {
+    let file
+    try {
+      file = await fetchPublicHttpBuffer(source.toString(), {
+        maxBytes: TORRENT_MAX_BYTES,
+        timeoutMs: TORRENT_FETCH_TIMEOUT_MS,
+        label: 'Torrent URL',
+      })
+    } catch (error) {
+      if (
+        error instanceof BadGatewayException ||
+        error instanceof GatewayTimeoutException
+      ) {
+        throw error
+      }
+      throw this.transportError('torrent download', error)
+    }
+
+    const contentType = file.contentType?.toLowerCase() ?? ''
+    if (contentType.includes('text/html')) {
+      throw new BadGatewayException('Torrent download returned HTML instead of a torrent file')
+    }
+    if (file.buffer.length === 0) {
+      throw new BadGatewayException('Torrent download returned an empty file')
+    }
+
+    const finalUrl = new URL(file.url)
+    const rawName = finalUrl.pathname.split('/').filter(Boolean).pop() ?? 'release.torrent'
+    let name = rawName
+    try {
+      name = decodeURIComponent(rawName)
+    } catch {
+      // Keep the encoded path segment if it is not valid percent-encoding.
+    }
+
+    return {
+      buffer: file.buffer,
+      name: name.slice(-200) || 'release.torrent',
     }
   }
 

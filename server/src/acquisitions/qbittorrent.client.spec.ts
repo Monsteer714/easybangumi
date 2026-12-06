@@ -9,7 +9,20 @@ vi.mock('../common/env', () => ({
   },
 }))
 
+vi.mock('./rss.service', () => ({
+  fetchPublicHttpBuffer: vi.fn(),
+}))
+
+import { BadGatewayException } from '@nestjs/common'
 import { QbittorrentService } from './qbittorrent.client'
+import { fetchPublicHttpBuffer } from './rss.service'
+
+const fetchPublicHttpBufferMock = vi.mocked(fetchPublicHttpBuffer)
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  fetchPublicHttpBufferMock.mockReset()
+})
 
 function loginResponse(status: number, body: string | null = null): Response {
   return new Response(body, {
@@ -46,5 +59,94 @@ describe('QbittorrentService login', () => {
     await expect(new QbittorrentService().login()).rejects.toThrow(
       /qBittorrent login failed/,
     )
+  })
+})
+
+describe('QbittorrentService torrent sources', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('fetches an HTTP torrent in the backend and uploads it as a file', async () => {
+    fetchPublicHttpBufferMock.mockResolvedValue({
+      url: 'https://mikanani.me/Download/test.torrent',
+      buffer: Buffer.from('d4:infod4:name4:teste'),
+      contentType: 'application/x-bittorrent',
+    })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success_count: 1, failure_count: 0 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await new QbittorrentService().addTorrent(
+      'https://mikanani.me/Download/test.torrent',
+      '/downloads',
+      undefined,
+      'easybangumi:task-1',
+    )
+
+    expect(fetchPublicHttpBufferMock).toHaveBeenCalledWith(
+      'https://mikanani.me/Download/test.torrent',
+      expect.objectContaining({ label: 'Torrent URL' }),
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://qb.local:8080/api/v2/auth/login')
+    const addCall = fetchMock.mock.calls[1]
+    expect(addCall?.[0]).toBe('http://qb.local:8080/api/v2/torrents/add')
+    expect(addCall?.[1]).toMatchObject({ method: 'POST' })
+    const form = addCall?.[1]?.body as FormData
+    expect(form).toBeInstanceOf(FormData)
+    expect(form.get('savepath')).toBe('/downloads')
+    expect(form.get('tags')).toBe('easybangumi:task-1')
+    expect(form.get('torrents')).toBeInstanceOf(Blob)
+  })
+
+  it('rejects an HTML response instead of uploading it', async () => {
+    fetchPublicHttpBufferMock.mockResolvedValue({
+      url: 'https://mikanani.me/Download/test.torrent',
+      buffer: Buffer.from('<html>login</html>'),
+      contentType: 'text/html',
+    })
+
+    await expect(
+      new QbittorrentService().addTorrent('https://mikanani.me/Download/test.torrent'),
+    ).rejects.toThrow(/HTML/)
+  })
+
+  it('rejects an oversized HTTP torrent before uploading it', async () => {
+    fetchPublicHttpBufferMock.mockRejectedValue(
+      new BadGatewayException('Torrent URL is too large'),
+    )
+
+    await expect(
+      new QbittorrentService().addTorrent('https://mikanani.me/Download/test.torrent'),
+    ).rejects.toThrow(/too large/)
+  })
+
+  it('keeps magnet links on the URL form path', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('Ok.', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await new QbittorrentService().addTorrent(
+      'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567',
+      '/downloads',
+      undefined,
+      'tag',
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const addCall = fetchMock.mock.calls[1]
+    const headers = new Headers(addCall?.[1]?.headers)
+    expect(headers.get('content-type')).toBe('application/x-www-form-urlencoded')
+    expect(String(addCall?.[1]?.body)).toContain('urls=magnet')
   })
 })

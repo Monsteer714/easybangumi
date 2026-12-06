@@ -42,7 +42,12 @@ function makePipeline(prisma = makePrisma()) {
   const identify = { identify: vi.fn() }
   const transcode = { transcodeEpisode: vi.fn() }
   const rss = { syncFeed: vi.fn() }
-  const jobs = { enqueueTranscode: vi.fn(), enqueueAcquire: vi.fn(), enqueueRssSync: vi.fn() }
+  const jobs = {
+    enqueueTranscode: vi.fn(),
+    enqueueAcquire: vi.fn(),
+    enqueueRssSync: vi.fn(),
+    getRssSyncJob: vi.fn(),
+  }
   const pipeline = new PipelineService(
     prisma as unknown as PrismaService,
     qbittorrent as unknown as QbittorrentService,
@@ -610,12 +615,12 @@ describe('PipelineService', () => {
     expect(jobs.enqueueAcquire).toHaveBeenCalledWith('task-2')
   })
 
-  it('delegates RSS jobs to the RSS service', async () => {
+  it('returns the RSS sync summary from the job', async () => {
     const { pipeline, rss } = makePipeline()
-    rss.syncFeed.mockResolvedValue({ feeds: [], created: 0, skipped: 0 })
+    const summary = { feeds: [], created: 1, skipped: 2, review: 0, failed: 0 }
+    rss.syncFeed.mockResolvedValue(summary)
 
-    await pipeline.processRss('feed-1')
-
-    expect(rss.syncFeed).toHaveBeenCalledWith('feed-1')
+    await expect(pipeline.processRss('feed-1', 5)).resolves.toBe(summary)
+    expect(rss.syncFeed).toHaveBeenCalledWith('feed-1', 5)
   })
 })

@@ -4,7 +4,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { TaskState } from '@prisma/client'
 import { QbittorrentService, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
 import { IdentifyService } from '../acquisitions/identify.service'
-import { RssService } from '../acquisitions/rss.service'
+import { RssService, type RssSyncSummary } from '../acquisitions/rss.service'
 import { JobsService } from '../jobs/jobs.service'
 import { TranscodeService } from '../media/transcode.service'
 import { PrismaService } from '../prisma/prisma.service'
@@ -334,9 +334,9 @@ export class PipelineService {
     }
   }
 
-  async processRss(feedId?: string): Promise<void> {
+  async processRss(feedId?: string, limit?: number): Promise<RssSyncSummary> {
     try {
-      await this.rss.syncFeed(feedId)
+      return await this.rss.syncFeed(feedId, limit)
     } catch (error) {
       this.logger.error(`RSS sync failed: ${errorMessage(error)}`)
       throw error

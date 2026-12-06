@@ -1,6 +1,8 @@
 import { RssFeedKind, RssItemState, TaskState } from '@prisma/client'
 import { z } from 'zod'
 
+import { RSS_SYNC_JOB_ID_PATTERN } from '../jobs/contracts'
+
 function emptyToUndefined(value: unknown): unknown {
   return typeof value === 'string' && value.trim() === '' ? undefined : value
 }
@@ -119,6 +121,17 @@ export const SyncFeedsSchema = z.preprocess(
 )
 
 export type SyncFeedsInput = z.infer<typeof SyncFeedsSchema>
+
+export const RssSyncJobIdParamsSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(256)
+    .regex(RSS_SYNC_JOB_ID_PATTERN, 'Invalid RSS sync job id'),
+})
+
+export type RssSyncJobIdParams = z.infer<typeof RssSyncJobIdParamsSchema>
 
 export const RssItemListQuerySchema = z.object({
   state: z.preprocess(

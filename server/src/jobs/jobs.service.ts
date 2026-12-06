@@ -1,13 +1,22 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common'
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+} from '@nestjs/common'
 import { Queue } from 'bullmq'
 import IORedis from 'ioredis'
+import type { RssSyncSummary } from '../acquisitions/rss.service'
 import { env } from '../common/env'
 import {
   JOB_NAMES,
   QUEUE_NAMES,
+  RSS_SYNC_JOB_ID_PATTERN,
+  rssSyncJobId,
   type AcquireJobData,
   type JobsPort,
   type RssSyncJobData,
+  type RssSyncJobInfo,
   type TranscodeJobData,
 } from './contracts'
 
@@ -37,7 +46,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
   private readonly connection: IORedis
   private readonly acquisition: Queue<AcquireJobData, void, 'acquire'>
   private readonly transcode: Queue<TranscodeJobData, void, 'transcode'>
-  private readonly maintenance: Queue<RssSyncJobData, void, 'rss-sync'>
+  private readonly maintenance: Queue<RssSyncJobData, RssSyncSummary, 'rss-sync'>
 
   constructor() {
     this.connection = new IORedis(env.REDIS_URL, {
@@ -54,9 +63,12 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     this.transcode = new Queue<TranscodeJobData, void, 'transcode'>(QUEUE_NAMES.transcode, {
       connection: this.connection,
     })
-    this.maintenance = new Queue<RssSyncJobData, void, 'rss-sync'>(QUEUE_NAMES.maintenance, {
-      connection: this.connection,
-    })
+    this.maintenance = new Queue<RssSyncJobData, RssSyncSummary, 'rss-sync'>(
+      QUEUE_NAMES.maintenance,
+      {
+        connection: this.connection,
+      },
+    )
   }
 
   get redis(): IORedis {
@@ -98,11 +110,38 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     }
   }
 
-  async enqueueRssSync(feedId?: string): Promise<void> {
+  async enqueueRssSync(feedId?: string, limit?: number): Promise<string> {
+    const jobId = rssSyncJobId(feedId, limit)
+    const data: RssSyncJobData = {}
+    if (feedId !== undefined) data.feedId = feedId
+    if (limit !== undefined) data.limit = limit
+
     try {
-      await this.maintenance.add(JOB_NAMES.rssSync, feedId ? { feedId } : {}, JOB_OPTIONS)
+      return await this.addStableJob(
+        (id) => this.maintenance.getJob(id),
+        (id) =>
+          this.maintenance.add(JOB_NAMES.rssSync, data, { ...JOB_OPTIONS, jobId: id }),
+        jobId,
+      )
     } catch (error) {
       this.queueError('maintenance', error)
+    }
+  }
+
+  async getRssSyncJob(jobId: string): Promise<RssSyncJobInfo | null> {
+    if (!RSS_SYNC_JOB_ID_PATTERN.test(jobId)) {
+      throw new BadRequestException('Invalid RSS sync job id')
+    }
+
+    const job = await this.maintenance.getJob(jobId)
+    if (!job) return null
+
+    const state = await job.getState()
+    return {
+      id: job.id ?? jobId,
+      state,
+      ...(state === 'completed' ? { result: job.returnvalue } : {}),
+      ...(state === 'failed' ? { error: job.failedReason } : {}),
     }
   }
 
@@ -115,14 +154,15 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     findExisting: (jobId: string) => Promise<StableJob | null | undefined>,
     add: (jobId: string) => Promise<unknown>,
     jobId: string,
-  ): Promise<void> {
+  ): Promise<string> {
     const existing = await findExisting(jobId)
     if (existing) {
       const state = await existing.getState()
-      if (state !== 'completed' && state !== 'failed') return
+      if (state !== 'completed' && state !== 'failed') return jobId
       await existing.remove()
     }
     await add(jobId)
+    return jobId
   }
 
   private queueError(queue: string, error: unknown): never {

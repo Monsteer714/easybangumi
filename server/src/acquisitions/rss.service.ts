@@ -368,7 +368,10 @@ interface BodyStream extends AsyncIterable<Buffer | string> {
 }
 
 /** Reads a response stream and stops as soon as the byte cap is exceeded. */
-export async function readBodyWithLimit(source: BodyStream, limit: number): Promise<string> {
+export async function readBodyWithLimitBuffer(
+  source: BodyStream,
+  limit: number,
+): Promise<Buffer> {
   const chunks: Buffer[] = []
   let total = 0
 
@@ -378,16 +381,21 @@ export async function readBodyWithLimit(source: BodyStream, limit: number): Prom
       total += buffer.byteLength
       if (total > limit) {
         source.destroy?.()
-        throw new BadGatewayException('RSS feed is too large')
+        throw new BadGatewayException('Response body is too large')
       }
       chunks.push(buffer)
     }
   } catch (error) {
     if (error instanceof BadGatewayException) throw error
-    throw new BadGatewayException('RSS feed could not be read')
+    throw new BadGatewayException('Response body could not be read')
   }
 
-  return Buffer.concat(chunks).toString('utf8')
+  return Buffer.concat(chunks)
+}
+
+/** Reads a response stream and stops as soon as the byte cap is exceeded. */
+export async function readBodyWithLimit(source: BodyStream, limit: number): Promise<string> {
+  return (await readBodyWithLimitBuffer(source, limit)).toString('utf8')
 }
 
 function headerValue(value: string | string[] | undefined): string | null {
@@ -415,7 +423,10 @@ function isUniqueConstraintError(error: unknown): boolean {
   )
 }
 
-function requestFeed(target: ResolvedHttpUrl): Promise<IncomingMessage> {
+function requestFeed(
+  target: ResolvedHttpUrl,
+  timeoutMs = FETCH_TIMEOUT_MS,
+): Promise<IncomingMessage> {
   const headers = {
     'user-agent': env.BANGUMI_USER_AGENT,
     accept:
@@ -423,7 +434,7 @@ function requestFeed(target: ResolvedHttpUrl): Promise<IncomingMessage> {
     'accept-encoding': 'identity',
   }
   const proxy = proxyUrlFor(target.url)
-  if (proxy) return requestFeedThroughProxy(target, proxy, headers)
+  if (proxy) return requestFeedThroughProxy(target, proxy, headers, timeoutMs)
 
   const send = target.url.protocol === 'https:' ? httpsRequest : httpRequest
   return new Promise((resolve, reject) => {
@@ -433,7 +444,7 @@ function requestFeed(target: ResolvedHttpUrl): Promise<IncomingMessage> {
         method: 'GET',
         headers,
         lookup: createPinnedLookup(target.addresses),
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       },
       resolve,
     )
@@ -450,6 +461,7 @@ function requestFeedThroughProxy(
   target: ResolvedHttpUrl,
   proxy: URL,
   headers: Record<string, string>,
+  timeoutMs: number,
 ): Promise<IncomingMessage> {
   const sendProxy = proxy.protocol === 'https:' ? httpsRequest : httpRequest
   const authorization = proxyAuthorization(proxy)
@@ -467,7 +479,7 @@ function requestFeedThroughProxy(
           method: 'GET',
           path: target.url.toString(),
           headers: { ...headers, host: target.url.host, ...proxyHeaders },
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+          signal: AbortSignal.timeout(timeoutMs),
         },
         resolve,
       )
@@ -492,7 +504,7 @@ function requestFeedThroughProxy(
         responded = true
         reject(error)
       }
-    }, FETCH_TIMEOUT_MS)
+    }, timeoutMs)
 
     const fail = (error: Error | BadGatewayException): void => {
       if (responded) return
@@ -524,7 +536,7 @@ function requestFeedThroughProxy(
       },
       undefined,
     )
-    connect.setTimeout(FETCH_TIMEOUT_MS, () => {
+    connect.setTimeout(timeoutMs, () => {
       const error = new Error('RSS feed proxy connect timed out')
       error.name = 'TimeoutError'
       connect.destroy(error)
@@ -552,7 +564,7 @@ function requestFeedThroughProxy(
             '',
             '',
           ].join('\r\n')
-          tlsSocket?.setTimeout(FETCH_TIMEOUT_MS, () => {
+          tlsSocket?.setTimeout(timeoutMs, () => {
             const error = new Error('RSS feed proxy response timed out')
             error.name = 'TimeoutError'
             tlsSocket?.destroy(error)
@@ -567,6 +579,66 @@ function requestFeedThroughProxy(
     })
     connect.end()
   })
+}
+
+export interface PublicHttpBufferResult {
+  url: string
+  buffer: Buffer
+  contentType: string | null
+}
+
+/**
+ * Fetches a public HTTP(S) resource with DNS validation, redirect checks, and
+ * a hard byte cap. The backend uses this for torrent files so the downloader
+ * never has to reach the feed origin.
+ */
+export async function fetchPublicHttpBuffer(
+  rawUrl: string,
+  options: { maxBytes: number; timeoutMs?: number; label?: string },
+): Promise<PublicHttpBufferResult> {
+  const label = options.label ?? 'URL'
+  let target = await resolvePublicHttpUrl(rawUrl, label)
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const response = await requestFeed(target, options.timeoutMs)
+    const status = response.statusCode ?? 0
+
+    if (status >= 300 && status < 400) {
+      response.resume()
+      const location = headerValue(response.headers.location)
+      if (!location) {
+        throw new BadGatewayException(`${label} redirect is missing a Location header`)
+      }
+      let next: URL
+      try {
+        next = new URL(location, target.url)
+      } catch {
+        throw new BadGatewayException(`${label} redirect is invalid`)
+      }
+      target = await resolvePublicHttpUrl(next.toString(), `${label} redirect`)
+      continue
+    }
+
+    if (status < 200 || status >= 300) {
+      response.resume()
+      throw new BadGatewayException(`${label} request failed with status ${status}`)
+    }
+
+    const declaredLength = Number(headerValue(response.headers['content-length']) ?? 0)
+    if (Number.isFinite(declaredLength) && declaredLength > options.maxBytes) {
+      response.destroy()
+      throw new BadGatewayException(`${label} is too large`)
+    }
+
+    const buffer = await readBodyWithLimitBuffer(response, options.maxBytes)
+    return {
+      url: target.url.toString(),
+      buffer,
+      contentType: headerValue(response.headers['content-type']),
+    }
+  }
+
+  throw new BadGatewayException(`${label} redirected too many times`)
 }
 
 @Injectable()

@@ -21,6 +21,7 @@ import {
   CreateMagnetSchema,
   FeedIdParamsSchema,
   RssItemListQuerySchema,
+  RssSyncJobIdParamsSchema,
   SyncFeedsSchema,
   TaskIdParamsSchema,
   TaskListQuerySchema,
@@ -30,6 +31,7 @@ import {
   type CreateMagnetInput,
   type FeedIdParams,
   type RssItemListQuery,
+  type RssSyncJobIdParams,
   type SyncFeedsInput,
   type TaskIdParams,
   type TaskListQuery,
@@ -86,11 +88,18 @@ export class AcquisitionsController {
   }
 
   @Post('feeds/sync')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.ACCEPTED)
   syncFeed(
     @Body(new ZodValidationPipe(SyncFeedsSchema)) body: SyncFeedsInput,
   ) {
     return this.acquisitions.syncFeed(body.feedId, body.limit)
+  }
+
+  @Get('jobs/:id')
+  getRssSyncJob(
+    @Param(new ZodValidationPipe(RssSyncJobIdParamsSchema)) params: RssSyncJobIdParams,
+  ) {
+    return this.acquisitions.getRssSyncJob(params.id)
   }
 
   @Post('feeds')

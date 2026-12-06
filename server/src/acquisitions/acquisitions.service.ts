@@ -7,7 +7,12 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { Prisma, TaskState, type DownloadTask, type RssFeed } from '@prisma/client'
-import { JOBS_PORT, type JobsPort } from '../jobs/contracts'
+import {
+  JOBS_PORT,
+  rssSyncJobId,
+  type JobsPort,
+  type RssSyncJobInfo,
+} from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
 import type {
   ConfirmMatchInput,
@@ -18,7 +23,7 @@ import type {
   UpdateFeedInput,
 } from './dto'
 import { parseMagnet } from './magnet'
-import { assertPublicHttpUrl, RssService, type RssSyncSummary } from './rss.service'
+import { assertPublicHttpUrl } from './rss.service'
 
 export interface TaskListResult {
   items: DownloadTask[]
@@ -65,6 +70,11 @@ export interface AcquisitionStats {
   feeds: { total: number; active: number }
 }
 
+export interface RssSyncEnqueueResult {
+  jobId: string
+  status: 'queued' | 'existing'
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -84,7 +94,6 @@ export class AcquisitionsService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(JOBS_PORT) private readonly jobs: JobsPort,
-    private readonly rss: RssService,
   ) {}
 
   async createMagnet(input: CreateMagnetInput): Promise<DownloadTask> {
@@ -314,8 +323,28 @@ export class AcquisitionsService {
     return { id, deleted: true }
   }
 
-  syncFeed(feedId?: string, limit?: number): Promise<RssSyncSummary> {
-    return this.rss.syncFeed(feedId, limit)
+  async syncFeed(feedId?: string, limit?: number): Promise<RssSyncEnqueueResult> {
+    if (feedId) {
+      const feed = await this.prisma.rssFeed.findUnique({
+        where: { id: feedId },
+        select: { id: true },
+      })
+      if (!feed) throw new NotFoundException('RSS feed not found')
+    }
+    const jobId = rssSyncJobId(feedId, limit)
+    const existing = await this.jobs.getRssSyncJob(jobId)
+    const queuedJobId = await this.jobs.enqueueRssSync(feedId, limit)
+    const status =
+      existing && existing.state !== 'completed' && existing.state !== 'failed'
+        ? 'existing'
+        : 'queued'
+    return { jobId: queuedJobId, status }
+  }
+
+  async getRssSyncJob(jobId: string): Promise<RssSyncJobInfo> {
+    const job = await this.jobs.getRssSyncJob(jobId)
+    if (!job) throw new NotFoundException('RSS sync job not found')
+    return job
   }
 
   async listRssItems(query: RssItemListQuery): Promise<RssItemListResult> {

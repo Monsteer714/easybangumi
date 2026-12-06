@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
-import { isTaskTorrent, selectTaskTorrent, taskTorrentTag } from './torrent-match'
+import { isTaskTorrent, selectTaskTorrent, taskIdFromTorrent, taskTorrentTag } from './torrent-match'
 
 function torrent(overrides: Partial<QbittorrentTorrent> = {}): QbittorrentTorrent {
   return {
@@ -42,5 +42,10 @@ describe('task torrent matching', () => {
 
   it('uses a task-scoped tag', () => {
     expect(taskTorrentTag('task-1')).toBe('easybangumi:task-1')
+  })
+
+  it('extracts the owning task id from the tag', () => {
+    expect(taskIdFromTorrent(torrent({ tags: 'other, easybangumi:task-1' }))).toBe('task-1')
+    expect(taskIdFromTorrent(torrent({ tags: 'other' }))).toBeNull()
   })
 })

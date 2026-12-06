@@ -27,3 +27,11 @@ export function selectTaskTorrent(
       .sort((left, right) => right.added_on - left.added_on)[0] ?? null
   )
 }
+
+export function taskIdFromTorrent(torrent: QbittorrentTorrent): string | null {
+  const tag = (torrent.tags ?? '')
+    .split(',')
+    .map((value) => value.trim())
+    .find((value) => value.startsWith('easybangumi:'))
+  return tag ? tag.slice('easybangumi:'.length) : null
+}

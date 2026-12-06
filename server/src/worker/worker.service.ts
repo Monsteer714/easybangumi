@@ -10,6 +10,7 @@ export class WorkerService implements OnApplicationShutdown {
   private readonly logger = new Logger(WorkerService.name)
   private readonly workers: Worker[] = []
   private reconcileTimer: ReturnType<typeof setInterval> | null = null
+  private downloadTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(
     private readonly jobs: JobsService,
@@ -77,11 +78,25 @@ export class WorkerService implements OnApplicationShutdown {
       })
     }, 5 * 60_000)
     this.reconcileTimer.unref?.()
+
+    void this.pipeline.reconcileDownloads().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Download reconciliation failed: ${message}`)
+    })
+    this.downloadTimer = setInterval(() => {
+      void this.pipeline.reconcileDownloads().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error)
+        this.logger.warn(`Download reconciliation failed: ${message}`)
+      })
+    }, 60_000)
+    this.downloadTimer.unref?.()
   }
 
   async onApplicationShutdown(): Promise<void> {
     if (this.reconcileTimer) clearInterval(this.reconcileTimer)
+    if (this.downloadTimer) clearInterval(this.downloadTimer)
     this.reconcileTimer = null
+    this.downloadTimer = null
     await Promise.allSettled(this.workers.map((worker) => worker.close()))
   }
 }

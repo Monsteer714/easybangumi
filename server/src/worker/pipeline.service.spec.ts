@@ -147,6 +147,78 @@ describe('downloadStallReason', () => {
 })
 
 describe('PipelineService', () => {
+  it('reconciles dead torrents even without an active acquisition job', async () => {
+    const { pipeline, prisma, qbittorrent } = makePipeline()
+    qbittorrent.isEnabled.mockReturnValue(true)
+    qbittorrent.listTorrents.mockResolvedValue([
+      {
+        hash: 'e'.repeat(40),
+        name: 'dead.mkv',
+        state: 'stalledDL',
+        category: 'easybangumi',
+        save_path: '/downloads',
+        progress: 0,
+        size: 1,
+        downloaded: 0,
+        uploaded: 0,
+        dlspeed: 0,
+        upspeed: 0,
+        eta: 86_400,
+        ratio: 0,
+        num_seeds: 0,
+        num_leechs: 0,
+        added_on: Math.floor(Date.now() / 1_000) - 400,
+        completion_on: 0,
+        tags: 'easybangumi:task-1',
+      },
+    ])
+    prisma.downloadTask.updateMany.mockResolvedValue({ count: 1 })
+
+    await pipeline.reconcileDownloads()
+
+    expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          state: TaskState.FAILED,
+          error: expect.stringMatching(/^TIMEOUT: /),
+        }),
+      }),
+    )
+    expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith('e'.repeat(40), false)
+  })
+
+  it('keeps a dead-looking torrent during its first five minutes', async () => {
+    const { pipeline, prisma, qbittorrent } = makePipeline()
+    qbittorrent.isEnabled.mockReturnValue(true)
+    qbittorrent.listTorrents.mockResolvedValue([
+      {
+        hash: 'f'.repeat(40),
+        name: 'new.mkv',
+        state: 'stalledDL',
+        category: 'easybangumi',
+        save_path: '/downloads',
+        progress: 0,
+        size: 1,
+        downloaded: 0,
+        uploaded: 0,
+        dlspeed: 0,
+        upspeed: 0,
+        eta: 86_400,
+        ratio: 0,
+        num_seeds: 0,
+        num_leechs: 0,
+        added_on: Math.floor(Date.now() / 1_000),
+        completion_on: 0,
+        tags: 'easybangumi:task-1',
+      },
+    ])
+
+    await pipeline.reconcileDownloads()
+
+    expect(prisma.downloadTask.updateMany).not.toHaveBeenCalled()
+    expect(qbittorrent.deleteTorrent).not.toHaveBeenCalled()
+  })
+
   it('fails a stalled torrent and removes it instead of blocking the queue', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))

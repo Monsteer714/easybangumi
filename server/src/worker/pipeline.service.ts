@@ -9,7 +9,7 @@ import { taskTimeoutError } from '../common/task-errors'
 import { JobsService } from '../jobs/jobs.service'
 import { TranscodeService } from '../media/transcode.service'
 import { PrismaService } from '../prisma/prisma.service'
-import { selectTaskTorrent, taskTorrentTag } from './torrent-match'
+import { selectTaskTorrent, taskIdFromTorrent, taskTorrentTag } from './torrent-match'
 
 const VIDEO_EXTENSION = /\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts)$/i
 const DOWNLOAD_POLL_MS = 5_000
@@ -386,6 +386,36 @@ export class PipelineService {
     } catch (error) {
       this.logger.error(`RSS sync failed: ${errorMessage(error)}`)
       throw error
+    }
+  }
+
+  /**
+   * Fails dead torrents even when no acquisition job is currently watching
+   * them. Without this scan, qBittorrent's active slots can stay occupied by
+   * orphaned stalled torrents while worker jobs wait on queuedDL entries.
+   */
+  async reconcileDownloads(): Promise<void> {
+    if (!this.qbittorrent.isEnabled()) return
+    const torrents = await this.qbittorrent.listTorrents()
+    const cutoff = Math.floor((Date.now() - DOWNLOAD_STALL_MS) / 1_000)
+    let failed = 0
+
+    for (const torrent of torrents) {
+      if (torrent.state !== 'stalledDL') continue
+      if (torrent.progress > 0 || torrent.dlspeed > 0 || torrent.num_seeds > 0) continue
+      if (!torrent.added_on || torrent.added_on > cutoff) continue
+      const taskId = taskIdFromTorrent(torrent)
+      if (!taskId) continue
+      await this.failStalledDownload(
+        taskId,
+        torrent.hash,
+        'Torrent has no seeds after 5 minutes',
+      )
+      failed += 1
+    }
+
+    if (failed > 0) {
+      this.logger.warn(`Reconciled ${failed} stalled download(s)`)
     }
   }
 

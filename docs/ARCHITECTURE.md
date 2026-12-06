@@ -129,7 +129,7 @@ flowchart LR
 4. 完成后读取文件列表 → 启发式文件名识别 → 匹配 Bangumi → 落库 → 触发转码任务。
 5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
 
-Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时以及每 5 分钟回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；下载连续 5 分钟无进度会失败并删除 qBittorrent 种子，避免死种长期占用 acquisition 并发槽位。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
+Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时以及每 5 分钟回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；下载连续 5 分钟无进度会失败并删除 qBittorrent 种子。Worker 还会每分钟扫描所有 `easybangumi:*` 种子，即使没有活动的 acquisition job，也会把 5 分钟仍 0 进度/0 seeds 的 `stalledDL` 死种标记为 `TIMEOUT: ...` 并删除，避免死种占满 qBittorrent 活动槽位。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
 
 **放映室**：
 1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。

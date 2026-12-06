@@ -1608,7 +1608,7 @@ export function ManagePage() {
               { icon: Magnet, title: '解析 infohash', desc: 'DHT / Tracker 获取元数据，重复任务直接跳过。' },
               { icon: Download, title: 'qBittorrent 下载', desc: '分类保存到 /downloads，完成后触发 worker。' },
               { icon: Sparkles, title: '文件名识别', desc: '启发式提取番名、季度、集数、字幕组与分辨率。' },
-              { icon: FileVideo, title: 'ffprobe + 转码', desc: '生成单档 HLS；字幕与缩略图字段预留但尚未生成。' },
+              { icon: FileVideo, title: 'ffprobe + 转码', desc: '生成单档 HLS 与 WebVTT 字幕；缩略图字段预留。' },
               { icon: Database, title: 'Bangumi 刮削', desc: '匹配条目、缓存封面、写入排期与分集标题。' },
             ].map((step, index) => {
               const Icon = step.icon

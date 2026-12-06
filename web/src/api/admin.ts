@@ -1,12 +1,14 @@
 import { apiFetch } from './client'
 import type {
   ApiAcquisitionStats,
+  ApiBindRssItemInput,
   ApiConfirmMatchInput,
   ApiCreateFeedInput,
   ApiCreateMagnetInput,
   ApiDeleteTaskResult,
   ApiDownloadTask,
   ApiRssFeed,
+  ApiRssItem,
   ApiRssItemList,
   ApiRssSyncJob,
   ApiRssSyncQueued,
@@ -121,6 +123,27 @@ export function listRssItems(
     query: { ...params },
     signal,
   })
+}
+
+export function bindRssItem(
+  id: string,
+  input: ApiBindRssItemInput,
+  signal?: AbortSignal,
+): Promise<{ item: ApiRssItem; task: ApiDownloadTask }> {
+  return apiFetch<{ item: ApiRssItem; task: ApiDownloadTask }>(
+    `/admin/rss/items/${encodeURIComponent(id)}/bind`,
+    { method: 'POST', json: input, signal },
+  )
+}
+
+export function ignoreRssItem(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ id: string; deleted: true }> {
+  return apiFetch<{ id: string; deleted: true }>(
+    `/admin/rss/items/${encodeURIComponent(id)}`,
+    { method: 'DELETE', signal },
+  )
 }
 
 export function getAcquisitionStats(signal?: AbortSignal): Promise<ApiAcquisitionStats> {

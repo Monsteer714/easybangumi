@@ -26,11 +26,13 @@ import {
 import { Footer } from '../components/Footer'
 import { ApiError } from '../api/client'
 import {
+  bindRssItem,
   confirmMatch,
   createFeed,
   createMagnet,
   getAcquisitionStats,
   getRssSyncJob,
+  ignoreRssItem,
   listFeeds,
   listRssItems,
   listTasks,
@@ -43,6 +45,7 @@ import type {
   ApiDownloadTask,
   ApiRssFeed,
   ApiRssFeedKind,
+  ApiRssItem,
   ApiTaskState,
 } from '../api/types'
 import { useAuth } from '../context/AuthContext'
@@ -163,6 +166,11 @@ export function ManagePage() {
   const [feeds, setFeeds] = useState<FeedView[]>(() => demoFeedViews())
   const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
   const [reviewCount, setReviewCount] = useState(0)
+  const [rssReview, setRssReview] = useState<ApiRssItem[]>([])
+  const [reviewBindings, setReviewBindings] = useState<
+    Record<string, { animeId: string; episode: string }>
+  >({})
+  const [reviewBusy, setReviewBusy] = useState<string | null>(null)
   const [source, setSource] = useState<'demo' | 'api'>('demo')
   const [magnet, setMagnet] = useState('')
   const [feedName, setFeedName] = useState('')
@@ -197,6 +205,7 @@ export function ManagePage() {
     setApiTasks([])
     setStats(null)
     setReviewCount(0)
+    setRssReview([])
     setFeeds(demoFeedViews())
   }, [])
 
@@ -227,12 +236,13 @@ export function ManagePage() {
         loadTasks(),
         listFeeds(controller.signal),
         getAcquisitionStats(controller.signal),
-        listRssItems({ state: 'NEEDS_REVIEW', pageSize: 1 }, controller.signal),
+        listRssItems({ state: 'NEEDS_REVIEW', pageSize: 20 }, controller.signal),
       ])
       if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
       setApiTasks(taskItems)
       setFeeds(feedResult.map(mapApiFeed))
       setStats(statsResult)
+      setRssReview(reviewResult.items)
       setReviewCount(reviewResult.total)
       setSource('api')
     } catch (error) {
@@ -504,6 +514,43 @@ export function ManagePage() {
       handleApiError(error)
     } finally {
       setFeedToggling(null)
+    }
+  }
+
+  const bindReviewItem = async (item: ApiRssItem) => {
+    const binding = reviewBindings[item.id]
+    const animeId = binding?.animeId || item.animeId || ''
+    const episodeNumber = Number(binding?.episode ?? item.episode)
+    if (!animeId) {
+      toast('请选择要绑定的番剧', 'info')
+      return
+    }
+    if (!Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+      toast('请填写正确的集数', 'info')
+      return
+    }
+    setReviewBusy(item.id)
+    try {
+      await bindRssItem(item.id, { animeId, episodeNumber })
+      toast('已绑定并加入下载队列')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setReviewBusy(null)
+    }
+  }
+
+  const ignoreReviewItem = async (item: ApiRssItem) => {
+    setReviewBusy(item.id)
+    try {
+      await ignoreRssItem(item.id)
+      toast('已忽略该 RSS 条目')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setReviewBusy(null)
     }
   }
 
@@ -924,6 +971,81 @@ export function ManagePage() {
               </div>
             ))}
           </div>
+
+          {rssReview.length > 0 && (
+            <div className="rss-review">
+              <div className="rss-review__head">
+                <strong>待审核 RSS 条目</strong>
+                <span>{reviewCount}</span>
+              </div>
+              {rssReview.map((item) => {
+                const binding = reviewBindings[item.id] ?? {
+                  animeId: item.animeId ?? '',
+                  episode: item.episode != null ? String(item.episode) : '',
+                }
+                return (
+                  <div className="rss-review__row" key={item.id}>
+                    <div className="rss-review__meta">
+                      <strong>{item.parsedTitle ?? item.title}</strong>
+                      <span>{item.title}</span>
+                      <small>{item.error}</small>
+                    </div>
+                    <select
+                      className="input"
+                      value={binding.animeId}
+                      onChange={(event) =>
+                        setReviewBindings((prev) => ({
+                          ...prev,
+                          [item.id]: { ...binding, animeId: event.target.value },
+                        }))
+                      }
+                      aria-label={`为 ${item.title} 选择番剧`}
+                    >
+                      <option value="">选择番剧</option>
+                      {items.map((anime) => {
+                        const id = apiIdFor(anime.slug)
+                        return id ? (
+                          <option key={anime.slug} value={id}>
+                            {anime.title}
+                          </option>
+                        ) : null
+                      })}
+                    </select>
+                    <input
+                      className="input rss-review__episode"
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      value={binding.episode}
+                      onChange={(event) =>
+                        setReviewBindings((prev) => ({
+                          ...prev,
+                          [item.id]: { ...binding, episode: event.target.value },
+                        }))
+                      }
+                      aria-label={`为 ${item.title} 填写集数`}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      onClick={() => void bindReviewItem(item)}
+                      disabled={reviewBusy === item.id}
+                    >
+                      绑定
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => void ignoreReviewItem(item)}
+                      disabled={reviewBusy === item.id}
+                    >
+                      忽略
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </section>
 
         <section className="pipeline-panel panel">

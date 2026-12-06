@@ -357,6 +357,11 @@ export interface ApiRssItemList {
   totalPages: number
 }
 
+export interface ApiBindRssItemInput {
+  animeId: string
+  episodeNumber?: number
+}
+
 export interface ApiCreateFeedInput {
   name: string
   url: string

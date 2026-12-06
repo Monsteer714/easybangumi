@@ -631,6 +631,87 @@
   margin-top: 12px;
 }
 
+.rss-review {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.rss-review__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 8px;
+}
+
+.rss-review__head strong {
+  color: var(--text-soft);
+  font-weight: 550;
+}
+
+.rss-review__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 64px auto auto;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.rss-review__row:first-of-type {
+  border-top: 0;
+}
+
+.rss-review__meta {
+  min-width: 0;
+}
+
+.rss-review__meta strong,
+.rss-review__meta span,
+.rss-review__meta small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-review__meta strong {
+  color: var(--text-soft);
+  font-size: 9px;
+  font-weight: 550;
+}
+
+.rss-review__meta span {
+  color: var(--muted-dim);
+  font-size: 7px;
+}
+
+.rss-review__meta small {
+  color: var(--pink);
+  font-size: 7px;
+}
+
+.rss-review__row .input {
+  height: 27px;
+  font-size: 8px;
+}
+
+.rss-review__episode {
+  width: 64px;
+}
+
+@media (max-width: 900px) {
+  .rss-review__row {
+    grid-template-columns: minmax(0, 1fr) 1fr;
+  }
+
+  .rss-review__meta {
+    grid-column: 1 / -1;
+  }
+}
+
 .rss-row {
   display: flex;
   align-items: center;

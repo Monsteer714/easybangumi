@@ -34,6 +34,7 @@ interface MediaWrite {
   height?: number | null
   bitrateKbps?: number | null
   sizeBytes?: bigint | null
+  subtitleTracks?: unknown
 }
 
 interface UpsertCall {
@@ -72,7 +73,19 @@ function createRunner(probe: MediaProbe) {
     vi.fn<(filePath: string) => Promise<MediaProbe>>(async () => probe)
   const runMock =
     vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async () => undefined)
-  return { runner: { probe: probeMock, runFfmpeg: runMock }, probeMock, runMock }
+  const subtitleMock =
+    vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
+      const output = args[args.length - 1]
+      if (!output) throw new Error('missing subtitle output path')
+      await mkdir(dirname(output), { recursive: true })
+      await writeFile(output, 'WEBVTT\n')
+    })
+  return {
+    runner: { probe: probeMock, runFfmpeg: runMock, runSubtitleExtraction: subtitleMock },
+    probeMock,
+    runMock,
+    subtitleMock,
+  }
 }
 
 function videoStream(overrides: Partial<ProbeStream> = {}): ProbeStream {
@@ -101,6 +114,25 @@ function audioStream(overrides: Partial<ProbeStream> = {}): ProbeStream {
     height: null,
     bitrateKbps: 128,
     attachedPic: false,
+    ...overrides,
+  }
+}
+
+function subtitleStream(overrides: Partial<ProbeStream> = {}): ProbeStream {
+  return {
+    index: 2,
+    type: 'subtitle',
+    codec: 'ass',
+    profile: null,
+    pixelFormat: null,
+    width: null,
+    height: null,
+    bitrateKbps: null,
+    attachedPic: false,
+    language: 'zh-Hans',
+    title: '简体',
+    default: false,
+    forced: false,
     ...overrides,
   }
 }
@@ -277,6 +309,73 @@ describe('TranscodeService', () => {
     expect(call.update.error).toContain('ffmpeg died')
   })
 
+  it('extracts internal and external subtitles and defaults simplified internal', async () => {
+    const probe = makeProbe({
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({ index: 2, language: 'zh-Hans', title: '简体' }),
+        subtitleStream({ index: 3, language: 'zh-Hant', title: '繁體' }),
+      ],
+    })
+    const { runner, subtitleMock } = createRunner(probe)
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mp4')
+    await writeFile(sourcePath, 'source')
+    await writeFile(join(downloadRoot, 'episode.zh-Hans.srt'), 'external subtitle')
+
+    await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+
+    const tracks = lastUpsert(prisma).update.subtitleTracks as Array<Record<string, unknown>>
+    expect(tracks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          src: `subtitles/${ANIME_ID}/${EPISODE_ID}/internal-2.vtt`,
+          language: 'zh-Hans',
+          source: 'internal',
+          default: true,
+        }),
+        expect.objectContaining({
+          src: `subtitles/${ANIME_ID}/${EPISODE_ID}/internal-3.vtt`,
+          language: 'zh-Hant',
+          source: 'internal',
+          default: false,
+        }),
+        expect.objectContaining({
+          src: `subtitles/${ANIME_ID}/${EPISODE_ID}/external-0.vtt`,
+          language: 'zh-Hans',
+          source: 'external',
+          default: false,
+        }),
+      ]),
+    )
+    expect(subtitleMock).toHaveBeenCalledTimes(3)
+    await expect(
+      access(join(mediaRoot, 'subtitles', ANIME_ID, EPISODE_ID, 'internal-2.vtt')),
+    ).resolves.toBeUndefined()
+  })
+
+  it('ignores bitmap subtitle streams', async () => {
+    const probe = makeProbe({
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({ codec: 'hdmv_pgs_subtitle', language: 'zh-Hans' }),
+      ],
+    })
+    const { runner, subtitleMock } = createRunner(probe)
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mp4')
+    await writeFile(sourcePath, 'source')
+
+    await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+
+    expect(subtitleMock).not.toHaveBeenCalled()
+    expect(lastUpsert(prisma).update.subtitleTracks).toEqual([])
+  })
+
   it('copies a direct-play source into MEDIA_ROOT and records READY', async () => {
     const { runner, runMock } = createRunner(makeProbe())
     const { prisma, service } = buildService(runner)
@@ -358,8 +457,13 @@ describe('TranscodeService', () => {
     await expect(stat(join(mediaRoot, 'hls', ANIME_ID, EPISODE_ID, 'segment_00000.ts'))).resolves.toBeTruthy()
   })
 
-  it('preserves previously published HLS when a retry fails', async () => {
-    const { runner, runMock } = createRunner(makeProbe({ formatName: 'matroska,webm' }))
+  it('preserves previously published HLS and subtitles when a retry fails', async () => {
+    const { runner, runMock } = createRunner(
+      makeProbe({
+        formatName: 'matroska,webm',
+        streams: [videoStream(), audioStream(), subtitleStream()],
+      }),
+    )
     runMock.mockRejectedValue(new Error('retry failed'))
     const { prisma, service } = buildService(runner)
     prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
@@ -368,6 +472,9 @@ describe('TranscodeService', () => {
     await mkdir(priorDir, { recursive: true })
     await writeFile(join(priorDir, 'master.m3u8'), '#EXTM3U\n# previous\n')
     await writeFile(join(priorDir, 'segment_00000.ts'), 'previous-segment')
+    const priorSubtitleDir = join(mediaRoot, 'subtitles', ANIME_ID, EPISODE_ID)
+    await mkdir(priorSubtitleDir, { recursive: true })
+    await writeFile(join(priorSubtitleDir, 'old.vtt'), 'WEBVTT\n')
     prisma.mediaSource.findUnique.mockResolvedValue({
       id: 'media-1',
       episodeId: EPISODE_ID,
@@ -387,6 +494,7 @@ describe('TranscodeService', () => {
     await expect(readFile(join(priorDir, 'segment_00000.ts'), 'utf8')).resolves.toBe(
       'previous-segment',
     )
+    await expect(readFile(join(priorSubtitleDir, 'old.vtt'), 'utf8')).resolves.toBe('WEBVTT\n')
     expect(prisma.mediaSource.update).toHaveBeenCalledWith({
       where: { episodeId: EPISODE_ID },
       data: {
@@ -395,6 +503,47 @@ describe('TranscodeService', () => {
       },
     })
     await expect(readdir(join(mediaRoot, 'hls', ANIME_ID))).resolves.toEqual([EPISODE_ID])
+  })
+
+  it('rejects an external subtitle symlink that escapes the download root', async () => {
+    const { runner, subtitleMock } = createRunner(makeProbe())
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mp4')
+    await writeFile(sourcePath, 'source')
+    const secret = join(root, 'secret.srt')
+    await writeFile(secret, 'SECRET')
+    await symlink(secret, join(downloadRoot, 'episode.zh-Hans.srt'))
+
+    await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+
+    expect(subtitleMock).not.toHaveBeenCalled()
+    expect(lastUpsert(prisma).update.subtitleTracks).toEqual([])
+  })
+
+  it('copies a .vtt sidecar without invoking ffmpeg', async () => {
+    const { runner, subtitleMock } = createRunner(makeProbe())
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mp4')
+    await writeFile(sourcePath, 'source')
+    await writeFile(join(downloadRoot, 'episode.zh-Hans.vtt'), 'WEBVTT\n\n00:01.000 --> 00:02.000\nhi\n')
+
+    await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+
+    expect(subtitleMock).not.toHaveBeenCalled()
+    const tracks = lastUpsert(prisma).update.subtitleTracks as Array<Record<string, unknown>>
+    expect(tracks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'external', language: 'zh-Hans', format: 'vtt' }),
+      ]),
+    )
+    await expect(
+      readFile(
+        join(mediaRoot, 'subtitles', ANIME_ID, EPISODE_ID, 'external-0.vtt'),
+        'utf8',
+      ),
+    ).resolves.toContain('WEBVTT')
   })
 
   it('serializes concurrent transcode attempts for the same episode', async () => {

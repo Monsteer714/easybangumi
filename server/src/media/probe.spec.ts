@@ -142,4 +142,30 @@ describe('parseProbeJson', () => {
     expect(probe.sizeBytes).toBeNull()
     expect(probe.streams).toEqual([])
   })
+
+  it('reads subtitle language, title, and dispositions', () => {
+    const probe = parseProbeJson(
+      JSON.stringify({
+        format: { format_name: 'matroska,webm' },
+        streams: [
+          {
+            index: 2,
+            codec_type: 'subtitle',
+            codec_name: 'ass',
+            tags: { language: 'zh-Hans', title: '简体' },
+            disposition: { default: 1, forced: 0 },
+          },
+        ],
+      }),
+    )
+
+    expect(probe.streams[0]).toMatchObject({
+      type: 'subtitle',
+      codec: 'ass',
+      language: 'zh-hans',
+      title: '简体',
+      default: true,
+      forced: false,
+    })
+  })
 })

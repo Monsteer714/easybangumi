@@ -12,14 +12,39 @@ import {
   rm,
   stat,
 } from 'node:fs/promises'
-import { extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  posix,
+  relative,
+  resolve,
+  sep,
+} from 'node:path'
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
 import { env } from '../common/env'
 import { PrismaService } from '../prisma/prisma.service'
 import { MediaService } from './media.service'
 import { probeMedia, type MediaProbe, type ProbeStream } from './probe'
+import {
+  applyDefaultSubtitle,
+  externalSubtitleFiles,
+  externalSubtitleLanguage,
+  isBitmapSubtitleCodec,
+  isTextSubtitleCodec,
+  normalizeSubtitleLanguage,
+  subtitleLabel,
+  type SubtitleTrack,
+} from './subtitles'
 
 const TRANSCODE_TIMEOUT_MS = 2 * 60 * 60 * 1_000
+const SUBTITLE_TIMEOUT_MS = 60_000
+const SUBTITLE_BUDGET_MS = 3 * 60_000
+const SUBTITLE_MAX_EXTERNAL_BYTES = 20 * 1024 * 1024
+const MAX_SUBTITLE_TRACKS = 8
 const STDERR_LIMIT = 8_192
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/
 const SAFE_EXTENSION = /^\.[a-z0-9]{1,8}$/
@@ -40,6 +65,7 @@ export interface TranscodeResult {
 export interface MediaProcessRunner {
   probe(filePath: string): Promise<MediaProbe>
   runFfmpeg(args: string[], timeoutMs: number): Promise<void>
+  runSubtitleExtraction(args: string[], timeoutMs: number): Promise<void>
 }
 
 export const MEDIA_PROCESS_RUNNER = Symbol('MEDIA_PROCESS_RUNNER')
@@ -116,6 +142,16 @@ async function canonicalRoot(root: string): Promise<string> {
 interface AllowedRoots {
   mediaRoot: string
   roots: string[]
+}
+
+interface PreparedSubtitles {
+  tracks: SubtitleTrack[]
+  tempDir: string | null
+  targetDir: string | null
+}
+
+function emptyPreparedSubtitles(): PreparedSubtitles {
+  return { tracks: [], tempDir: null, targetDir: null }
 }
 
 async function allowedRoots(): Promise<AllowedRoots> {
@@ -284,6 +320,10 @@ export class FfmpegRunner implements MediaProcessRunner {
   runFfmpeg(args: string[], timeoutMs: number): Promise<void> {
     return runProcess(env.FFMPEG_PATH, args, timeoutMs)
   }
+
+  runSubtitleExtraction(args: string[], timeoutMs: number): Promise<void> {
+    return runProcess(env.FFMPEG_PATH, args, timeoutMs)
+  }
 }
 
 @Injectable()
@@ -339,20 +379,30 @@ export class TranscodeService {
 
     let outputDir: string | null = null
     let copiedFile: string | null = null
+    let preparedSubtitles = emptyPreparedSubtitles()
     try {
       const probe = await this.runner.probe(sourcePath)
       const mode = chooseMode(probe)
       const metadata = mediaMetadata(probe)
+      preparedSubtitles = await this.prepareSubtitles(
+        sourcePath,
+        probe,
+        animeId,
+        episodeId,
+        roots,
+      )
 
       if (mode === 'direct') {
         if (isInside(roots.mediaRoot, sourcePath)) {
           const directPath = toPosixPath(relative(roots.mediaRoot, sourcePath))
           const fileStat = await stat(sourcePath)
+          await this.publishSubtitles(preparedSubtitles)
           await this.media.markReady(episodeId, {
             hlsPath: null,
             directPath,
             ...metadata,
             sizeBytes: BigInt(fileStat.size),
+            subtitleTracks: preparedSubtitles.tracks as unknown as Prisma.InputJsonValue,
           })
           return { state: 'READY', directPath }
         }
@@ -372,11 +422,13 @@ export class TranscodeService {
         copiedFile = null
 
         const directPath = toPosixPath(relative(roots.mediaRoot, destination))
+        await this.publishSubtitles(preparedSubtitles)
         await this.media.markReady(episodeId, {
           hlsPath: null,
           directPath,
           ...metadata,
           sizeBytes: BigInt(fileStat.size),
+          subtitleTracks: preparedSubtitles.tracks as unknown as Prisma.InputJsonValue,
         })
         return { state: 'READY', directPath }
       }
@@ -395,22 +447,184 @@ export class TranscodeService {
       outputDir = null
 
       const hlsPath = posix.join('hls', animeId, episodeId, 'master.m3u8')
+      await this.publishSubtitles(preparedSubtitles)
       await this.media.markReady(episodeId, {
         hlsPath,
         directPath: null,
         ...metadata,
         sizeBytes: BigInt(sizeBytes),
+        subtitleTracks: preparedSubtitles.tracks as unknown as Prisma.InputJsonValue,
       })
       return { state: 'READY', hlsPath }
     } catch (error) {
       if (outputDir) await removeQuietly(outputDir)
       if (copiedFile) await removeQuietly(copiedFile)
+      if (preparedSubtitles.tempDir) await removeQuietly(preparedSubtitles.tempDir)
       try {
         await this.media.markFailed(episodeId, error)
       } catch (markError) {
         const detail = markError instanceof Error ? markError.message : String(markError)
         this.logger.error(`Failed to mark episode ${episodeId} as FAILED: ${detail}`)
       }
+      throw error
+    }
+  }
+
+  private async prepareSubtitles(
+    sourcePath: string,
+    probe: MediaProbe,
+    animeId: string,
+    episodeId: string,
+    roots: AllowedRoots,
+  ): Promise<PreparedSubtitles> {
+    const startedAt = Date.now()
+    const streams = probe.streams.filter((stream) => stream.type === 'subtitle')
+    const internal = streams
+      .filter((stream) => isTextSubtitleCodec(stream.codec))
+      .slice(0, MAX_SUBTITLE_TRACKS)
+    const bitmap = streams.filter((stream) => isBitmapSubtitleCodec(stream.codec))
+    if (bitmap.length > 0) {
+      this.logger.warn(
+        `Ignoring ${bitmap.length} bitmap subtitle stream(s) for episode ${episodeId}`,
+      )
+    }
+
+    const sourceDir = dirname(sourcePath)
+    const baseStem = basename(sourcePath, extname(sourcePath))
+    let files: string[] = []
+    try {
+      files = await readdir(sourceDir)
+    } catch {
+      // External subtitles are optional; a missing directory is handled below.
+    }
+    const external = externalSubtitleFiles(baseStem, files).slice(0, MAX_SUBTITLE_TRACKS)
+
+    if (internal.length === 0 && external.length === 0) return emptyPreparedSubtitles()
+
+    const subtitleRoot = join(roots.mediaRoot, 'subtitles', animeId)
+    await mkdir(subtitleRoot, { recursive: true })
+    const outputDir = await mkdtemp(join(subtitleRoot, `.${episodeId}-`))
+    await chmod(outputDir, 0o755)
+    const tracks: SubtitleTrack[] = []
+
+    try {
+      for (const stream of internal) {
+        if (Date.now() - startedAt > SUBTITLE_BUDGET_MS) {
+          this.logger.warn(`Subtitle extraction budget exhausted for episode ${episodeId}`)
+          break
+        }
+        const name = `internal-${stream.index}.vtt`
+        const output = join(outputDir, name)
+        try {
+          await this.runner.runSubtitleExtraction(
+            [
+              '-y',
+              '-i',
+              sourcePath,
+              '-map',
+              `0:${stream.index}`,
+              '-c:s',
+              'webvtt',
+              '-f',
+              'webvtt',
+              output,
+            ],
+            SUBTITLE_TIMEOUT_MS,
+          )
+          await access(output)
+          const language = normalizeSubtitleLanguage(stream.language, stream.title)
+          tracks.push({
+            src: posix.join('subtitles', animeId, episodeId, name),
+            label: subtitleLabel(language, 'internal', stream.title),
+            language,
+            default: false,
+            forced: stream.forced === true,
+            kind: 'subtitles',
+            source: 'internal',
+            format: 'vtt',
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          this.logger.warn(
+            `Subtitle stream ${stream.index} extraction failed for episode ${episodeId}: ${message}`,
+          )
+        }
+      }
+
+      let externalIndex = 0
+      for (const file of external) {
+        if (Date.now() - startedAt > SUBTITLE_BUDGET_MS) {
+          this.logger.warn(`Subtitle extraction budget exhausted for episode ${episodeId}`)
+          break
+        }
+        const sidecarPath = join(sourceDir, file.name)
+        const source = await realpath(sidecarPath).catch(() => null)
+        if (!source || !roots.roots.some((root) => isInside(root, source))) {
+          this.logger.warn(
+            `Skipping external subtitle outside allowed roots for episode ${episodeId}: ${file.name}`,
+          )
+          continue
+        }
+        const name = `external-${externalIndex}.vtt`
+        externalIndex += 1
+        const output = join(outputDir, name)
+        try {
+          const fileStat = await stat(source)
+          if (fileStat.size <= 0 || fileStat.size > SUBTITLE_MAX_EXTERNAL_BYTES) continue
+          if (extname(file.name).toLowerCase() === '.vtt') {
+            await copyFile(source, output)
+          } else {
+            await this.runner.runSubtitleExtraction(
+              ['-y', '-i', source, '-c:s', 'webvtt', '-f', 'webvtt', output],
+              SUBTITLE_TIMEOUT_MS,
+            )
+          }
+          await access(output)
+          const language = externalSubtitleLanguage(file.token)
+          tracks.push({
+            src: posix.join('subtitles', animeId, episodeId, name),
+            label: subtitleLabel(language, 'external', file.token),
+            language,
+            default: false,
+            forced: file.forced,
+            kind: 'subtitles',
+            source: 'external',
+            format: 'vtt',
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          this.logger.warn(
+            `External subtitle ${file.name} failed for episode ${episodeId}: ${message}`,
+          )
+        }
+      }
+
+      if (tracks.length === 0) {
+        await removeQuietly(outputDir)
+        return emptyPreparedSubtitles()
+      }
+      return {
+        tracks: applyDefaultSubtitle(tracks),
+        tempDir: outputDir,
+        targetDir: join(subtitleRoot, episodeId),
+      }
+    } catch (error) {
+      await removeQuietly(outputDir)
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Subtitle extraction failed for episode ${episodeId}: ${message}`)
+      return emptyPreparedSubtitles()
+    }
+  }
+
+  private async publishSubtitles(prepared: PreparedSubtitles): Promise<void> {
+    if (!prepared.tempDir || !prepared.targetDir) return
+    const tempDir = prepared.tempDir
+    try {
+      await publishDirectory(tempDir, prepared.targetDir)
+      prepared.tempDir = null
+    } catch (error) {
+      await removeQuietly(tempDir)
+      prepared.tempDir = null
       throw error
     }
   }

@@ -192,7 +192,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | `anime.seed.json` | `GET /api/anime` | 默认只读 API；seed 仅在 demo 模式启用 |
 | `LibraryContext` + localStorage | `GET/PUT /api/library` | 追番状态服务端为准；进度本地优先并写回，逐集历史未读取 |
 | `useRoomSync` BroadcastChannel | Socket.IO 事件 | 保留 `notifyPlay/Pause/Seek` 同构接口；前端尚未接入 |
-| `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 默认只播放 API 片源；demo 模式才加载示例流；字幕/trickplay 字段预留，尚未生成 |
+| `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 默认只播放 API 片源；demo 模式才加载示例流；文本字幕已生成，trickplay 字段预留 |
 | 搜索使用本地过滤 | `GET /api/search?q=` | 数据量大后交给 Postgres `pg_trgm` |
 | 入库模拟任务 | `POST /api/admin/acquisitions` | 轮询更新任务（SSE 未实现） |
 
@@ -208,13 +208,13 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 - HLS 使用 **2 秒分片**，与放映室纠偏粒度和 seek 体验平衡。
 - `hls.js` 动态加载，首屏不背 600KB 播放器包。
 - 源站支持 Range；Caddy 直接发文件，Node 不参与字节流。
-- 字幕（目标）：优先 ASS 转 WebVTT 作为通用轨；保留 ASS 原轨，用 JASSUB（libass WASM）渲染特效字幕。
+- 字幕（第一版）：内挂 ASS/SRT/WebVTT 与外挂同名字幕统一转 WebVTT，默认顺序为简中内挂 → 简中外挂 → 繁中内挂 → 繁中外挂；ASS 特效会简化为普通文本，PGS/VobSub 等图形字幕直接忽略。外挂字幕按 ffmpeg 默认编码读取，GBK/GB18030 自动探测尚未实现。播放器设置菜单可关闭或切换字幕轨。
 - 缩略图预览（目标）：ffmpeg 每 10 秒抽帧生成雪碧图 + WebVTT，播放器 hover 显示。
 - 移动端：`playsInline`、点击视频显隐控制条、双击全屏。
 - 快捷键：`Space/K` 播放暂停、`←/→` 5s、`↑/↓` 音量、`F` 全屏、`M` 静音。
 - 断点续播：本地进度优先，登录后合并服务端最新进度；`>95%` 则从 0 开始，播完自动标记已看。逐集历史读取尚未实现。
 
-> 当前实现未生成字幕轨、trickplay 缩略图或雪碧图；播放器只消费单一 HLS 或直连 MP4 源。
+> 当前已生成文本字幕轨；trickplay 缩略图和雪碧图仍未生成。图形字幕不转写、不烧录。
 
 ---
 
@@ -533,7 +533,7 @@ flowchart TD
 
 - 原片保留与 HLS 清理策略尚未实现；当前没有自动清理定时任务。
 
-当前 worker 实际输出 `hls/{animeId}/{episodeId}/master.m3u8` + `segment_*.ts`，只有单一 HLS 档位；上面的 `1080p/`、`720p/`、字幕和雪碧图目录是目标结构，尚未生成。
+当前 worker 实际输出 `hls/{animeId}/{episodeId}/master.m3u8` + `segment_*.ts`，只有单一 HLS 档位；字幕输出到 `subtitles/{animeId}/{episodeId}/*.vtt`。上面的 `1080p/`、`720p/` 和雪碧图目录是目标结构，尚未生成。
 
 - 所有路径来自数据库 ID，**永远不用用户提交的文件名拼路径**。
 
@@ -590,6 +590,7 @@ sequenceDiagram
 
 - 文件名启发式解析失败时不要把文件名直接当标题；标记 `NEEDS_REVIEW`，前端展示候选。
 - 置信度 <0.8 的条目不自动入库，避免把“第二季 第 10 话”挂到第一季。
+- 手动磁力链没有 RSS 预绑定，下载完成后走与 RSS 相同的 `CatalogImportService.resolveByTitle({allowImport:true})` 回退：自动搜索/导入 Bangumi 条目、刮削封面与分集、`ensureEpisode` 后预绑定并转码。回退失败或置信度不足才进入 `NEEDS_REVIEW`。
 - 同一个 infohash 只允许一个任务；重复提交直接返回已有任务。
 - 任务状态：`QUEUED → SCRAPING → DOWNLOADING → IDENTIFYING → TRANSCODING → READY / FAILED / NEEDS_REVIEW`。
 
@@ -648,7 +649,7 @@ ffprobe
   - 单档 `libx264 -preset veryfast -crf 21`；
   - 音频 AAC 128kbps，保留默认音轨。
 - 转码并发 `TRANSCODE_CONCURRENCY` 建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。下载并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3），不占用转码 CPU；qBittorrent 的 `max_active_downloads` 应不小于该值，其余下载会进入 `queuedDL` 等待，不会被 worker 判为死种。
-- 字幕：未实现提取、WebVTT 转换或 JASSUB 渲染；`subtitleTracks` 字段预留。
+- 字幕：内挂 ASS/SRT/WebVTT 与外挂同名字幕转为 WebVTT，输出到 `subtitles/{animeId}/{episodeId}/*.vtt`；只转换文本字幕，PGS/VobSub 等图形字幕忽略。外挂字幕按 ffmpeg 默认编码读取，GBK/GB18030 自动探测未实现；暂不支持 JASSUB 特效渲染和字幕延迟微调。媒体输出成功后才发布字幕目录，失败重试保留旧字幕。
 - 缩略图：未实现 trickplay/雪碧图；`trickplayPath` 字段预留。
 - 转码完成写 `MediaSource.state=READY`，并把 `hlsPath` 或 `directPath` 返回前端。
 
@@ -990,7 +991,8 @@ fanyu.example.com {
 - [x] BullMQ Worker、任务状态轮询（SSE 未实现）
 - [x] RSS 订阅与自动下载（15 分钟调度；Mikan 真实订阅单条验证，批量/聚合规模未验证）
 - [x] ffmpeg HLS 流水线（单档；直连仅兼容 MP4/H.264/AAC）
-- [ ] 字幕提取、trickplay/雪碧图（字段预留，尚未生成）
+- [x] 文本字幕提取与 WebVTT 转换（内挂/外挂；图形字幕忽略，GBK 探测未实现）
+- [ ] trickplay/雪碧图（字段预留，尚未生成）
 - [ ] 原片/HLS 定时清理（仅有 cleanup job 常量，未排程）
 
 ### Phase 3 · 放映室与打磨（约 1 周）
@@ -1018,7 +1020,7 @@ fanyu.example.com {
 | --- | --- | --- |
 | 路由与页面骨架 | `web/src/App.tsx`、`pages/` | 保持 |
 | 设计系统 | `web/src/styles/*.css` | 保持 |
-| 播放器 | `web/src/components/player/VideoPlayer.tsx` | 已接 API 播放源；字幕/trickplay 未生成 |
+| 播放器 | `web/src/components/player/VideoPlayer.tsx` | 已接 API 播放源；文本字幕已生成并可切换，trickplay 未生成 |
 | 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 弹幕接口化后可接 WebSocket |
 | 同步逻辑 | `web/src/lib/useRoomSync.ts` | BroadcastChannel（Socket.IO 后端已实现，前端待接入） |
 | 追番/进度 | `web/src/context/LibraryContext.tsx` | 追番状态 API + 乐观更新；进度本地优先 + API 写回，逐集历史未读取 |

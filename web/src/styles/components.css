@@ -1105,6 +1105,48 @@
   font-weight: 700;
 }
 
+.player__menu-section--subtitles {
+  padding-top: 9px;
+  margin-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.player__subtitle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.player__subtitle-list button {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: left;
+}
+
+.player__subtitle-list button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.player__subtitle-list button.is-active {
+  color: #240b14;
+  background: var(--pink);
+  font-weight: 700;
+}
+
+.player__menu-empty {
+  display: block;
+  color: var(--muted-dim);
+  font-size: 9px;
+}
+
 .player__menu-row {
   display: flex;
   align-items: center;

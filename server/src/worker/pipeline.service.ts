@@ -5,6 +5,7 @@ import { TaskState } from '@prisma/client'
 import { QbittorrentService, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
 import { IdentifyService } from '../acquisitions/identify.service'
 import { RssService, type RssSyncSummary } from '../acquisitions/rss.service'
+import { CatalogImportService } from '../catalog/catalog-import.service'
 import { taskTimeoutError } from '../common/task-errors'
 import { JobsService } from '../jobs/jobs.service'
 import { TranscodeService } from '../media/transcode.service'
@@ -120,6 +121,7 @@ export class PipelineService {
     private readonly prisma: PrismaService,
     private readonly qbittorrent: QbittorrentService,
     private readonly identify: IdentifyService,
+    private readonly catalog: CatalogImportService,
     private readonly transcode: TranscodeService,
     private readonly rss: RssService,
     private readonly jobs: JobsService,
@@ -224,49 +226,93 @@ export class PipelineService {
         return
       }
 
+      const fallbackTitle = task.title.startsWith('Magnet ') ? undefined : task.title
       const match = await this.identify.identify(video.name, {
         // A review retry must re-identify without biasing the search toward
         // the tentative match that a human has not confirmed yet.
         animeId: task.needsReview ? undefined : task.animeId ?? undefined,
-        title: task.title,
+        title: fallbackTitle,
       })
 
-      if (match.animeId && match.episodeNumber != null) {
-        const episode = await this.prisma.episode.findUnique({
+      let animeId = match.animeId
+      let episodeNumber = match.episodeNumber
+      let confidence = match.confidence
+      let matchNeedsReview = match.needsReview
+      let episodeId: string | null = null
+      let importedFromBangumi = false
+
+      if (animeId && episodeNumber != null) {
+        const existing = await this.prisma.episode.findUnique({
           where: {
-            animeId_number: { animeId: match.animeId, number: match.episodeNumber },
+            animeId_number: { animeId, number: episodeNumber },
           },
           select: { id: true },
         })
-        if (episode) {
-          const auto =
-            !task.needsReview &&
-            match.confidence >= AUTO_MATCH_THRESHOLD &&
-            !match.needsReview
-          await this.prisma.downloadTask.update({
-            where: { id: task.id },
-            data: {
-              animeId: match.animeId,
-              episodeId: episode.id,
-              matchedEpisode: match.episodeNumber,
-              matchConfidence: match.confidence,
-              matchSource: 'HEURISTIC',
-              needsReview: !auto,
-              fileName: video.name,
-              savePath: sourcePath,
-              ...(auto
-                ? {}
-                : {
-                    state: TaskState.NEEDS_REVIEW,
-                    error: 'Match needs review before transcoding',
-                  }),
-            },
-          })
-          if (auto) {
-            await this.startTranscode(task.id, episode.id, sourcePath)
-          }
-          return
+        if (existing) {
+          episodeId = existing.id
+        } else {
+          const ensured = await this.catalog.ensureEpisode(animeId, episodeNumber)
+          episodeId = ensured.id
         }
+      }
+
+      // Manual magnets have no RSS pre-binding. Fall back to the same Bangumi
+      // resolve/import path used by aggregate feeds so a new title is scraped
+      // and bound automatically instead of always landing in review.
+      if (!episodeId) {
+        const parsed = this.identify.parseReleaseName(video.name, fallbackTitle)
+        if (parsed.title && parsed.episode != null) {
+          try {
+            const resolved = await this.catalog.resolveByTitle(parsed.title, {
+              allowImport: true,
+              year: parsed.year,
+              season: parsed.season,
+            })
+            if (resolved) {
+              const ensured = await this.catalog.ensureEpisode(
+                resolved.animeId,
+                parsed.episode,
+              )
+              animeId = resolved.animeId
+              episodeNumber = parsed.episode
+              confidence = resolved.confidence
+              matchNeedsReview = false
+              episodeId = ensured.id
+              importedFromBangumi = true
+            }
+          } catch (error) {
+            this.logger.warn(
+              `Bangumi auto-import failed for task ${task.id}: ${errorMessage(error)}`,
+            )
+          }
+        }
+      }
+
+      if (animeId && episodeId && episodeNumber != null) {
+        const auto =
+          !matchNeedsReview &&
+          confidence >= AUTO_MATCH_THRESHOLD &&
+          (!task.needsReview || importedFromBangumi)
+        await this.prisma.downloadTask.update({
+          where: { id: task.id },
+          data: {
+            title: task.title.startsWith('Magnet ') ? video.name : task.title,
+            animeId,
+            episodeId,
+            matchedEpisode: episodeNumber,
+            matchConfidence: confidence,
+            matchSource: 'HEURISTIC',
+            needsReview: !auto,
+            fileName: video.name,
+            savePath: sourcePath,
+            error: auto ? null : 'Match needs review before transcoding',
+            ...(auto ? {} : { state: TaskState.NEEDS_REVIEW }),
+          },
+        })
+        if (auto) {
+          await this.startTranscode(task.id, episodeId, sourcePath)
+        }
+        return
       }
 
       await this.prisma.downloadTask.update({

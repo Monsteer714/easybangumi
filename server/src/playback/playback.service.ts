@@ -133,6 +133,12 @@ export function normalizeSubtitleTracks(value: unknown): SubtitleTrackView[] {
     if (typeof record.default === 'boolean') track.default = record.default
     if (typeof record.forced === 'boolean') track.forced = record.forced
     if (typeof record.kind === 'string' && record.kind.trim()) track.kind = record.kind
+    if (record.source === 'internal' || record.source === 'external') {
+      track.source = record.source
+    }
+    if (typeof record.format === 'string' && record.format.trim()) {
+      track.format = record.format
+    }
     tracks.push(track)
   }
   return tracks

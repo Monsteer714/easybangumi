@@ -26,6 +26,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import type Hls from 'hls.js'
+import type { ApiSubtitleTrack } from '../../api/types'
 import type { DanmakuItem } from '../../types'
 import { clamp, cx, formatTime } from '../../lib/format'
 import { DanmakuLayer } from './DanmakuLayer'
@@ -57,10 +58,12 @@ interface VideoPlayerProps {
   syncBadge?: ReactNode
   sourceLabel?: string
   qualityLabel?: string
+  subtitles?: ApiSubtitleTrack[]
   hideResumeHint?: boolean
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
+const EMPTY_SUBTITLES: ApiSubtitleTrack[] = []
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
   {
@@ -82,6 +85,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     syncBadge,
     sourceLabel,
     qualityLabel,
+    subtitles = EMPTY_SUBTITLES,
     hideResumeHint = false,
   },
   ref,
@@ -108,6 +112,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [error, setError] = useState(false)
   const [ended, setEnded] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [selectedSubtitle, setSelectedSubtitle] = useState<string | null>(
+    () => subtitles.find((track) => track.default)?.src ?? subtitles[0]?.src ?? null,
+  )
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
@@ -330,6 +337,36 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [playing, settingsOpen, activity])
 
   useEffect(() => {
+    setSelectedSubtitle((current) => {
+      if (current && subtitles.some((track) => track.src === current)) return current
+      return subtitles.find((track) => track.default)?.src ?? subtitles[0]?.src ?? null
+    })
+  }, [subtitles])
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+
+    const apply = () => {
+      const textTracks = video.textTracks
+      for (let index = 0; index < textTracks.length; index += 1) {
+        const track = textTracks[index]
+        if (!track) continue
+        const source = subtitles[index]?.src
+        track.mode = source && source === selectedSubtitle ? 'showing' : 'disabled'
+      }
+    }
+
+    apply()
+    const timer = window.setTimeout(apply, 0)
+    video.addEventListener('loadedmetadata', apply)
+    return () => {
+      window.clearTimeout(timer)
+      video.removeEventListener('loadedmetadata', apply)
+    }
+  }, [selectedSubtitle, subtitles, src])
+
+  useEffect(() => {
     const onFullscreen = () => {
       setIsFullscreen(document.fullscreenElement === wrapRef.current)
     }
@@ -499,7 +536,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         preload="metadata"
         aria-label={title}
         onClick={togglePlay}
-      />
+      >
+        {subtitles.map((track, index) => (
+          <track
+            key={track.src}
+            kind="subtitles"
+            src={track.src}
+            srcLang={track.language ?? track.lang ?? 'und'}
+            label={track.label ?? `字幕 ${index + 1}`}
+            default={track.default}
+          />
+        ))}
+      </video>
 
       <DanmakuLayer
         items={danmaku}
@@ -738,6 +786,34 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                       </button>
                     ))}
                   </div>
+                </div>
+                <div className="player__menu-section player__menu-section--subtitles">
+                  <span className="player__menu-label">字幕</span>
+                  {subtitles.length > 0 ? (
+                    <div className="player__subtitle-list">
+                      <button
+                        type="button"
+                        className={cx(selectedSubtitle === null && 'is-active')}
+                        onClick={() => setSelectedSubtitle(null)}
+                        aria-pressed={selectedSubtitle === null}
+                      >
+                        关闭
+                      </button>
+                      {subtitles.map((track, index) => (
+                        <button
+                          key={track.src}
+                          type="button"
+                          className={cx(selectedSubtitle === track.src && 'is-active')}
+                          onClick={() => setSelectedSubtitle(track.src)}
+                          aria-pressed={selectedSubtitle === track.src}
+                        >
+                          {track.label ?? track.language ?? `字幕 ${index + 1}`}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="player__menu-empty">无可切换字幕轨</span>
+                  )}
                 </div>
                 <div className="player__menu-row">
                   <span>清晰度</span>

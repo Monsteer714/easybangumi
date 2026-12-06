@@ -187,11 +187,16 @@ Implemented:
   queue counts, database/Redis latency, timed-out tasks, and downloads with no
   progress for more than five minutes. Timed-out tasks carry a `TIMEOUT:`
   error prefix and render a dedicated badge.
+- Text subtitle streams and matching sidecar files are converted to WebVTT and
+  returned in the playback `subtitles` array. The player menu can turn subtitles
+  off or pick a track; the default order is simplified internal, simplified
+  external, traditional internal, traditional external. ASS effects are
+  simplified to plain WebVTT; bitmap subtitles are ignored.
 
 Remaining:
 
-1. Generate and render API subtitle tracks and trickplay thumbnails; the
-   response fields exist, but the worker currently leaves them empty.
+1. Generate trickplay thumbnails; subtitle tracks and the player menu are
+   implemented, but ASS positioning/effects and bitmap subtitles are not.
 2. Replace BroadcastChannel room sync with the existing Socket.IO backend at
    `/socket.io` (namespace `/rooms`); production room playback stays gated until
    that lands.

@@ -349,6 +349,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
               danmaku={danmaku}
               danmakuEnabled={danmakuEnabled}
               onToggleDanmaku={() => setDanmakuEnabled((value) => !value)}
+              subtitles={playback?.subtitles ?? []}
               onProgress={(seconds, duration) => {
                 saveProgress(anime.slug, episode.number, seconds, duration)
                 syncApiProgress(seconds, duration)

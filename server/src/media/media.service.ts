@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
-import { MediaState, type MediaSource } from '@prisma/client'
+import { MediaState, Prisma, type MediaSource } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 
 export const MAX_MEDIA_ERROR_LENGTH = 2_000
@@ -11,6 +11,7 @@ export interface ReadyMediaFields {
   height?: number | null
   bitrateKbps?: number | null
   sizeBytes?: bigint | null
+  subtitleTracks?: Prisma.InputJsonValue | null
 }
 
 function describeError(reason: unknown): string {
@@ -53,6 +54,7 @@ export class MediaService {
       height: fields.height ?? null,
       bitrateKbps: fields.bitrateKbps ?? null,
       sizeBytes: fields.sizeBytes ?? null,
+      subtitleTracks: fields.subtitleTracks ?? Prisma.JsonNull,
       error: null,
     }
     return this.prisma.mediaSource.upsert({
@@ -85,6 +87,7 @@ export class MediaService {
         height: null,
         bitrateKbps: null,
         sizeBytes: null,
+        subtitleTracks: Prisma.JsonNull,
         error: message,
       },
     })

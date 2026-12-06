@@ -81,14 +81,14 @@ describe('playback path normalization', () => {
   it('normalizes subtitle paths and drops unsafe tracks', () => {
     expect(
       normalizeSubtitleTracks([
-        { label: '简体中文', language: 'zh', src: 'subtitles/ep1/zh.vtt', default: true },
+        { label: '简体中文', language: 'zh', src: 'subtitles/ep1/zh.vtt', default: true, source: 'internal', format: 'vtt' },
         { label: 'English', lang: 'en', url: '/media/subtitles/ep1/en.vtt' },
         { label: 'Bad', src: '../../../etc/passwd' },
         { label: 'No source' },
         'not-a-track',
       ]),
     ).toEqual([
-      { src: '/media/subtitles/ep1/zh.vtt', label: '简体中文', language: 'zh', default: true },
+      { src: '/media/subtitles/ep1/zh.vtt', label: '简体中文', language: 'zh', default: true, source: 'internal', format: 'vtt' },
       { src: '/media/subtitles/ep1/en.vtt', label: 'English', lang: 'en' },
     ])
   })

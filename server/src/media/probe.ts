@@ -13,6 +13,10 @@ export interface ProbeStream {
   height: number | null
   bitrateKbps: number | null
   attachedPic: boolean
+  language?: string | null
+  title?: string | null
+  default?: boolean
+  forced?: boolean
 }
 
 export interface MediaProbe {
@@ -73,10 +77,19 @@ function parseStream(value: unknown): ProbeStream | null {
       ? codecType
       : 'unknown'
   const disposition = isRecord(value.disposition) ? value.disposition : null
+  const tags = isRecord(value.tags) ? value.tags : null
   const attachedPic =
     disposition?.attached_pic === 1 ||
     disposition?.attached_pic === '1' ||
     disposition?.attached_pic === true
+  const isDefault =
+    disposition?.default === 1 ||
+    disposition?.default === '1' ||
+    disposition?.default === true
+  const isForced =
+    disposition?.forced === 1 ||
+    disposition?.forced === '1' ||
+    disposition?.forced === true
 
   return {
     index: asNumber(value.index) ?? -1,
@@ -88,6 +101,10 @@ function parseStream(value: unknown): ProbeStream | null {
     height: asNumber(value.height),
     bitrateKbps: asKbps(value.bit_rate),
     attachedPic,
+    language: asString(tags?.language)?.toLowerCase() ?? null,
+    title: asString(tags?.title),
+    default: isDefault,
+    forced: isForced,
   }
 }
 

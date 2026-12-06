@@ -33,7 +33,7 @@
 - **认证**：管理员邀请制、Argon2id、HttpOnly Session Cookie、登录限流、会话撤销。
 - **目录**：Bangumi 搜索/条目/分集同步、封面本地化、放送日历、评分与标签。
 - **追番**：在看/想看/已看完、进度幂等保存、继续观看、统计。
-- **播放**：MediaSource 状态机、单档 HLS/直连播放地址；字幕与 trickplay 字段已预留，尚未生成。
+- **播放**：MediaSource 状态机、单档 HLS/直连播放地址；内挂/外挂文本字幕转 WebVTT，播放器可切换，trickplay 字段预留。
 - **放映室**：后端 REST + Socket.IO 房间、主持人控制、版本号防乱序、聊天、时钟同步。
 - **入库**：磁力校验与去重、RSS/Atom 订阅、qBittorrent WebAPI、Mikan RSS 自动解析、Bangumi 自动建目/补集、后端抓取 `.torrent`、异步同步 job、待审核绑定/忽略、预绑定下载、启发式识别与人工确认。
 - **Worker**：BullMQ 队列、下载轮询、ffprobe/ffmpeg 单档 HLS 转码、失败状态与错误截断。
@@ -253,7 +253,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 | Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出 | 登录、目录、追番、进度 API 与前端接入已实现；Caddy/媒体鉴权/TLS 未验证 |
 | Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证 |
 | Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 | 后端已实现；前端仍用 BroadcastChannel，实网未验证 |
-| Phase 4 | 备份、监控、字幕/缩略图、清理策略 | 未实现 |
+| Phase 4 | 备份、监控、缩略图、清理策略 | 未实现（文本字幕已完成） |
 
 ---
 

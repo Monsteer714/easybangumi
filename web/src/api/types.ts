@@ -170,6 +170,8 @@ export interface ApiSubtitleTrack {
   default?: boolean
   forced?: boolean
   kind?: string
+  source?: 'internal' | 'external'
+  format?: string
 }
 
 export interface ApiPlaybackEpisode {

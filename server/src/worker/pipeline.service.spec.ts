@@ -9,7 +9,7 @@ import type { RssService } from '../acquisitions/rss.service'
 import type { JobsService } from '../jobs/jobs.service'
 import type { TranscodeService } from '../media/transcode.service'
 import type { PrismaService } from '../prisma/prisma.service'
-import { PipelineService } from './pipeline.service'
+import { downloadStallReason, PipelineService } from './pipeline.service'
 
 interface StoredTask {
   state: TaskState
@@ -38,6 +38,7 @@ function makePipeline(prisma = makePrisma()) {
     addTorrent: vi.fn(),
     listTorrents: vi.fn().mockResolvedValue([]),
     getFiles: vi.fn(),
+    deleteTorrent: vi.fn().mockResolvedValue(undefined),
   }
   const identify = { identify: vi.fn() }
   const transcode = { transcodeEpisode: vi.fn() }
@@ -75,7 +76,209 @@ function queuedTask(overrides: Record<string, unknown> = {}) {
   }
 }
 
+describe('downloadStallReason', () => {
+  const base = {
+    progress: 0,
+    dlspeed: 0,
+    num_seeds: 0,
+    num_complete: 0,
+  }
+
+  it('aborts a zero-progress torrent with no seeds after the no-seed window', () => {
+    expect(downloadStallReason(base, 3 * 60_000, 3 * 60_000, 15 * 60_000)).toMatch(
+      /no seeds or peers/,
+    )
+  })
+
+  it('keeps waiting while data is flowing', () => {
+    expect(
+      downloadStallReason(
+        { ...base, dlspeed: 1_024 },
+        60 * 60_000,
+        3 * 60_000,
+        15 * 60_000,
+      ),
+    ).toBeNull()
+  })
+
+  it('aborts a torrent that has seeds but makes no progress', () => {
+    expect(
+      downloadStallReason(
+        { ...base, progress: 0.4, num_seeds: 2, num_complete: 5 },
+        15 * 60_000,
+        3 * 60_000,
+        15 * 60_000,
+      ),
+    ).toMatch(/made no progress/)
+  })
+
+  it('never aborts a complete torrent', () => {
+    expect(
+      downloadStallReason(
+        { ...base, progress: 1, num_seeds: 0, num_complete: 0 },
+        60 * 60_000,
+        3 * 60_000,
+        15 * 60_000,
+      ),
+    ).toBeNull()
+  })
+
+  it('keeps qBittorrent-queued downloads waiting for an active slot', () => {
+    expect(
+      downloadStallReason(
+        { ...base, state: 'queuedDL' },
+        60 * 60_000,
+        5 * 60_000,
+        5 * 60_000,
+      ),
+    ).toBeNull()
+  })
+})
+
 describe('PipelineService', () => {
+  it('fails a stalled torrent and removes it instead of blocking the queue', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    try {
+      const { pipeline, prisma, qbittorrent } = makePipeline()
+      const stalled = {
+        hash: 'b'.repeat(40),
+        name: 'release.mkv',
+        state: 'stalledDL',
+        category: 'easybangumi',
+        save_path: '/downloads',
+        progress: 0,
+        size: 1,
+        downloaded: 0,
+        uploaded: 0,
+        dlspeed: 0,
+        upspeed: 0,
+        eta: 86_400,
+        ratio: 0,
+        num_seeds: 0,
+        num_leechs: 0,
+        added_on: 1,
+        completion_on: 0,
+        tags: 'easybangumi:task-1',
+      }
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([stalled])
+      prisma.downloadTask.findUnique.mockResolvedValue(queuedTask())
+
+      const run = pipeline.processAcquire('task-1')
+      await vi.advanceTimersByTimeAsync(0)
+      for (let index = 0; index < 65; index += 1) {
+        await vi.advanceTimersByTimeAsync(5_000)
+      }
+      await run
+
+      expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith(stalled.hash, false)
+      expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: 'task-1',
+            state: { in: [TaskState.SCRAPING, TaskState.DOWNLOADING] },
+          }),
+          data: expect.objectContaining({
+            state: TaskState.FAILED,
+            error: expect.stringMatching(/no seeds or peers/),
+          }),
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not count qBittorrent queue time toward the stall timeout', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    try {
+      const { pipeline, prisma, qbittorrent } = makePipeline()
+      const torrent = {
+        hash: 'c'.repeat(40),
+        name: 'release.mkv',
+        state: 'queuedDL',
+        category: 'easybangumi',
+        save_path: '/downloads',
+        progress: 0,
+        size: 1,
+        downloaded: 0,
+        uploaded: 0,
+        dlspeed: 0,
+        upspeed: 0,
+        eta: 86_400,
+        ratio: 0,
+        num_seeds: 0,
+        num_leechs: 0,
+        added_on: 1,
+        completion_on: 0,
+        tags: 'easybangumi:task-1',
+      }
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([torrent])
+      prisma.downloadTask.findUnique.mockResolvedValue(queuedTask())
+
+      const run = pipeline.processAcquire('task-1')
+      await vi.advanceTimersByTimeAsync(0)
+      // Ten minutes in qBittorrent's queue must not consume the stall window.
+      for (let index = 0; index < 120; index += 1) {
+        await vi.advanceTimersByTimeAsync(5_000)
+      }
+      torrent.state = 'stalledDL'
+      // Four minutes active is still within the five-minute grace period.
+      for (let index = 0; index < 48; index += 1) {
+        await vi.advanceTimersByTimeAsync(5_000)
+      }
+      expect(qbittorrent.deleteTorrent).not.toHaveBeenCalled()
+      for (let index = 0; index < 25; index += 1) {
+        await vi.advanceTimersByTimeAsync(5_000)
+      }
+      await run
+
+      expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith(torrent.hash, false)
+      expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            state: TaskState.FAILED,
+            error: expect.stringMatching(/^TIMEOUT: /),
+          }),
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('fails a task whose torrent never appears instead of waiting 12 hours', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    try {
+      const { pipeline, prisma, qbittorrent } = makePipeline()
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([])
+      prisma.downloadTask.findUnique.mockResolvedValue(queuedTask())
+
+      const run = pipeline.processAcquire('task-1')
+      await vi.advanceTimersByTimeAsync(0)
+      for (let index = 0; index < 65; index += 1) {
+        await vi.advanceTimersByTimeAsync(5_000)
+      }
+      await run
+
+      expect(prisma.downloadTask.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            state: TaskState.FAILED,
+            error: expect.stringMatching(/^TIMEOUT: Torrent did not appear/),
+          }),
+        }),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('recovers stale in-flight tasks before requeueing QUEUED work', async () => {
     const { pipeline, prisma, jobs } = makePipeline()
     prisma.downloadTask.findMany

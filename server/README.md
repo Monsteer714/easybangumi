@@ -69,6 +69,9 @@ these values from `.env`:
 | `TRUST_PROXY` | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers. |
 | `COOKIE_SECURE` | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`. |
 | `QBITTORRENT_*` | qBittorrent WebAPI URL and credentials. |
+| `ACQUISITION_CONCURRENCY` | Download jobs the worker runs at once; default `3`, matching qBittorrent's default `max_active_downloads`. |
+| `TRANSCODE_CONCURRENCY` | Concurrent ffmpeg jobs; default `1`. |
+| `BANGUMI_TIMEOUT_MS` | Bangumi request timeout; default `120000`, max `300000`. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. `POSTGRES_PASSWORD` is required by `docker-compose.yml`; add it to `.env`. |
 | `APP_DOMAIN` | Caddy site address. Defaults to `:80` (plain HTTP). Set a hostname for automatic TLS. |
 | `PUID`, `PGID`, `TZ` | qBittorrent file ownership and timezone. Defaults are `1000`, `1000`, and `UTC`. |

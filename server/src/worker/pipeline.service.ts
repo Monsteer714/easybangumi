@@ -5,6 +5,7 @@ import { TaskState } from '@prisma/client'
 import { QbittorrentService, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
 import { IdentifyService } from '../acquisitions/identify.service'
 import { RssService, type RssSyncSummary } from '../acquisitions/rss.service'
+import { taskTimeoutError } from '../common/task-errors'
 import { JobsService } from '../jobs/jobs.service'
 import { TranscodeService } from '../media/transcode.service'
 import { PrismaService } from '../prisma/prisma.service'
@@ -13,6 +14,8 @@ import { selectTaskTorrent, taskTorrentTag } from './torrent-match'
 const VIDEO_EXTENSION = /\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts)$/i
 const DOWNLOAD_POLL_MS = 5_000
 const DOWNLOAD_MAX_MS = 12 * 60 * 60 * 1_000
+const DOWNLOAD_NO_SEED_MS = 5 * 60_000
+const DOWNLOAD_STALL_MS = 5 * 60_000
 const AUTO_MATCH_THRESHOLD = 0.9
 const REQUEUE_LIMIT = 1_000
 const STALE_SCRAPING_MS = 10 * 60_000
@@ -48,6 +51,39 @@ function sleep(ms: number): Promise<void> {
 function isTorrentComplete(torrent: QbittorrentTorrent): boolean {
   if (torrent.progress >= 0.9999) return true
   return ['uploading', 'pausedUP', 'queuedUP', 'stalledUP', 'forcedUP'].includes(torrent.state)
+}
+
+interface DownloadStallStats {
+  progress: number
+  dlspeed: number
+  num_seeds: number
+  num_complete?: number
+  state?: string
+}
+
+export function downloadStallReason(
+  stats: DownloadStallStats,
+  noProgressMs: number,
+  noSeedMs = DOWNLOAD_NO_SEED_MS,
+  stallMs = DOWNLOAD_STALL_MS,
+): string | null {
+  if (stats.progress >= 0.9999) return null
+  // qBittorrent is holding this torrent until an active-download slot frees
+  // up. It is not dead; the active torrents are monitored separately.
+  if (stats.state === 'queuedDL' || stats.state === 'queuedUP') return null
+  if (stats.dlspeed > 0) return null
+  if (
+    stats.progress <= 0 &&
+    stats.num_seeds === 0 &&
+    (stats.num_complete ?? 0) === 0 &&
+    noProgressMs >= noSeedMs
+  ) {
+    return `Torrent has no seeds or peers after ${Math.round(noSeedMs / 60_000)} minutes`
+  }
+  if (noProgressMs >= stallMs) {
+    return `Torrent made no progress for ${Math.round(stallMs / 60_000)} minutes`
+  }
+  return null
 }
 
 function chooseVideoFile(files: QbittorrentFile[]): QbittorrentFile | null {
@@ -127,6 +163,7 @@ export class PipelineService {
         }
       }
       const torrent = await this.waitForTorrent(task.id, task.infohash)
+      if (!torrent) return
       const files = await this.qbittorrent.getFiles(torrent.hash)
       const video = chooseVideoFile(files)
       if (!video) {
@@ -359,9 +396,11 @@ export class PipelineService {
   private async waitForTorrent(
     taskId: string,
     knownHash: string | null,
-  ): Promise<QbittorrentTorrent> {
+  ): Promise<QbittorrentTorrent | null> {
     const startedAt = Date.now()
     let torrent: QbittorrentTorrent | null = null
+    let lastProgressAt = startedAt
+    let lastProgress = 0
 
     while (Date.now() - startedAt < DOWNLOAD_MAX_MS) {
       if (knownHash) {
@@ -393,12 +432,64 @@ export class PipelineService {
           },
         })
         if (isTorrentComplete(torrent)) return torrent
+        if (torrent.state === 'queuedDL' || torrent.state === 'queuedUP') {
+          // qBittorrent is holding this torrent for an active-download slot.
+          // Queue time must not count toward the no-progress stall window.
+          lastProgressAt = Date.now()
+        } else if (torrent.progress > lastProgress || torrent.dlspeed > 0) {
+          lastProgress = torrent.progress
+          lastProgressAt = Date.now()
+        }
+        const stallReason = downloadStallReason(torrent, Date.now() - lastProgressAt)
+        if (stallReason) {
+          await this.failStalledDownload(taskId, torrent.hash, stallReason)
+          return null
+        }
+      } else if (Date.now() - startedAt >= DOWNLOAD_NO_SEED_MS) {
+        await this.failTask(
+          taskId,
+          taskTimeoutError('Torrent did not appear in qBittorrent'),
+        )
+        return null
       }
 
       await sleep(DOWNLOAD_POLL_MS)
     }
 
-    throw new Error('Torrent download timed out after 12 hours')
+    throw new Error(taskTimeoutError('Torrent download timed out after 12 hours'))
+  }
+
+  private async failStalledDownload(
+    taskId: string,
+    hash: string,
+    message: string,
+  ): Promise<void> {
+    this.logger.warn(`Failing stalled task ${taskId}: ${message}`)
+    await this.prisma.downloadTask.updateMany({
+      where: {
+        id: taskId,
+        state: { in: [TaskState.SCRAPING, TaskState.DOWNLOADING] },
+      },
+      data: { state: TaskState.FAILED, error: truncate(taskTimeoutError(message), 1_000) },
+    })
+    await this.deleteStalledTorrent(taskId, hash)
+  }
+
+  private async deleteStalledTorrent(taskId: string, hash: string): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await this.qbittorrent.deleteTorrent(hash, false)
+        return
+      } catch (error) {
+        if (attempt === 0) {
+          await sleep(2_000)
+          continue
+        }
+        this.logger.error(
+          `Could not remove stalled torrent for task ${taskId} (${hash.slice(0, 8)}…): ${errorMessage(error)}`,
+        )
+      }
+    }
   }
 
   private async startTranscode(

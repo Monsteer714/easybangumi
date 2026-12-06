@@ -125,11 +125,11 @@ flowchart LR
 **入库**：
 1. 前端提交磁力链 → `POST /api/admin/acquisitions`。
 2. API 校验 → 写 `DownloadTask` → BullMQ 入队。
-3. Worker 调 qBittorrent 添加种子，轮询进度。
+3. Worker 调 qBittorrent 添加种子，轮询进度；连续 5 分钟无进度（0 seeds/peers 或速度持续为 0）会标记失败并移除种子，避免死种阻塞后续队列。
 4. 完成后读取文件列表 → 启发式文件名识别 → 匹配 Bangumi → 落库 → 触发转码任务。
 5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
 
-Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时以及每 5 分钟回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
+Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时以及每 5 分钟回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；下载连续 5 分钟无进度会失败并删除 qBittorrent 种子，避免死种长期占用 acquisition 并发槽位。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
 
 **放映室**：
 1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。
@@ -620,7 +620,7 @@ RSS 条目
 - 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。
 - RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。
 - 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`（202 + jobId）、`GET /api/admin/jobs/:id`、`GET /api/admin/rss/items`、`POST /api/admin/rss/items/:id/bind`、`DELETE /api/admin/rss/items/:id`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
-- 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。Worker 维护队列并发为 1，保证同一进程内同步串行。
+- 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。RSS 维护队列并发为 1，保证同一进程内同步串行；acquisition 队列并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3，与 qBittorrent `max_active_downloads` 对齐）。
 - `.torrent` enclosure 由后端通过代理抓取、限制 10 MB、拒绝 HTML、multipart 上传 qBittorrent；qBittorrent 不需要访问 Mikan 等 RSS 站点。magnet 仍走 URL 添加。
 - `BANGUMI_TIMEOUT_MS` 可配置（默认 120 秒，上限 300 秒），用于 Bangumi episodes 等慢接口；超时会返回 504。
 - 限制：尚未实现按番剧的字幕组/分辨率偏好、批量种子拆分和 OVA/SP 独立模型；Review 已支持绑定已有番剧、忽略、搜索 Bangumi 并导入缺失条目。
@@ -645,7 +645,7 @@ ffprobe
   - 分片 2s，`-hls_playlist_type vod`，MPEG-TS；
   - 单档 `libx264 -preset veryfast -crf 21`；
   - 音频 AAC 128kbps，保留默认音轨。
-- Worker 并发建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。
+- 转码并发 `TRANSCODE_CONCURRENCY` 建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。下载并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3），不占用转码 CPU；qBittorrent 的 `max_active_downloads` 应不小于该值，其余下载会进入 `queuedDL` 等待，不会被 worker 判为死种。
 - 字幕：未实现提取、WebVTT 转换或 JASSUB 渲染；`subtitleTracks` 字段预留。
 - 缩略图：未实现 trickplay/雪碧图；`trickplayPath` 字段预留。
 - 转码完成写 `MediaSource.state=READY`，并把 `hlsPath` 或 `directPath` 返回前端。

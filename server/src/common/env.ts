@@ -101,6 +101,7 @@ const EnvSchema = z.object({
   FFMPEG_PATH: z.string().default('ffmpeg'),
   FFPROBE_PATH: z.string().default('ffprobe'),
   TRANSCODE_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+  ACQUISITION_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
 }).superRefine((value, ctx) => {
   if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
     ctx.addIssue({

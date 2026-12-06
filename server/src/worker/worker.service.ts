@@ -24,7 +24,7 @@ export class WorkerService implements OnApplicationShutdown {
         if (job.name !== JOB_NAMES.acquire) return
         await this.pipeline.processAcquire(job.data.taskId)
       },
-      { connection, concurrency: 1 },
+      { connection, concurrency: env.ACQUISITION_CONCURRENCY },
     )
 
     const transcode = new Worker(

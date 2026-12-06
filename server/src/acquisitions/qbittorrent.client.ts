@@ -35,6 +35,8 @@ export interface QbittorrentTorrent {
   ratio: number
   num_seeds: number
   num_leechs: number
+  num_complete?: number
+  num_incomplete?: number
   added_on: number
   completion_on: number
   tags?: string

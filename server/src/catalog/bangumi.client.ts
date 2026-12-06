@@ -3,7 +3,7 @@ import { env } from '../common/env'
 
 const DEFAULT_BASE_URL = 'https://api.bgm.tv'
 const DEFAULT_MIN_INTERVAL_MS = 1_100
-const DEFAULT_TIMEOUT_MS = 15_000
+const DEFAULT_TIMEOUT_MS = env.BANGUMI_TIMEOUT_MS
 const DEFAULT_RETRIES = 2
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
 const EPISODE_PAGE_LIMIT = 100

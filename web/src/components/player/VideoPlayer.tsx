@@ -106,6 +106,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [muted, setMuted] = useState(false)
   const [rate, setRate] = useState(1)
   const [controlsVisible, setControlsVisible] = useState(true)
+  const [focusWithin, setFocusWithin] = useState(false)
   const [activity, setActivity] = useState(0)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState(false)
@@ -242,6 +243,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     }
     const onPauseEvent = () => {
       setPlaying(false)
+      setControlsVisible(true)
       emitProgress(true)
       handlers.current.onPause?.()
     }
@@ -327,13 +329,36 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [startTime])
 
   useEffect(() => {
-    if (!playing || settingsOpen) {
+    if (
+      focusWithin ||
+      !started ||
+      settingsOpen ||
+      seeking ||
+      ended ||
+      error ||
+      waiting
+    ) {
       setControlsVisible(true)
       return
     }
-    const timer = window.setTimeout(() => setControlsVisible(false), 2700)
+    // Paused controls linger briefly so pausing still shows the center play
+    // affordance, then both hide after two seconds of inactivity.
+    const timer = window.setTimeout(
+      () => setControlsVisible(false),
+      playing ? 2700 : 2000,
+    )
     return () => window.clearTimeout(timer)
-  }, [playing, settingsOpen, activity])
+  }, [
+    activity,
+    ended,
+    error,
+    focusWithin,
+    playing,
+    seeking,
+    settingsOpen,
+    started,
+    waiting,
+  ])
 
   useEffect(() => {
     setSelectedSubtitle((current) => {
@@ -503,7 +528,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setCurrent(time)
   }
 
-  const showControls = controlsVisible || !playing || settingsOpen || seeking
+  const showControls = controlsVisible || focusWithin || settingsOpen || seeking
+  const hideCursor = !showControls && playing
   const playedPercent = duration ? (current / duration) * 100 : 0
   const bufferedPercent = duration ? (buffered / duration) * 100 : 0
 
@@ -512,11 +538,25 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       ref={wrapRef}
       className={cx(
         'player',
-        !showControls && 'is-idle',
+        hideCursor && 'is-idle',
         isFullscreen && 'is-fullscreen',
         playing && 'is-playing',
       )}
       onPointerMove={wake}
+      onPointerDown={() => setFocusWithin(false)}
+      onFocusCapture={(event) => {
+        const target = event.target
+        if (target instanceof HTMLElement && target.matches(':focus-visible')) {
+          setFocusWithin(true)
+          wake()
+        }
+      }}
+      onBlurCapture={(event) => {
+        const next = event.relatedTarget
+        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+          setFocusWithin(false)
+        }
+      }}
       onPointerEnter={() => {
         hoverRef.current = true
         wake()
@@ -600,7 +640,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         </div>
       )}
 
-      {started && !playing && !waiting && !ended && !error && (
+      {showControls && started && !playing && !waiting && !ended && !error && (
         <button type="button" className="player__center-play" onClick={togglePlay} aria-label="播放">
           <Play size={26} fill="currentColor" />
         </button>

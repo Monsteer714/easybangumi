@@ -49,7 +49,7 @@ function mapCatalogItem(item: ApiAnimeSummary, seed: Anime | undefined, index: n
     title: item.titleCn || seed?.title || item.slug,
     titleJa: item.titleJa || seed?.titleJa || '',
     titleRomaji: item.titleRomaji ?? seed?.titleRomaji ?? '',
-    cover: seed?.cover ?? `/covers/${item.slug}.jpg`,
+    cover: item.coverPath ?? seed?.cover ?? `/covers/${item.slug}.jpg`,
     synopsis: seed?.synopsis ?? '',
     date: seed?.date ?? '',
     year: item.year,
@@ -73,23 +73,26 @@ function mapCatalogItem(item: ApiAnimeSummary, seed: Anime | undefined, index: n
 }
 
 /**
- * Merges API catalog rows over the demo seed. The API is authoritative for the
- * fields it returns; the seed still supplies detail-only presentation fields
- * and local covers until detail/episode data and media auth are wired.
+ * Merges API catalog rows over the optional demo seed. The API is authoritative
+ * for every field it returns; production passes no seed so no demo row can leak
+ * into the catalog.
  */
 export function mapCatalogItems(
   items: ApiAnimeSummary[],
-  seedBySlug: Map<string, Anime>,
+  seedBySlug?: Map<string, Anime>,
 ): Anime[] {
-  return items.map((item, index) => mapCatalogItem(item, seedBySlug.get(item.slug), index))
+  return items.map((item, index) => mapCatalogItem(item, seedBySlug?.get(item.slug), index))
 }
 
 /**
- * Detail responses replace the seed episode list and synopsis. Covers stay
- * local until media auth is wired, and seed-only presentation fields remain.
+ * Detail responses replace the seed episode list and synopsis. Covers come
+ * from the API media path; seed-only presentation fields remain optional.
  */
-export function mapAnimeDetail(detail: ApiAnimeDetail, seedBySlug: Map<string, Anime>): Anime {
-  const seed = seedBySlug.get(detail.slug)
+export function mapAnimeDetail(
+  detail: ApiAnimeDetail,
+  seedBySlug?: Map<string, Anime>,
+): Anime {
+  const seed = seedBySlug?.get(detail.slug)
   const base = mapCatalogItem(detail, seed, 0)
   const fallbackDuration = base.duration > 0 ? base.duration * 60 : 1440
   return {

@@ -11,7 +11,7 @@ type SortKey = 'rating' | 'popular' | 'newest' | 'title'
 
 export function BrowsePage() {
   const [params, setParams] = useSearchParams()
-  const { items, source } = useCatalog()
+  const { items, source, isLoading } = useCatalog()
   const { stats } = useLibrary()
   const query = params.get('q') ?? ''
   const genre = params.get('genre') ?? '全部'
@@ -166,7 +166,13 @@ export function BrowsePage() {
         </span>
         <div className="result-bar__meta">
           <span className={cx('data-source', source === 'api' && 'is-api')}>
-            {source === 'api' ? 'API 数据' : '演示数据'}
+            {source === 'api'
+              ? 'API 数据'
+              : source === 'demo'
+                ? '演示数据'
+                : source === 'loading'
+                  ? '加载中'
+                  : '目录不可用'}
           </span>
           {(search || genre !== '全部' || status !== 'all') && (
             <button type="button" className="result-bar__reset" onClick={reset}>
@@ -181,6 +187,12 @@ export function BrowsePage() {
           {results.map((anime) => (
             <AnimeCard key={anime.slug} anime={anime} />
           ))}
+        </div>
+      ) : !isLoading && items.length === 0 && source === 'unavailable' ? (
+        <div className="empty-state">
+          <Search size={26} />
+          <h3>目录 API 暂不可达</h3>
+          <p>请确认后端已启动，然后刷新页面。演示数据不会在生产模式下填充目录。</p>
         </div>
       ) : (
         <div className="empty-state">

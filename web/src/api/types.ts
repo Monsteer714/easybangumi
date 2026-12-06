@@ -362,6 +362,39 @@ export interface ApiBindRssItemInput {
   episodeNumber?: number
 }
 
+export interface ApiBangumiSearchItem {
+  bangumiId: number
+  name: string
+  nameCn: string | null
+  year: number | null
+  episodes: number | null
+  image: string | null
+  rating: number | null
+  imported: boolean
+  animeId: string | null
+  slug: string | null
+}
+
+export interface ApiBangumiSearchResult {
+  items: ApiBangumiSearchItem[]
+}
+
+export interface ApiCatalogImportResult {
+  created: boolean
+  anime: {
+    id: string
+    slug: string
+    titleCn: string
+    titleJa: string
+    year: number | null
+    status: ApiAnimeStatus
+    totalEpisodes: number | null
+    coverPath: string | null
+  }
+  episodeCount: number
+  coverDownloaded: boolean
+}
+
 export interface ApiCreateFeedInput {
   name: string
   url: string

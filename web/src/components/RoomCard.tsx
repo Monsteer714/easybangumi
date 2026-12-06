@@ -4,13 +4,17 @@ import type { WatchRoom } from '../types'
 import { useCatalog } from '../context/CatalogContext'
 import { getAnime as getSeedAnime } from '../data/anime'
 import { ME } from '../data/mock'
+import { DEMO_MODE } from '../lib/runtime'
 import { Avatar } from './Avatar'
 import { episodeCode, relativeTime } from '../lib/format'
 
 export function RoomCard({ room }: { room: WatchRoom }) {
   const { items } = useCatalog()
-  const anime = items.find((item) => item.slug === room.animeSlug) ?? getSeedAnime(room.animeSlug)
-  const cover = anime?.cover ?? ''
+  const anime =
+    items.find((item) => item.slug === room.animeSlug) ??
+    (DEMO_MODE ? getSeedAnime(room.animeSlug) : undefined)
+  if (!anime) return null
+  const cover = anime.cover
   const members = Array.from(
     new Map([...room.participants, ME].map((person) => [person.name, person])).values(),
   )

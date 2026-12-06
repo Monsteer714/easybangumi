@@ -61,6 +61,63 @@
   line-height: 1.5;
 }
 
+.player-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 17px;
+  text-align: center;
+  background:
+    radial-gradient(circle at 50% 20%, rgba(255, 107, 157, 0.1), transparent 45%),
+    #040508;
+}
+
+.player-gate__icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 3px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--pink-bright);
+  background: rgba(255, 107, 157, 0.07);
+}
+
+.player-gate h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.player-gate p {
+  max-width: 360px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.player-gate__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+@media (max-width: 720px) {
+  .player-gate {
+    aspect-ratio: 16 / 10;
+  }
+
+  .player-gate p {
+    padding: 0 18px;
+  }
+}
+
 .danmaku-bar {
   display: flex;
   align-items: center;

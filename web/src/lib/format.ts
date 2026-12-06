@@ -72,6 +72,10 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+export function ratingLabel(rating: number): string {
+  return Number.isFinite(rating) && rating > 0 ? rating.toFixed(1) : '—'
+}
+
 export function percent(value: number, total: number): number {
   if (!total) return 0
   return clamp((value / total) * 100, 0, 100)

@@ -3,7 +3,7 @@ import { Check, Play, Plus, Star } from 'lucide-react'
 import type { Anime } from '../types'
 import { useLibrary } from '../context/LibraryContext'
 import { useToast } from '../context/ToastContext'
-import { cx, episodeLabel, percent } from '../lib/format'
+import { cx, episodeLabel, percent, ratingLabel } from '../lib/format'
 
 export function AnimeCard({
   anime,
@@ -38,7 +38,7 @@ export function AnimeCard({
         <span className={cx('anime-card__badge', anime.status === 'airing' && 'is-live')}>{badge}</span>
         <span className="anime-card__rating">
           <Star size={10} fill="currentColor" />
-          {anime.rating.toFixed(1)}
+          {ratingLabel(anime.rating)}
         </span>
         {anime.rank && anime.rank <= 500 && <span className="anime-card__rank">#{anime.rank}</span>}
 

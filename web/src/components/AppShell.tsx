@@ -19,6 +19,7 @@ import { useCatalog } from '../context/CatalogContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { cx, episodeCode } from '../lib/format'
+import { DEMO_MODE } from '../lib/runtime'
 
 const NAV_ITEMS = [
   { to: '/', label: '首页', icon: Home, exact: true },
@@ -31,7 +32,7 @@ const NAV_ITEMS = [
 export function AppShell() {
   const location = useLocation()
   const { entries, stats, latestProgress } = useLibrary()
-  const { items } = useCatalog()
+  const { items, source, isLoading } = useCatalog()
   const { user, status, logout } = useAuth()
   const { toast } = useToast()
   const airingCount = items.filter((anime) => anime.status === 'airing').length
@@ -43,7 +44,7 @@ export function AppShell() {
       ? '管理员'
       : '成员'
     : status === 'unavailable'
-      ? '仅演示数据'
+      ? 'API 离线'
       : '未登录'
   const avatarColor = user?.role === 'ADMIN' ? '#f2c879' : '#ff7aa8'
 
@@ -143,10 +144,10 @@ export function AppShell() {
           <div className="storage-card">
             <div className="storage-card__row">
               <span>媒体库空间</span>
-              <strong>2.4 / 8 TB</strong>
+              <strong>{DEMO_MODE ? '2.4 / 8 TB' : '—'}</strong>
             </div>
             <div className="storage-card__bar">
-              <span />
+              <span style={{ width: DEMO_MODE ? '31%' : '0%' }} />
             </div>
           </div>
           <div className="sidebar__account">
@@ -188,7 +189,14 @@ export function AppShell() {
               type="button"
               className="icon-btn"
               aria-label="通知"
-              onClick={() => toast('暂时没有新提醒，今晚 23:00 有 2 部更新', 'info')}
+              onClick={() =>
+                toast(
+                  DEMO_MODE
+                    ? '暂时没有新提醒，今晚 23:00 有 2 部更新'
+                    : '通知功能尚未接入',
+                  'info',
+                )
+              }
             >
               <Bell size={17} />
               <span className="icon-btn__dot" />
@@ -214,6 +222,12 @@ export function AppShell() {
             )}
           </div>
         </header>
+
+        {!isLoading && source === 'unavailable' && (
+          <div className="catalog-banner" role="status">
+            目录 API 暂不可达，页面不会用演示数据代替。请确认后端已启动。
+          </div>
+        )}
 
         <Outlet />
       </div>

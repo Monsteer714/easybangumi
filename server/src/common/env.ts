@@ -93,7 +93,7 @@ const EnvSchema = z.object({
   ADMIN_NAME: z.string().default('Admin'),
   MEDIA_ROOT: z.string().default('./storage'),
   BANGUMI_USER_AGENT: z.string().default('EasyBangumi/0.1 (private project)'),
-  BANGUMI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
+  BANGUMI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(120_000),
   QBITTORRENT_URL: z.string().default('http://127.0.0.1:8080'),
   QBITTORRENT_USERNAME: z.string().default('admin'),
   QBITTORRENT_PASSWORD: z.string().default(''),

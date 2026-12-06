@@ -9,24 +9,25 @@ import { useCatalog } from '../context/CatalogContext'
 import { ME } from '../data/mock'
 import { allRooms, makeRoomCode, saveRoom } from '../lib/rooms'
 import { useToast } from '../context/ToastContext'
+import { DEMO_MODE } from '../lib/runtime'
 import type { Anime, WatchRoom } from '../types'
 import { episodeLabel } from '../lib/format'
 
 export function RoomsPage() {
   const rooms = allRooms()
   const { items } = useCatalog()
-  const options = items.length > 0 ? items : seedAnimeList
+  const options = items.length > 0 ? items : DEMO_MODE ? seedAnimeList : []
   const findAnime = (slug: string | null | undefined) => options.find((anime) => anime.slug === slug)
   const firstEpisode = (anime: Anime) =>
     anime.episodes.find((episode) => episode.number <= anime.airedEpisodes)?.number ?? 1
-  const defaultAnime = options[0]!
+  const defaultAnime = options[0]
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
-  const [animeSlug, setAnimeSlug] = useState(defaultAnime.slug)
-  const [episode, setEpisode] = useState(firstEpisode(defaultAnime))
-  const [name, setName] = useState(`${defaultAnime.title} · 一起看`)
+  const [animeSlug, setAnimeSlug] = useState(defaultAnime?.slug ?? '')
+  const [episode, setEpisode] = useState(defaultAnime ? firstEpisode(defaultAnime) : 1)
+  const [name, setName] = useState(defaultAnime ? `${defaultAnime.title} · 一起看` : '')
   const [code, setCode] = useState('')
 
   const createParam = params.get('create')
@@ -34,6 +35,7 @@ export function RoomsPage() {
   useEffect(() => {
     if (!createParam) return
     const anime = findAnime(createParam) ?? defaultAnime
+    if (!anime) return
     setAnimeSlug(anime.slug)
     setEpisode(Number(params.get('ep')) || firstEpisode(anime))
     setName(`${anime.title} · 一起看`)
@@ -51,6 +53,7 @@ export function RoomsPage() {
   }
 
   const openCreate = () => {
+    if (!defaultAnime) return
     setAnimeSlug(defaultAnime.slug)
     setEpisode(firstEpisode(defaultAnime))
     setName(`${defaultAnime.title} · 一起看`)
@@ -58,19 +61,24 @@ export function RoomsPage() {
   }
 
   const selectedAnime = findAnime(animeSlug) ?? defaultAnime
-  const availableEpisodes = selectedAnime.episodes.filter(
-    (item) => item.number <= selectedAnime.airedEpisodes,
-  )
+  const availableEpisodes = selectedAnime
+    ? selectedAnime.episodes.filter((item) => item.number <= selectedAnime.airedEpisodes)
+    : []
 
   const changeAnime = (slug: string) => {
-    const anime = findAnime(slug) ?? defaultAnime
+    const anime = findAnime(slug)
+    if (!anime) return
     setAnimeSlug(anime.slug)
     setEpisode(firstEpisode(anime))
     setName(`${anime.title} · 一起看`)
   }
 
   const createRoom = () => {
-    const anime = findAnime(animeSlug) ?? defaultAnime
+    const anime = findAnime(animeSlug)
+    if (!anime) {
+      toast('番剧目录为空，暂时无法创建放映室', 'info')
+      return
+    }
     if (availableEpisodes.length === 0) {
       toast('这部番还没有可播放的集数', 'info')
       return
@@ -109,7 +117,12 @@ export function RoomsPage() {
       <header className="simple-head rooms-page-head">
         <h1>放映室</h1>
         <div className="rooms-page-head__actions">
-          <button type="button" className="btn btn--primary" onClick={openCreate}>
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={openCreate}
+            disabled={options.length === 0}
+          >
             <Plus size={15} /> 创建放映室
           </button>
           <div className="rooms-join">
@@ -131,6 +144,12 @@ export function RoomsPage() {
       </header>
 
       <section className="home-section">
+        {options.length === 0 && (
+          <div className="demo-note">
+            <Wifi size={15} />
+            <p>番剧目录不可用，暂时不能创建放映室；已有房间仍可通过邀请码加入。</p>
+          </div>
+        )}
         <div className="section-head">
           <div>
             <h2 className="section-head__title">正在放映</h2>
@@ -144,7 +163,12 @@ export function RoomsPage() {
           {rooms.map((room) => (
             <RoomCard key={room.id} room={room} />
           ))}
-          <button type="button" className="rooms-create-tile" onClick={openCreate}>
+          <button
+            type="button"
+            className="rooms-create-tile"
+            onClick={openCreate}
+            disabled={options.length === 0}
+          >
             <span className="rooms-create-tile__icon">
               <Radio size={20} />
             </span>

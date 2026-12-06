@@ -13,13 +13,15 @@ import type { ApiLibraryEntry, ApiLibraryStatus } from '../api/types'
 import { listLibrary, removeLibraryEntry, setLibraryStatus } from '../api/library'
 import { getAnime as getApiAnime } from '../api/catalog'
 import { ApiError } from '../api/client'
-import { animeMap } from '../data/anime'
 import { readStorage, writeStorage } from '../lib/storage'
+import { DEMO_MODE } from '../lib/runtime'
 import { useAuth } from './AuthContext'
 import { useCatalog } from './CatalogContext'
 
-const LIB_KEY = 'fanyu.library.v1'
-const PROGRESS_KEY = 'fanyu.progress.v1'
+// Demo seed progress lives under v1 so a production browser never rehydrates
+// the old mock library. Production anonymous state uses a separate key.
+const LIB_KEY = DEMO_MODE ? 'fanyu.library.v1' : 'fanyu.library.v2'
+const PROGRESS_KEY = DEMO_MODE ? 'fanyu.progress.v1' : 'fanyu.progress.v2'
 const now = Date.now()
 
 const STATUS_FROM_API: Record<ApiLibraryStatus, LibraryStatus> = {
@@ -103,6 +105,9 @@ const DEFAULT_PROGRESS: ProgressEntry[] = [
   },
 ]
 
+const INITIAL_LIBRARY = DEMO_MODE ? DEFAULT_LIBRARY : []
+const INITIAL_PROGRESS = DEMO_MODE ? DEFAULT_PROGRESS : []
+
 interface LibraryStats {
   watching: number
   wish: number
@@ -129,13 +134,13 @@ const LibraryContext = createContext<LibraryContextValue | null>(null)
 
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const { status: authStatus, refresh } = useAuth()
-  const { apiIdFor } = useCatalog()
+  const { apiIdFor, items } = useCatalog()
   const localSession = authStatus === 'anonymous' || authStatus === 'unavailable'
   const [entries, setEntries] = useState<LibraryEntry[]>(() =>
-    readStorage<LibraryEntry[]>(LIB_KEY, DEFAULT_LIBRARY),
+    readStorage<LibraryEntry[]>(LIB_KEY, INITIAL_LIBRARY),
   )
   const [progress, setProgress] = useState<ProgressEntry[]>(() =>
-    localSession ? readStorage<ProgressEntry[]>(PROGRESS_KEY, DEFAULT_PROGRESS) : [],
+    localSession ? readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS) : [],
   )
   const [serverIds, setServerIds] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [entriesSource, setEntriesSource] = useState<'local' | 'server'>('local')
@@ -201,9 +206,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     libraryRequestId.current += 1
     libraryAbortRef.current?.abort()
     if (authStatus === 'anonymous' || authStatus === 'unavailable') {
-      setEntries(readStorage<LibraryEntry[]>(LIB_KEY, DEFAULT_LIBRARY))
+      setEntries(readStorage<LibraryEntry[]>(LIB_KEY, INITIAL_LIBRARY))
       setEntriesSource('local')
-      setProgress(readStorage<ProgressEntry[]>(PROGRESS_KEY, DEFAULT_PROGRESS))
+      setProgress(readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS))
       setProgressSource('local')
       setServerIds(new Map())
     }
@@ -243,12 +248,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [progress])
 
   const entryMap = useMemo(() => new Map(entries.map((entry) => [entry.slug, entry])), [entries])
+  const animeBySlug = useMemo(
+    () => new Map(items.map((anime) => [anime.slug, anime])),
+    [items],
+  )
 
   const stats = useMemo<LibraryStats>(() => {
     let episodes = 0
     let minutes = 0
     for (const [slug, item] of latestMap) {
-      const anime = animeMap.get(slug)
+      const anime = animeBySlug.get(slug)
       if (!anime) continue
       const watched = Math.min(item.episode, anime.totalEpisodes)
       episodes += watched
@@ -261,7 +270,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       episodes,
       hours: Math.round(minutes / 6) / 10,
     }
-  }, [entries, latestMap])
+  }, [entries, latestMap, animeBySlug])
 
   const entryFor = useCallback((slug: string) => entryMap.get(slug), [entryMap])
 

@@ -162,6 +162,17 @@ svg {
   margin-left: var(--sidebar-w);
 }
 
+.catalog-banner {
+  margin: 18px 42px -8px;
+  padding: 9px 12px;
+  border: 1px solid rgba(242, 200, 121, 0.28);
+  border-radius: 9px;
+  color: rgba(242, 200, 121, 0.9);
+  background: rgba(242, 200, 121, 0.06);
+  font-size: 9.5px;
+  line-height: 1.6;
+}
+
 .page {
   width: 100%;
   max-width: 1580px;
@@ -1333,6 +1344,10 @@ svg {
 
   .page {
     padding: 24px 22px 100px;
+  }
+
+  .catalog-banner {
+    margin: 14px 22px -6px;
   }
 
   .topbar {

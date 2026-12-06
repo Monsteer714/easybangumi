@@ -24,6 +24,7 @@ import { useRoomSync } from '../lib/useRoomSync'
 import { useToast } from '../context/ToastContext'
 import { useLibrary } from '../context/LibraryContext'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
+import { DEMO_MODE } from '../lib/runtime'
 import type { ChatMessage } from '../types'
 import { cx, episodeLabel, relativeTime } from '../lib/format'
 
@@ -57,7 +58,9 @@ export function RoomPage() {
 
 function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }) {
   const { items } = useCatalog()
-  const anime = items.find((item) => item.slug === room.animeSlug) ?? getSeedAnime(room.animeSlug)
+  const anime =
+    items.find((item) => item.slug === room.animeSlug) ??
+    (DEMO_MODE ? getSeedAnime(room.animeSlug) : undefined)
   const { toast } = useToast()
   const { saveProgress } = useLibrary()
   const playerRef = useRef<VideoPlayerHandle>(null)
@@ -183,35 +186,57 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
       <div className="room-stage">
         <div className="room-stage__main">
           <div className="room-player">
-            <VideoPlayer
-              ref={playerRef}
-              src={DEMO_HLS}
-              fallbackSrc={DEMO_MP4}
-              poster={anime.cover}
-              title={`${anime.title} · ${episodeLabel(episode.number)}`}
-              startTime={roomStartTime}
-              hideResumeHint
-              sourceLabel="ROOM SYNC · HLS"
-              syncBadge={
-                <span className="player-sync-badge">
-                  <span className={cx('sync-dot', sync.role === 'host' ? 'is-host' : 'is-live')} />
-                  {sync.role === 'host' ? '你的时间轴是基准' : `同步偏差 ${sync.latency}ms`}
+            {DEMO_MODE ? (
+              <VideoPlayer
+                ref={playerRef}
+                src={DEMO_HLS}
+                fallbackSrc={DEMO_MP4}
+                poster={anime.cover}
+                title={`${anime.title} · ${episodeLabel(episode.number)}`}
+                startTime={roomStartTime}
+                hideResumeHint
+                sourceLabel="ROOM SYNC · HLS"
+                syncBadge={
+                  <span className="player-sync-badge">
+                    <span className={cx('sync-dot', sync.role === 'host' ? 'is-host' : 'is-live')} />
+                    {sync.role === 'host' ? '你的时间轴是基准' : `同步偏差 ${sync.latency}ms`}
+                  </span>
+                }
+                danmakuEnabled={false}
+                onPlay={() => {
+                  if (!sync.isApplying()) sync.notifyPlay()
+                }}
+                onPause={() => {
+                  if (!sync.isApplying()) sync.notifyPause()
+                }}
+                onSeeked={(time) => {
+                  if (!sync.isApplying()) sync.notifySeek(time)
+                }}
+                onProgress={(seconds, duration) =>
+                  saveProgress(anime.slug, episode.number, seconds, duration)
+                }
+              />
+            ) : (
+              <div className="player-gate panel" role="status">
+                <span className="player-gate__icon">
+                  <Radio size={24} />
                 </span>
-              }
-              danmakuEnabled={false}
-              onPlay={() => {
-                if (!sync.isApplying()) sync.notifyPlay()
-              }}
-              onPause={() => {
-                if (!sync.isApplying()) sync.notifyPause()
-              }}
-              onSeeked={(time) => {
-                if (!sync.isApplying()) sync.notifySeek(time)
-              }}
-              onProgress={(seconds, duration) =>
-                saveProgress(anime.slug, episode.number, seconds, duration)
-              }
-            />
+                <span className="eyebrow">Room playback</span>
+                <h3>放映室播放尚未接入</h3>
+                <p>
+                  生产模式不会播放示例视频。请使用普通播放页观看真实片源；放映室同步仍为本地
+                  BroadcastChannel。
+                </p>
+                <div className="player-gate__actions">
+                  <Link
+                    to={`/watch/${anime.slug}/${episode.number}`}
+                    className="btn btn--primary btn--sm"
+                  >
+                    去普通播放页
+                  </Link>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="room-underbar">

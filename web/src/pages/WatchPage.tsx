@@ -32,10 +32,12 @@ import { useToast } from '../context/ToastContext'
 import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoPlayer'
 import { Avatar } from '../components/Avatar'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
+import { DEMO_MODE } from '../lib/runtime'
 import {
   cx,
   episodeLabel,
   formatDate,
+  ratingLabel,
   shortDate,
   weekdayLabel,
 } from '../lib/format'
@@ -43,7 +45,8 @@ import {
 export function WatchPage() {
   const { slug, ep } = useParams()
   const { items } = useCatalog()
-  const fallback = items.find((item) => item.slug === slug) ?? getSeedAnime(slug)
+  const fallback =
+    items.find((item) => item.slug === slug) ?? (DEMO_MODE ? getSeedAnime(slug) : undefined)
   const [remote, setRemote] = useState<Anime | null>(null)
   const [detailLoading, setDetailLoading] = useState(Boolean(slug))
   const anime = remote?.slug === slug ? remote : fallback
@@ -61,7 +64,7 @@ export function WatchPage() {
     const timer = window.setTimeout(() => controller.abort(), 8_000)
     fetchAnimeDetail(slug, controller.signal)
       .then((detail) => {
-        if (active) setRemote(mapAnimeDetail(detail, animeMap))
+        if (active) setRemote(mapAnimeDetail(detail, DEMO_MODE ? animeMap : undefined))
       })
       .catch(() => {
         if (active) setRemote(null)
@@ -107,7 +110,7 @@ export function WatchPage() {
 function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: number }) {
   const navigate = useNavigate()
   const { isFollowed, toggleFollow, saveProgress, progressFor, isEpisodeWatched } = useLibrary()
-  const { user, refresh } = useAuth()
+  const { user, status, refresh } = useAuth()
   const { toast } = useToast()
   const playerRef = useRef<VideoPlayerHandle>(null)
   const [danmakuEnabled, setDanmakuEnabled] = useState(true)
@@ -115,9 +118,10 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   const [danmakuText, setDanmakuText] = useState('')
   const [comment, setComment] = useState('')
   const [playback, setPlayback] = useState<ApiPlaybackReady | null>(null)
+  const [playbackAttempt, setPlaybackAttempt] = useState(0)
   const [mediaState, setMediaState] = useState<
-    'demo' | 'loading' | 'api' | 'processing' | 'failed' | 'unavailable'
-  >('demo')
+    'demo' | 'loading' | 'api' | 'processing' | 'failed' | 'unavailable' | 'auth'
+  >(DEMO_MODE ? 'demo' : 'loading')
   const lastApiSave = useRef(0)
   const userId = user?.id
   const episode = Number.isFinite(episodeNumber)
@@ -128,11 +132,15 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   useEffect(() => {
     setPlayback(null)
     if (!episode || !available) {
-      setMediaState('demo')
+      setMediaState(DEMO_MODE ? 'demo' : 'unavailable')
+      return
+    }
+    if (status === 'loading') {
+      setMediaState('loading')
       return
     }
     if (!userId) {
-      setMediaState('demo')
+      setMediaState(DEMO_MODE ? 'demo' : 'auth')
       return
     }
     let active = true
@@ -162,7 +170,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [anime.slug, episodeNumber, userId, refresh, available])
+  }, [anime.slug, episodeNumber, userId, status, refresh, available, playbackAttempt])
 
   const saved = progressFor(anime.slug, episodeNumber)
   const [initialStart, setInitialStart] = useState(0)
@@ -211,12 +219,15 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
 
   const apiSource = playback?.hlsUrl ?? playback?.directUrl
   const usingApi = Boolean(apiSource)
-  const src = apiSource ?? DEMO_HLS
+  const demoSource = DEMO_MODE ? DEMO_HLS : undefined
+  const src = apiSource ?? demoSource
   const fallbackSrc = usingApi
     ? playback?.hlsUrl && playback.directUrl
       ? playback.directUrl
       : undefined
-    : DEMO_MP4
+    : DEMO_MODE
+      ? DEMO_MP4
+      : undefined
   const apiDuration = playback?.durationSec ?? episode.duration
   const sourceKind = playback?.hlsUrl
     ? playback.directUrl
@@ -225,12 +236,16 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
     : '直连'
   const sourceLabel = usingApi
     ? `API ${sourceKind}${playback?.mediaSource.height ? ` · ${playback.mediaSource.height}P` : ''}`
-    : 'DEMO · 1080P'
+    : DEMO_MODE
+      ? 'DEMO · 1080P'
+      : '等待片源'
   const qualityLabel = playback?.mediaSource.height
     ? `${playback.mediaSource.height}P`
     : usingApi
       ? sourceKind
-      : '1080P'
+      : DEMO_MODE
+        ? '1080P'
+        : '—'
 
   const syncApiProgress = (
     seconds: number,
@@ -267,7 +282,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   const nextEpisode = anime.episodes.find(
     (item) => item.number === episode.number + 1 && item.number <= anime.airedEpisodes,
   )
-  const danmaku = [...mockDanmaku, ...extraDanmaku]
+  const danmaku = DEMO_MODE ? [...mockDanmaku, ...extraDanmaku] : extraDanmaku
 
   const copyLink = async () => {
     try {
@@ -312,7 +327,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
 
       <div className="watch-layout">
         <main className="watch-main">
-          {user && mediaState !== 'demo' && mediaState !== 'api' && (
+          {DEMO_MODE && user && mediaState !== 'demo' && mediaState !== 'api' && (
             <p className="media-notice" role="status">
               {mediaState === 'loading'
                 ? '正在读取后端片源…'
@@ -323,34 +338,42 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
                     : '无法读取后端片源，当前播放演示片源。'}
             </p>
           )}
-          <VideoPlayer
-            ref={playerRef}
-            src={src}
-            fallbackSrc={fallbackSrc}
-            poster={anime.cover}
-            title={`${anime.title} · ${episodeLabel(episode.number)}`}
-            startTime={initialStart}
-            danmaku={danmaku}
-            danmakuEnabled={danmakuEnabled}
-            onToggleDanmaku={() => setDanmakuEnabled((value) => !value)}
-            onProgress={(seconds, duration) => {
-              saveProgress(anime.slug, episode.number, seconds, duration)
-              syncApiProgress(seconds, duration)
-            }}
-            onPause={() => syncApiProgress(playerRef.current?.getTime() ?? 0, apiDuration, false, true)}
-            onSeeked={(time) => {
-              saveProgress(anime.slug, episode.number, time, apiDuration)
-              syncApiProgress(time, apiDuration, false, true)
-            }}
-            onEnded={() => {
-              saveProgress(anime.slug, episode.number, apiDuration, apiDuration)
-              syncApiProgress(apiDuration, apiDuration, true, true)
-            }}
-            onNext={nextEpisode ? () => navigate(`/watch/${anime.slug}/${nextEpisode.number}`) : undefined}
-            nextLabel={nextEpisode ? `下一话 · ${episodeLabel(nextEpisode.number)}` : undefined}
-            sourceLabel={sourceLabel}
-            qualityLabel={qualityLabel}
-          />
+          {src ? (
+            <VideoPlayer
+              ref={playerRef}
+              src={src}
+              fallbackSrc={fallbackSrc}
+              poster={anime.cover}
+              title={`${anime.title} · ${episodeLabel(episode.number)}`}
+              startTime={initialStart}
+              danmaku={danmaku}
+              danmakuEnabled={danmakuEnabled}
+              onToggleDanmaku={() => setDanmakuEnabled((value) => !value)}
+              onProgress={(seconds, duration) => {
+                saveProgress(anime.slug, episode.number, seconds, duration)
+                syncApiProgress(seconds, duration)
+              }}
+              onPause={() => syncApiProgress(playerRef.current?.getTime() ?? 0, apiDuration, false, true)}
+              onSeeked={(time) => {
+                saveProgress(anime.slug, episode.number, time, apiDuration)
+                syncApiProgress(time, apiDuration, false, true)
+              }}
+              onEnded={() => {
+                saveProgress(anime.slug, episode.number, apiDuration, apiDuration)
+                syncApiProgress(apiDuration, apiDuration, true, true)
+              }}
+              onNext={nextEpisode ? () => navigate(`/watch/${anime.slug}/${nextEpisode.number}`) : undefined}
+              nextLabel={nextEpisode ? `下一话 · ${episodeLabel(nextEpisode.number)}` : undefined}
+              sourceLabel={sourceLabel}
+              qualityLabel={qualityLabel}
+            />
+          ) : (
+            <WatchSourceGate
+              state={mediaState}
+              loginHref={`/login?from=${encodeURIComponent(`/watch/${anime.slug}/${episode.number}`)}`}
+              onRetry={() => setPlaybackAttempt((value) => value + 1)}
+            />
+          )}
 
           <div className="danmaku-bar">
             <span className="danmaku-bar__label">
@@ -424,7 +447,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
           <section className="watch-info panel">
             <div className="watch-info__stat">
               <span className="watch-info__score">
-                <Star size={13} fill="currentColor" /> {anime.rating.toFixed(1)}
+                <Star size={13} fill="currentColor" /> {ratingLabel(anime.rating)}
               </span>
               <div>
                 <strong>{anime.title}</strong>
@@ -445,12 +468,15 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
                   </span>
                 ))}
               </div>
-              <div className="watch-info__hint">
-                <Users size={12} /> 本话已有 {28 + episodeNumber * 3} 次观看
-              </div>
+              {DEMO_MODE && (
+                <div className="watch-info__hint">
+                  <Users size={12} /> 本话已有 {28 + episodeNumber * 3} 次观看
+                </div>
+              )}
             </div>
           </section>
 
+          {DEMO_MODE && (
           <section className="watch-comments panel">
             <div className="comments__head">
               <div>
@@ -502,6 +528,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
               ))}
             </div>
           </section>
+          )}
         </main>
 
         <aside className="watch-aside">
@@ -564,15 +591,16 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
             <div className="watch-party-mini__top">
               <span className="eyebrow">Watch together</span>
               <span className="watch-party-mini__live">
-                <i /> 2 个房间
+                <i /> {DEMO_MODE ? '2 个房间' : '本地同步'}
               </span>
             </div>
             <h3>本话放映室</h3>
             <div className="watch-party-mini__bottom">
               <div className="avatar-stack">
-                {FRIENDS.slice(0, 3).map((friend) => (
-                  <Avatar key={friend.name} name={friend.name} color={friend.color} size="sm" />
-                ))}
+                {DEMO_MODE &&
+                  FRIENDS.slice(0, 3).map((friend) => (
+                    <Avatar key={friend.name} name={friend.name} color={friend.color} size="sm" />
+                  ))}
               </div>
               <Link to={`/rooms?create=${anime.slug}&ep=${episode.number}`} className="btn btn--primary btn--sm">
                 <Radio size={13} /> 创建放映室
@@ -589,6 +617,68 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
             <span className="watch-tip__key">F</span> 全屏
           </div>
         </aside>
+      </div>
+    </div>
+  )
+}
+
+type SourceGateState =
+  | 'demo'
+  | 'loading'
+  | 'api'
+  | 'processing'
+  | 'failed'
+  | 'unavailable'
+  | 'auth'
+
+function WatchSourceGate({
+  state,
+  loginHref,
+  onRetry,
+}: {
+  state: SourceGateState
+  loginHref: string
+  onRetry: () => void
+}) {
+  const auth = state === 'auth'
+  const loading = state === 'loading'
+  const title = auth
+    ? '登录后观看'
+    : loading
+      ? '正在读取片源'
+      : state === 'processing'
+        ? '这一集正在处理'
+        : state === 'failed'
+          ? '媒体处理失败'
+          : '暂无可播放片源'
+  const body = auth
+    ? '片源接口需要账号会话。登录后会读取这一集的真实媒体源，不再播放示例视频。'
+    : loading
+      ? '正在向后端查询这一集的媒体状态。'
+      : state === 'processing'
+        ? 'Worker 还在下载、识别或转码。完成后再回来刷新即可。'
+        : state === 'failed'
+          ? '可以到入库管理查看任务错误并重试，然后再回来检查。'
+          : '这一集还没有生成可播放的媒体源。'
+
+  return (
+    <div className="player-gate panel" role="status">
+      <span className="player-gate__icon">{auth ? <Lock size={24} /> : <Play size={24} />}</span>
+      <span className="eyebrow">
+        {auth ? 'Sign in required' : loading ? 'Loading source' : 'Media source'}
+      </span>
+      <h3>{title}</h3>
+      <p>{body}</p>
+      <div className="player-gate__actions">
+        {auth ? (
+          <Link to={loginHref} className="btn btn--primary btn--sm">
+            去登录
+          </Link>
+        ) : loading ? null : (
+          <button type="button" className="btn btn--primary btn--sm" onClick={onRetry}>
+            重新检查
+          </button>
+        )}
       </div>
     </div>
   )

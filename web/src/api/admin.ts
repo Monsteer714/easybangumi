@@ -1,7 +1,9 @@
 import { apiFetch } from './client'
 import type {
   ApiAcquisitionStats,
+  ApiBangumiSearchResult,
   ApiBindRssItemInput,
+  ApiCatalogImportResult,
   ApiConfirmMatchInput,
   ApiCreateFeedInput,
   ApiCreateMagnetInput,
@@ -148,4 +150,26 @@ export function ignoreRssItem(
 
 export function getAcquisitionStats(signal?: AbortSignal): Promise<ApiAcquisitionStats> {
   return apiFetch<ApiAcquisitionStats>('/admin/stats', { signal })
+}
+
+export function searchBangumi(
+  q: string,
+  limit = 10,
+  signal?: AbortSignal,
+): Promise<ApiBangumiSearchResult> {
+  return apiFetch<ApiBangumiSearchResult>('/admin/catalog/bangumi/search', {
+    query: { q, limit },
+    signal,
+  })
+}
+
+export function importBangumi(
+  bangumiId: number,
+  signal?: AbortSignal,
+): Promise<ApiCatalogImportResult> {
+  return apiFetch<ApiCatalogImportResult>('/admin/catalog/bangumi/import', {
+    method: 'POST',
+    json: { bangumiId },
+    signal,
+  })
 }

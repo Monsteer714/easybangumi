@@ -119,7 +119,7 @@ flowchart LR
 **播放页**：
 1. 前端请求 `/api/playback/anime/:slug/episodes/:number`（或 `/api/playback/episodes/:episodeId`）。
 2. API 返回 `{ hlsUrl, directUrl, subtitles, trickplayUrl, durationSec, width, height }`。
-3. hls.js 拉取 `master.m3u8`；同源 `/media` 由 API 静态服务并校验会话，Caddy 直出需配置 `forward_auth`。
+3. hls.js 拉取 `master.m3u8`；同源 `/media` 由 API 静态服务并对播放资源校验会话，封面路径 `/media/covers/*` 公开，Caddy 直出需配置 `forward_auth`。
 4. 播放中按 15 秒节流 `PUT /api/progress/:episodeId`（暂停/拖动/结束时强制），带 `clientUpdatedAt`；本地先合并，服务端按客户端时间戳条件写入。
 
 **入库**：
@@ -180,7 +180,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | `/library` | 我的追番 | 统计、追番日历、在看/想看/已看完 |
 | `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
 
-- **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 作为演示/离线回退。
+- **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 仅在 `VITE_DEMO_MODE=true` 时作为演示数据启用。
 - **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、弹幕层。
 - **放映室同步**：`src/lib/useRoomSync.ts`，用 BroadcastChannel 模拟服务端协议，多标签页可实际同步；换 Socket.IO 时上层无需改动。
 - **设计系统**：`src/styles/base.css` / `components.css` / `pages.css`，深色、樱粉强调色、衬线日文点缀，响应式到 360px。
@@ -189,10 +189,10 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 | 现在 | 上线时 | 说明 |
 | --- | --- | --- |
-| `anime.seed.json` | `GET /api/anime` | 已接入 API，seed 作为首屏/失败回退 |
+| `anime.seed.json` | `GET /api/anime` | 默认只读 API；seed 仅在 demo 模式启用 |
 | `LibraryContext` + localStorage | `GET/PUT /api/library` | 追番状态服务端为准；进度本地优先并写回，逐集历史未读取 |
 | `useRoomSync` BroadcastChannel | Socket.IO 事件 | 保留 `notifyPlay/Pause/Seek` 同构接口；前端尚未接入 |
-| `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 已接单档 HLS/直连；字幕/trickplay 字段预留，尚未生成 |
+| `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 默认只播放 API 片源；demo 模式才加载示例流；字幕/trickplay 字段预留，尚未生成 |
 | 搜索使用本地过滤 | `GET /api/search?q=` | 数据量大后交给 Postgres `pg_trgm` |
 | 入库模拟任务 | `POST /api/admin/acquisitions` | 轮询更新任务（SSE 未实现） |
 
@@ -460,7 +460,7 @@ model RoomMessage {
 - `/media/covers/{animeId}.jpg`
 - `/media/trickplay/{episodeId}/index.vtt`（字段预留，当前未生成）
 
-当前 API 用 `@fastify/static` 从 `MEDIA_ROOT` 提供这些文件。`/media/*` 的 `onRequest` 钩子在读取文件前复用 `SessionGuard` 的 cookie 提取和 `AuthService.validateSession`；缺失或无效会话返回 401 JSON，`/api/*`、`/api/health` 和 SPA 不受影响。`<video>` / hls.js 对同源 `/media` 请求会自动携带 HttpOnly、SameSite=Lax 的 session cookie，不需要 `Authorization` 头或 URL 签名。
+当前 API 用 `@fastify/static` 从 `MEDIA_ROOT` 提供这些文件。`/media/*` 的 `onRequest` 钩子在读取文件前复用 `SessionGuard` 的 cookie 提取和 `AuthService.validateSession`；缺失或无效会话返回 401 JSON。封面路径 `/media/covers/<file>` 是公开目录元数据，不要求会话；其余 `/media` 播放资源仍受保护。`/api/*`、`/api/health` 和 SPA 不受影响。`<video>` / hls.js 对同源 `/media` 请求会自动携带 HttpOnly、SameSite=Lax 的 session cookie，不需要 `Authorization` 头或 URL 签名。
 
 `GET /api/auth/verify` 由同一个 `SessionGuard` 保护：有效会话返回 204 无 body，缺失/无效返回 401。它供 Caddy `forward_auth`、外部探活和媒体守卫使用。
 
@@ -622,8 +622,8 @@ RSS 条目
 - 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`（202 + jobId）、`GET /api/admin/jobs/:id`、`GET /api/admin/rss/items`、`POST /api/admin/rss/items/:id/bind`、`DELETE /api/admin/rss/items/:id`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
 - 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。Worker 维护队列并发为 1，保证同一进程内同步串行。
 - `.torrent` enclosure 由后端通过代理抓取、限制 10 MB、拒绝 HTML、multipart 上传 qBittorrent；qBittorrent 不需要访问 Mikan 等 RSS 站点。magnet 仍走 URL 添加。
-- `BANGUMI_TIMEOUT_MS` 可配置（默认 30 秒），用于 Bangumi episodes 等慢接口。
-- 限制：尚未实现按番剧的字幕组/分辨率偏好、批量种子拆分、OVA/SP 独立模型和 RSS 条目手动绑定 UI。
+- `BANGUMI_TIMEOUT_MS` 可配置（默认 120 秒，上限 300 秒），用于 Bangumi episodes 等慢接口；超时会返回 504。
+- 限制：尚未实现按番剧的字幕组/分辨率偏好、批量种子拆分和 OVA/SP 独立模型；Review 已支持绑定已有番剧、忽略、搜索 Bangumi 并导入缺失条目。
 
 ---
 
@@ -1020,16 +1020,15 @@ fanyu.example.com {
 | 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 弹幕接口化后可接 WebSocket |
 | 同步逻辑 | `web/src/lib/useRoomSync.ts` | BroadcastChannel（Socket.IO 后端已实现，前端待接入） |
 | 追番/进度 | `web/src/context/LibraryContext.tsx` | 追番状态 API + 乐观更新；进度本地优先 + API 写回，逐集历史未读取 |
-| 番剧数据 | `web/src/data/bangumi.seed.json` | 已接 API，seed 作为首屏/失败回退 |
-| 入库 UI | `web/src/pages/ManagePage.tsx` | 管理员已接 API；匿名/成员为演示 |
-| 封面 | `web/public/covers/*.jpg` | 本地回退；API `coverPath` 指向受会话保护的 `/media` |
+| 番剧数据 | `web/src/data/bangumi.seed.json` | 默认只读 API；demo 模式才启用 seed |
+| 入库 UI | `web/src/pages/ManagePage.tsx` | 管理员已接 API；非 demo 模式不再展示 mock 数据 |
+| 封面 | `web/public/covers/*.jpg` | API `coverPath` 优先；`/media/covers/*` 公开 |
 
-### 上线前必须删掉的演示内容
+### 演示内容开关
 
-- `DEMO_HLS` / `DEMO_MP4`（Big Buck Bunny 测试流）。
-- `bangumi.seed.json` 与 mock 任务/评论/房间（或作为 demo 模式保留开关）。
-- 右上角 `DEMO` 标识、演示文案与假数据。
-- `docs/` 里的示例域名和密钥。
+- `DEMO_HLS` / `DEMO_MP4`（Big Buck Bunny 测试流）只在 `VITE_DEMO_MODE=true` 时使用。
+- `bangumi.seed.json`、mock 任务/评论/房间同样由 `VITE_DEMO_MODE` 控制；生产构建默认关闭。
+- 放映室前端仍使用 BroadcastChannel；Socket.IO 后端已实现但尚未接入。
 
 ---
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Activity,
   ArrowRight,
@@ -12,6 +13,7 @@ import {
   HardDrive,
   Magnet,
   Pause,
+  Pencil,
   Plus,
   RefreshCw,
   Rss,
@@ -20,33 +22,40 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  Trash2,
   Wand2,
   X,
 } from 'lucide-react'
 import { Footer } from '../components/Footer'
+import { Modal } from '../components/Modal'
 import { ApiError } from '../api/client'
 import {
   bindRssItem,
   confirmMatch,
   createFeed,
   createMagnet,
+  deleteFeed,
   getAcquisitionStats,
   getRssSyncJob,
   ignoreRssItem,
+  importBangumi,
   listFeeds,
   listRssItems,
   listTasks,
   retryTask,
+  searchBangumi,
   syncFeeds,
   updateFeed,
 } from '../api/admin'
 import type {
   ApiAcquisitionStats,
+  ApiBangumiSearchItem,
   ApiDownloadTask,
   ApiRssFeed,
   ApiRssFeedKind,
   ApiRssItem,
   ApiTaskState,
+  ApiUpdateFeedInput,
 } from '../api/types'
 import { useAuth } from '../context/AuthContext'
 import { useCatalog } from '../context/CatalogContext'
@@ -54,6 +63,7 @@ import { initialTasks, rssFeeds, scrapeCandidates } from '../data/mock'
 import { useToast } from '../context/ToastContext'
 import type { DownloadTask, ScrapeCandidate } from '../types'
 import { cx, relativeTime } from '../lib/format'
+import { DEMO_MODE } from '../lib/runtime'
 
 const STATE_LABEL: Record<DownloadTask['state'], string> = {
   scraping: '解析中',
@@ -149,21 +159,40 @@ function demoFeedViews(): FeedView[] {
 function maskedFeedUrl(raw: string): string {
   try {
     const url = new URL(raw)
-    if (url.searchParams.has('token')) url.searchParams.set('token', '••••••')
-    return url.toString()
+    if (!url.searchParams.has('token')) return raw
+    return raw.replace(/([?&]token=)[^&]*/i, '$1••••••')
   } catch {
     return raw
+  }
+}
+
+function safeBangumiImage(raw: string | null): string | undefined {
+  if (!raw) return undefined
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'https:') return undefined
+    if (
+      url.hostname !== 'bgm.tv' &&
+      !url.hostname.endsWith('.bgm.tv')
+    ) {
+      return undefined
+    }
+    return url.toString()
+  } catch {
+    return undefined
   }
 }
 
 export function ManagePage() {
   const { toast } = useToast()
   const { user, refresh: refreshAuth } = useAuth()
-  const { items, apiIdFor } = useCatalog()
+  const { items, apiIdFor, refresh: refreshCatalog } = useCatalog()
   const isAdmin = user?.role === 'ADMIN'
-  const [demoTasks, setDemoTasks] = useState<DownloadTask[]>(initialTasks)
+  const [demoTasks, setDemoTasks] = useState<DownloadTask[]>(() =>
+    DEMO_MODE ? initialTasks : [],
+  )
   const [apiTasks, setApiTasks] = useState<ApiDownloadTask[]>([])
-  const [feeds, setFeeds] = useState<FeedView[]>(() => demoFeedViews())
+  const [feeds, setFeeds] = useState<FeedView[]>(() => (DEMO_MODE ? demoFeedViews() : []))
   const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
   const [reviewCount, setReviewCount] = useState(0)
   const [rssReview, setRssReview] = useState<ApiRssItem[]>([])
@@ -171,7 +200,9 @@ export function ManagePage() {
     Record<string, { animeId: string; episode: string }>
   >({})
   const [reviewBusy, setReviewBusy] = useState<string | null>(null)
-  const [source, setSource] = useState<'demo' | 'api'>('demo')
+  const [source, setSource] = useState<'demo' | 'api' | 'loading' | 'unavailable'>(
+    DEMO_MODE ? 'demo' : 'loading',
+  )
   const [magnet, setMagnet] = useState('')
   const [feedName, setFeedName] = useState('')
   const [feedUrl, setFeedUrl] = useState('')
@@ -181,9 +212,27 @@ export function ManagePage() {
   const [feedOffset, setFeedOffset] = useState('0')
   const [feedSubmitting, setFeedSubmitting] = useState(false)
   const [feedToggling, setFeedToggling] = useState<string | null>(null)
+  const [editingFeed, setEditingFeed] = useState<FeedView | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editUrl, setEditUrl] = useState('')
+  const [editKind, setEditKind] = useState<ApiRssFeedKind>('AGGREGATE')
+  const [editAnimeId, setEditAnimeId] = useState('')
+  const [editAutoImport, setEditAutoImport] = useState(true)
+  const [editOffset, setEditOffset] = useState('0')
+  const [editActive, setEditActive] = useState(true)
+  const [editSaving, setEditSaving] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<FeedView | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
   const [rssSyncing, setRssSyncing] = useState(false)
+  const [bangumiSearchFor, setBangumiSearchFor] = useState<string | null>(null)
+  const [bangumiQuery, setBangumiQuery] = useState('')
+  const [bangumiResults, setBangumiResults] = useState<ApiBangumiSearchItem[]>([])
+  const [bangumiSearching, setBangumiSearching] = useState(false)
+  const [bangumiImporting, setBangumiImporting] = useState<number | null>(null)
+  const [bangumiError, setBangumiError] = useState<string | null>(null)
+  const bangumiAbort = useRef<AbortController | null>(null)
   const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
-    scrapeCandidates[0] ?? null,
+    DEMO_MODE ? (scrapeCandidates[0] ?? null) : null,
   )
   const counter = useRef(0)
   const requestRef = useRef<AbortController | null>(null)
@@ -198,6 +247,7 @@ export function ManagePage() {
       mountedRef.current = false
       requestId.current += 1
       requestRef.current?.abort()
+      bangumiAbort.current?.abort()
     }
   }, [])
 
@@ -206,13 +256,13 @@ export function ManagePage() {
     setStats(null)
     setReviewCount(0)
     setRssReview([])
-    setFeeds(demoFeedViews())
+    setFeeds(DEMO_MODE ? demoFeedViews() : [])
   }, [])
 
   const refresh = useCallback(async () => {
     if (!mountedRef.current) return
     if (!isAdminRef.current) {
-      setSource('demo')
+      setSource(DEMO_MODE ? 'demo' : 'unavailable')
       clearApiData()
       return
     }
@@ -247,7 +297,7 @@ export function ManagePage() {
       setSource('api')
     } catch (error) {
       if (!mountedRef.current || id !== requestId.current) return
-      setSource('demo')
+      setSource(DEMO_MODE ? 'demo' : 'unavailable')
       clearApiData()
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
         void refreshAuth()
@@ -259,7 +309,7 @@ export function ManagePage() {
 
   useEffect(() => {
     if (!isAdmin) {
-      setSource('demo')
+      setSource(DEMO_MODE ? 'demo' : 'unavailable')
       clearApiData()
       return
     }
@@ -273,7 +323,7 @@ export function ManagePage() {
   }, [isAdmin, refresh, clearApiData])
 
   useEffect(() => {
-    if (source === 'api') return
+    if (!DEMO_MODE || source === 'api') return
     const timer = window.setInterval(() => {
       setDemoTasks((prev) =>
         prev.map((task) => {
@@ -328,7 +378,9 @@ export function ManagePage() {
   const tasks: DownloadTask[] =
     source === 'api'
       ? apiTasks.map((task) => ({ ...mapApiTask(task), animeSlug: slugForApiTask(task) }))
-      : demoTasks
+      : DEMO_MODE
+        ? demoTasks
+        : []
   const apiCandidates = apiTasks.filter((task) => task.state === 'NEEDS_REVIEW')
   const candidateTask = apiCandidates[0]
   const candidate: ScrapeCandidate | null =
@@ -343,7 +395,9 @@ export function ManagePage() {
             source: candidateTask.title,
           }
         : null
-      : demoCandidate
+      : DEMO_MODE
+        ? demoCandidate
+        : null
   const candidateAnime = candidate?.animeSlug
     ? items.find((anime) => anime.slug === candidate.animeSlug)
     : undefined
@@ -358,6 +412,13 @@ export function ManagePage() {
     toast(apiErrorMessage(error), 'info')
   }
 
+  const apiUnavailable = () => {
+    toast(
+      DEMO_MODE ? '后端管理 API 不可用，当前是演示数据' : '后端管理 API 不可用',
+      'info',
+    )
+  }
+
   const addMagnet = async () => {
     const value = magnet.trim()
     if (!value) return
@@ -366,9 +427,14 @@ export function ManagePage() {
       return
     }
 
+    if (!isAdmin && !DEMO_MODE) {
+      toast('需要管理员登录后才能提交下载任务', 'info')
+      return
+    }
+
     if (isAdmin) {
       if (source !== 'api') {
-        toast('后端管理 API 不可用，当前是演示数据', 'info')
+        apiUnavailable()
         return
       }
       if (!value.toLowerCase().startsWith('magnet:')) {
@@ -412,11 +478,15 @@ export function ManagePage() {
 
   const syncRss = async () => {
     if (!isAdmin) {
-      toast('RSS 订阅已同步，3 个新任务入队（演示）', 'info')
+      if (DEMO_MODE) {
+        toast('RSS 订阅已同步，3 个新任务入队（演示）', 'info')
+      } else {
+        toast('需要管理员登录后才能同步 RSS', 'info')
+      }
       return
     }
     if (source !== 'api') {
-      toast('后端管理 API 不可用，当前是演示数据', 'info')
+      apiUnavailable()
       return
     }
     setRssSyncing(true)
@@ -463,12 +533,13 @@ export function ManagePage() {
     }
   }
 
-  const addFeed = async () => {    if (!isAdmin) {
+  const addFeed = async () => {
+    if (!isAdmin) {
       toast('登录管理员后才能添加订阅', 'info')
       return
     }
     if (source !== 'api') {
-      toast('后端管理 API 不可用，当前是演示数据', 'info')
+      apiUnavailable()
       return
     }
     const url = feedUrl.trim()
@@ -502,7 +573,7 @@ export function ManagePage() {
 
   const toggleFeed = async (feed: FeedView) => {
     if (!isAdmin || source !== 'api') {
-      toast('后端管理 API 不可用，当前是演示数据', 'info')
+      apiUnavailable()
       return
     }
     setFeedToggling(feed.id)
@@ -514,6 +585,155 @@ export function ManagePage() {
       handleApiError(error)
     } finally {
       setFeedToggling(null)
+    }
+  }
+
+  const openFeedEdit = (feed: FeedView) => {
+    if (!isAdmin || source !== 'api') {
+      apiUnavailable()
+      return
+    }
+    setEditingFeed(feed)
+    setEditName(feed.name)
+    setEditUrl('')
+    setEditKind(feed.kind)
+    setEditAnimeId(feed.animeId ?? '')
+    setEditAutoImport(feed.autoImport)
+    setEditOffset(String(feed.episodeOffset))
+    setEditActive(feed.active)
+  }
+
+  const closeFeedEdit = () => {
+    if (!editSaving) setEditingFeed(null)
+  }
+
+  const saveFeedEdit = async () => {
+    if (!editingFeed) return
+    if (!editName.trim()) {
+      toast('订阅名称不能为空', 'info')
+      return
+    }
+    setEditSaving(true)
+    try {
+      const input: ApiUpdateFeedInput = {
+        name: editName.trim(),
+        kind: editKind,
+        animeId: editAnimeId || null,
+        autoImport: editAutoImport,
+        episodeOffset: Number.parseInt(editOffset, 10) || 0,
+        active: editActive,
+      }
+      const nextUrl = editUrl.trim()
+      if (nextUrl) input.url = nextUrl
+      await updateFeed(editingFeed.id, input)
+      setEditingFeed(null)
+      toast('订阅已更新')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  const confirmDeleteFeed = async () => {
+    if (!deleteTarget) return
+    setDeleteBusy(true)
+    try {
+      await deleteFeed(deleteTarget.id)
+      setDeleteTarget(null)
+      toast('订阅已删除')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  const runBangumiSearch = async (query: string) => {
+    const q = query.trim()
+    if (!q) return
+    bangumiAbort.current?.abort()
+    const controller = new AbortController()
+    bangumiAbort.current = controller
+    setBangumiSearching(true)
+    setBangumiError(null)
+    try {
+      const result = await searchBangumi(q, 10, controller.signal)
+      if (!mountedRef.current || bangumiAbort.current !== controller) return
+      setBangumiResults(result.items)
+      if (result.items.length === 0) setBangumiError('没有找到匹配的 Bangumi 条目')
+    } catch (error) {
+      if (!mountedRef.current || controller.signal.aborted) return
+      setBangumiError(apiErrorMessage(error))
+    } finally {
+      if (bangumiAbort.current === controller) setBangumiSearching(false)
+    }
+  }
+
+  const toggleBangumiSearch = (item: ApiRssItem) => {
+    if (bangumiSearchFor === item.id) {
+      bangumiAbort.current?.abort()
+      setBangumiSearchFor(null)
+      return
+    }
+    const query = item.parsedTitle?.trim() || item.title.trim()
+    setBangumiSearchFor(item.id)
+    setBangumiQuery(query)
+    setBangumiResults([])
+    setBangumiError(null)
+    void runBangumiSearch(query)
+  }
+
+  const chooseBangumiResult = async (
+    item: ApiRssItem,
+    result: ApiBangumiSearchItem,
+  ) => {
+    const episode = item.episode != null ? String(item.episode) : ''
+    const bind = (animeId: string) =>
+      setReviewBindings((prev) => ({
+        ...prev,
+        [item.id]: { animeId, episode: prev[item.id]?.episode ?? episode },
+      }))
+
+    if (result.imported && result.animeId) {
+      bind(result.animeId)
+      setBangumiSearchFor(null)
+      toast('已选择该番剧，点击绑定创建任务')
+      return
+    }
+
+    setBangumiImporting(result.bangumiId)
+    try {
+      const imported = await importBangumi(
+        result.bangumiId,
+        AbortSignal.timeout(150_000),
+      )
+      await refreshCatalog()
+      bind(imported.anime.id)
+      setBangumiResults((prev) =>
+        prev.map((entry) =>
+          entry.bangumiId === result.bangumiId
+            ? {
+                ...entry,
+                imported: true,
+                animeId: imported.anime.id,
+                slug: imported.anime.slug,
+              }
+            : entry,
+        ),
+      )
+      setBangumiSearchFor(null)
+      toast(
+        imported.created
+          ? '已导入 Bangumi 条目，点击绑定创建任务'
+          : '条目已存在，点击绑定创建任务',
+      )
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setBangumiImporting(null)
     }
   }
 
@@ -532,6 +752,7 @@ export function ManagePage() {
     setReviewBusy(item.id)
     try {
       await bindRssItem(item.id, { animeId, episodeNumber })
+      setBangumiSearchFor(null)
       toast('已绑定并加入下载队列')
       void refresh()
     } catch (error) {
@@ -545,6 +766,7 @@ export function ManagePage() {
     setReviewBusy(item.id)
     try {
       await ignoreRssItem(item.id)
+      setBangumiSearchFor(null)
       toast('已忽略该 RSS 条目')
       void refresh()
     } catch (error) {
@@ -555,7 +777,7 @@ export function ManagePage() {
   }
 
   const ignoreCandidate = () => {
-    if (source === 'api') {
+    if (source === 'api' || !DEMO_MODE) {
       toast('后端暂未提供忽略接口，该任务仍待确认', 'info')
       return
     }
@@ -565,6 +787,10 @@ export function ManagePage() {
 
   const confirmCandidate = async () => {
     if (source !== 'api') {
+      if (!DEMO_MODE) {
+        apiUnavailable()
+        return
+      }
       setDemoCandidate(null)
       toast('已确认匹配，开始生成 HLS（演示）')
       return
@@ -588,6 +814,10 @@ export function ManagePage() {
 
   const handleTaskAction = async (task: DownloadTask) => {
     if (source !== 'api') {
+      if (!DEMO_MODE) {
+        apiUnavailable()
+        return
+      }
       toast(
         task.state === 'seeding' ? '该任务正在做种' : '演示模式：任务状态由 worker 驱动',
         'info',
@@ -626,11 +856,46 @@ export function ManagePage() {
             task.state !== 'needs_review',
         ).length
   const needsReviewCount =
-    source === 'api' ? (stats?.byState.NEEDS_REVIEW ?? apiCandidates.length) : demoCandidate ? 1 : 0
+    source === 'api'
+      ? (stats?.byState.NEEDS_REVIEW ?? apiCandidates.length)
+      : DEMO_MODE && demoCandidate
+        ? 1
+        : 0
   const readyCount =
     source === 'api'
       ? (stats?.byState.READY ?? 0) + (stats?.byState.SEEDING ?? 0)
-      : 3
+      : DEMO_MODE
+        ? 3
+        : 0
+
+  if (!DEMO_MODE && !isAdmin) {
+    return (
+      <div className="page manage-page">
+        <header className="page-hero manage-hero">
+          <div className="page-hero__index">MEDIA OPS / PIPELINE</div>
+          <div className="page-hero__row">
+            <div>
+              <div className="eyebrow">Grab · Scrape · Transcode</div>
+              <h1 className="page-hero__title">入库管理</h1>
+              <p className="page-hero__desc">
+                磁力链与 RSS 订阅进入下载器，自动识别番剧和集数，刮削元数据，再转成适合浏览器播放的
+                HLS。
+              </p>
+            </div>
+          </div>
+        </header>
+        <div className="empty-state panel manage-locked">
+          <ShieldCheck size={28} />
+          <h3>需要管理员登录</h3>
+          <p>入库管理会直接操作下载器、订阅与媒体库，只对管理员开放。</p>
+          <Link to="/login?from=/manage" className="btn btn--primary btn--sm">
+            去登录
+          </Link>
+        </div>
+        <Footer />
+      </div>
+    )
+  }
 
   return (
     <div className="page manage-page">
@@ -647,12 +912,29 @@ export function ManagePage() {
           </div>
           <div className="manage-hero__status">
             <span className="manage-hero__pulse">
-              <i /> {source === 'api' ? 'Worker API 已连接' : 'Worker 演示'}
+              <i />{' '}
+              {source === 'api'
+                ? 'Worker API 已连接'
+                : DEMO_MODE
+                  ? 'Worker 演示'
+                  : 'Worker API 不可用'}
             </span>
             <span className={cx('data-source', source === 'api' && 'is-api')}>
-              {source === 'api' ? 'API 数据' : '演示数据'}
+              {source === 'api'
+                ? 'API 数据'
+                : source === 'demo'
+                  ? '演示数据'
+                  : source === 'loading'
+                    ? '加载中'
+                    : 'API 不可用'}
             </span>
-            <span>{source === 'api' ? (feeds[0]?.lastSync ?? '尚未同步') : '上次同步 3 分钟前'}</span>
+            <span>
+              {source === 'api'
+                ? (feeds[0]?.lastSync ?? '尚未同步')
+                : DEMO_MODE
+                  ? '上次同步 3 分钟前'
+                  : '—'}
+            </span>
           </div>
         </div>
       </header>
@@ -662,9 +944,21 @@ export function ManagePage() {
           <span className="manage-stat__icon"><HardDrive size={16} /></span>
           <div>
             <span>媒体库空间</span>
-            <strong>2.4 TB <small>/ 8 TB</small></strong>
+            <strong>
+              {DEMO_MODE ? (
+                <>
+                  2.4 TB <small>/ 8 TB</small>
+                </>
+              ) : (
+                <>
+                  — <small>未接入</small>
+                </>
+              )}
+            </strong>
           </div>
-          <div className="manage-stat__bar"><span style={{ width: '31%' }} /></div>
+          <div className="manage-stat__bar">
+            <span style={{ width: DEMO_MODE ? '31%' : '0%' }} />
+          </div>
         </div>
         <div className="manage-stat">
           <span className="manage-stat__icon"><Download size={16} /></span>
@@ -795,7 +1089,7 @@ export function ManagePage() {
             <h2>任务队列</h2>
           </div>
           <span className="task-panel__meta">
-            <Server size={12} /> 4 个 worker · CPU 32%
+            <Server size={12} /> {DEMO_MODE ? '4 个 worker · CPU 32%' : 'Worker 队列'}
           </span>
         </div>
         <div className="task-list">
@@ -968,8 +1262,36 @@ export function ManagePage() {
                 >
                   {feedToggling === feed.id ? '…' : feed.active ? '暂停' : '启用'}
                 </button>
+                <div className="rss-row__actions">
+                  {source === 'api' && (
+                    <>
+                      <button
+                        type="button"
+                        className="rss-row__action"
+                        aria-label={`编辑订阅 ${feed.name}`}
+                        onClick={() => openFeedEdit(feed)}
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="rss-row__action is-danger"
+                        aria-label={`删除订阅 ${feed.name}`}
+                        onClick={() => setDeleteTarget(feed)}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
+            {feeds.length === 0 && (
+              <div className="rss-empty">
+                <Rss size={18} />
+                <span>还没有订阅。添加 Mikan RSS 后，同步任务会在这里显示。</span>
+              </div>
+            )}
           </div>
 
           {rssReview.length > 0 && (
@@ -983,64 +1305,160 @@ export function ManagePage() {
                   animeId: item.animeId ?? '',
                   episode: item.episode != null ? String(item.episode) : '',
                 }
+                const bindingMissing =
+                  Boolean(binding.animeId) &&
+                  !items.some((anime) => apiIdFor(anime.slug) === binding.animeId)
                 return (
-                  <div className="rss-review__row" key={item.id}>
-                    <div className="rss-review__meta">
-                      <strong>{item.parsedTitle ?? item.title}</strong>
-                      <span>{item.title}</span>
-                      <small>{item.error}</small>
+                  <div className="rss-review__item" key={item.id}>
+                    <div className="rss-review__row">
+                      <div className="rss-review__meta">
+                        <strong>{item.parsedTitle ?? item.title}</strong>
+                        <span>{item.title}</span>
+                        <small>{item.error}</small>
+                      </div>
+                      <select
+                        className="input"
+                        value={binding.animeId}
+                        onChange={(event) =>
+                          setReviewBindings((prev) => ({
+                            ...prev,
+                            [item.id]: { ...binding, animeId: event.target.value },
+                          }))
+                        }
+                        aria-label={`为 ${item.title} 选择番剧`}
+                      >
+                        <option value="">选择番剧</option>
+                        {bindingMissing && (
+                          <option value={binding.animeId}>已导入条目</option>
+                        )}
+                        {items.map((anime) => {
+                          const id = apiIdFor(anime.slug)
+                          return id ? (
+                            <option key={anime.slug} value={id}>
+                              {anime.title}
+                            </option>
+                          ) : null
+                        })}
+                      </select>
+                      <input
+                        className="input rss-review__episode"
+                        type="number"
+                        min="1"
+                        step="0.5"
+                        value={binding.episode}
+                        onChange={(event) =>
+                          setReviewBindings((prev) => ({
+                            ...prev,
+                            [item.id]: { ...binding, episode: event.target.value },
+                          }))
+                        }
+                        aria-label={`为 ${item.title} 填写集数`}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn--primary btn--sm"
+                        onClick={() => void bindReviewItem(item)}
+                        disabled={reviewBusy === item.id}
+                      >
+                        绑定
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--ghost btn--sm"
+                        onClick={() => void ignoreReviewItem(item)}
+                        disabled={reviewBusy === item.id}
+                      >
+                        忽略
+                      </button>
                     </div>
-                    <select
-                      className="input"
-                      value={binding.animeId}
-                      onChange={(event) =>
-                        setReviewBindings((prev) => ({
-                          ...prev,
-                          [item.id]: { ...binding, animeId: event.target.value },
-                        }))
-                      }
-                      aria-label={`为 ${item.title} 选择番剧`}
-                    >
-                      <option value="">选择番剧</option>
-                      {items.map((anime) => {
-                        const id = apiIdFor(anime.slug)
-                        return id ? (
-                          <option key={anime.slug} value={id}>
-                            {anime.title}
-                          </option>
-                        ) : null
-                      })}
-                    </select>
-                    <input
-                      className="input rss-review__episode"
-                      type="number"
-                      min="1"
-                      step="0.5"
-                      value={binding.episode}
-                      onChange={(event) =>
-                        setReviewBindings((prev) => ({
-                          ...prev,
-                          [item.id]: { ...binding, episode: event.target.value },
-                        }))
-                      }
-                      aria-label={`为 ${item.title} 填写集数`}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn--primary btn--sm"
-                      onClick={() => void bindReviewItem(item)}
-                      disabled={reviewBusy === item.id}
-                    >
-                      绑定
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => void ignoreReviewItem(item)}
-                      disabled={reviewBusy === item.id}
-                    >
-                      忽略
-                    </button>
+
+                    <div className="rss-review__tools">
+                      <button
+                        type="button"
+                        className="rss-review__search-toggle"
+                        onClick={() => toggleBangumiSearch(item)}
+                      >
+                        <Search size={11} />
+                        {bangumiSearchFor === item.id
+                          ? '收起 Bangumi 搜索'
+                          : '本地没有？搜索 Bangumi 导入'}
+                      </button>
+                    </div>
+
+                    {bangumiSearchFor === item.id && (
+                      <div className="rss-review__search">
+                        <form
+                          className="rss-review__search-form"
+                          onSubmit={(event) => {
+                            event.preventDefault()
+                            void runBangumiSearch(bangumiQuery)
+                          }}
+                        >
+                          <input
+                            className="input"
+                            value={bangumiQuery}
+                            onChange={(event) => setBangumiQuery(event.target.value)}
+                            placeholder="输入番名搜索 Bangumi"
+                            aria-label="搜索 Bangumi 条目"
+                          />
+                          <button
+                            type="submit"
+                            className="btn btn--ghost btn--sm"
+                            disabled={bangumiSearching || !bangumiQuery.trim()}
+                          >
+                            {bangumiSearching ? '搜索中…' : '搜索'}
+                          </button>
+                        </form>
+
+                        {bangumiError && (
+                          <p className="rss-review__error" role="status">
+                            {bangumiError}
+                          </p>
+                        )}
+
+                        {bangumiResults.length > 0 && (
+                          <div className="bangumi-results">
+                            {bangumiResults.map((result) => {
+                              const image = safeBangumiImage(result.image)
+                              return (
+                                <div className="bangumi-result" key={result.bangumiId}>
+                                  {image ? (
+                                    <img src={image} alt="" loading="lazy" />
+                                  ) : (
+                                    <span className="bangumi-result__image">
+                                      <Search size={14} />
+                                    </span>
+                                  )}
+                                  <div className="bangumi-result__body">
+                                    <strong>{result.nameCn || result.name}</strong>
+                                    <span>
+                                      {result.name}
+                                      {result.year ? ` · ${result.year}` : ''}
+                                      {result.episodes ? ` · ${result.episodes} 话` : ''}
+                                    </span>
+                                  </div>
+                                  <span className="bangumi-result__rating">
+                                    {result.rating ? result.rating.toFixed(1) : '—'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="btn btn--primary btn--sm"
+                                    onClick={() => void chooseBangumiResult(item, result)}
+                                    disabled={bangumiImporting !== null}
+                                  >
+                                    {result.imported
+                                      ? '选择'
+                                      : bangumiImporting === result.bangumiId
+                                        ? '导入中…'
+                                        : '导入并选择'}
+                                  </button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
@@ -1088,13 +1506,162 @@ export function ManagePage() {
         <Terminal size={15} />
         <p>
           <strong>
-            {source === 'api' ? '任务与订阅来自后端 API。' : '这是入库工作流的 UI 原型。'}
+            {source === 'api'
+              ? '任务与订阅来自后端 API。'
+              : DEMO_MODE
+                ? '这是入库工作流的 UI 原型。'
+                : '后端管理 API 不可用，页面不显示演示任务。'}
           </strong>
           真实的下载、转码与刮削由独立的 worker 进程执行（qBittorrent + ffmpeg + Bangumi API），
           前端只负责提交任务和展示状态。详细设计见 <code>docs/ARCHITECTURE.md</code>。
         </p>
         <span className="demo-note__arrow"><ArrowRight size={14} /></span>
       </div>
+
+      <Modal
+        open={Boolean(editingFeed)}
+        onClose={closeFeedEdit}
+        title="编辑 RSS 订阅"
+        subtitle={editingFeed?.name}
+        width={560}
+      >
+        <div className="feed-editor">
+          <div className="field-row">
+            <div className="field">
+              <label className="field__label" htmlFor="feed-edit-name">订阅名称</label>
+              <input
+                id="feed-edit-name"
+                className="input"
+                value={editName}
+                onChange={(event) => setEditName(event.target.value)}
+                maxLength={100}
+              />
+            </div>
+            <div className="field">
+              <label className="field__label" htmlFor="feed-edit-kind">订阅类型</label>
+              <select
+                id="feed-edit-kind"
+                className="select"
+                value={editKind}
+                onChange={(event) => setEditKind(event.target.value as ApiRssFeedKind)}
+              >
+                <option value="AGGREGATE">聚合 RSS</option>
+                <option value="SINGLE">单番 RSS</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="field">
+            <label className="field__label" htmlFor="feed-edit-url">RSS 地址</label>
+            <input
+              id="feed-edit-url"
+              className="input"
+              value={editUrl}
+              onChange={(event) => setEditUrl(event.target.value)}
+              placeholder={maskedFeedUrl(editingFeed?.url ?? '')}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <small className="field__hint">留空保持不变；填写新地址才会替换。</small>
+          </div>
+
+          <div className="field">
+            <label className="field__label" htmlFor="feed-edit-anime">绑定番剧（可选）</label>
+            <select
+              id="feed-edit-anime"
+              className="select"
+              value={editAnimeId}
+              onChange={(event) => setEditAnimeId(event.target.value)}
+            >
+              <option value="">自动匹配</option>
+              {items.map((anime) => {
+                const id = apiIdFor(anime.slug)
+                return id ? (
+                  <option key={anime.slug} value={id}>
+                    {anime.title}
+                  </option>
+                ) : null
+              })}
+            </select>
+          </div>
+
+          <div className="feed-editor__options">
+            <label>
+              <input
+                type="checkbox"
+                checked={editActive}
+                onChange={(event) => setEditActive(event.target.checked)}
+              />
+              启用订阅
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={editAutoImport}
+                onChange={(event) => setEditAutoImport(event.target.checked)}
+              />
+              自动导入/下载新条目
+            </label>
+            <label>
+              集数偏移
+              <input
+                className="input feed-editor__offset"
+                type="number"
+                min="-100"
+                max="100"
+                value={editOffset}
+                onChange={(event) => setEditOffset(event.target.value)}
+                aria-label="编辑集数偏移"
+              />
+            </label>
+          </div>
+
+          <div className="modal__actions">
+            <button type="button" className="btn btn--ghost btn--sm" onClick={closeFeedEdit}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={() => void saveFeedEdit()}
+              disabled={editSaving}
+            >
+              {editSaving ? '保存中…' : '保存修改'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleteBusy) setDeleteTarget(null)
+        }}
+        title="删除 RSS 订阅"
+        width={430}
+      >
+        <p className="feed-delete-text">
+          确定删除《{deleteTarget?.name}》吗？已创建的下载任务不会被删除，但后续同步不会继续。
+        </p>
+        <div className="modal__actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => setDeleteTarget(null)}
+            disabled={deleteBusy}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => void confirmDeleteFeed()}
+            disabled={deleteBusy}
+          >
+            {deleteBusy ? '删除中…' : '删除订阅'}
+          </button>
+        </div>
+      </Modal>
 
       <Footer />
     </div>

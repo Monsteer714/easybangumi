@@ -2,13 +2,13 @@ import fastifyCookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import { Role } from '@prisma/client'
 import Fastify, { type FastifyInstance } from 'fastify'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { AuthUser } from '../common/auth-user'
 import { env } from '../common/env'
-import { isMediaRequest, registerMediaAuth } from './media-auth'
+import { isMediaRequest, isPublicCoverRequest, registerMediaAuth } from './media-auth'
 
 const member: AuthUser = {
   id: 'user-1',
@@ -24,6 +24,8 @@ let mediaRoot: string
 beforeAll(async () => {
   mediaRoot = await mkdtemp(path.join(tmpdir(), 'easybangumi-media-auth-'))
   await writeFile(path.join(mediaRoot, 'episode.txt'), 'media-bytes')
+  await mkdir(path.join(mediaRoot, 'covers'), { recursive: true })
+  await writeFile(path.join(mediaRoot, 'covers', 'cover.jpg'), 'cover-bytes')
 
   app = Fastify()
   await app.register(fastifyCookie)
@@ -50,6 +52,23 @@ describe('media session guard', () => {
     expect(isMediaRequest('/api/media')).toBe(false)
     expect(isMediaRequest('/api/health')).toBe(false)
     expect(isMediaRequest('/')).toBe(false)
+  })
+
+  it('treats only flat cover files as public', () => {
+    expect(isPublicCoverRequest('/media/covers/bgm-554779.jpg')).toBe(true)
+    expect(isPublicCoverRequest('/media/covers/bgm-554779.jpg?v=1')).toBe(true)
+    expect(isPublicCoverRequest('/media/covers/nested/file.jpg')).toBe(false)
+    expect(isPublicCoverRequest('/media/covers/../episode.txt')).toBe(false)
+    expect(isPublicCoverRequest('/media/covers/%2e%2e/episode.txt')).toBe(false)
+    expect(isPublicCoverRequest('/media/episode.txt')).toBe(false)
+  })
+
+  it('serves cover files without a session', async () => {
+    const response = await app.inject({ method: 'GET', url: '/media/covers/cover.jpg' })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.body).toBe('cover-bytes')
+    expect(validateSession).not.toHaveBeenCalled()
   })
 
   it('returns 401 JSON without reading the file when the cookie is missing', async () => {

@@ -1,5 +1,6 @@
 import type { WatchRoom } from '../types'
 import { initialRooms } from '../data/mock'
+import { DEMO_MODE } from './runtime'
 import { readStorage, writeStorage } from './storage'
 
 const ROOM_KEY = 'fanyu.rooms.v1'
@@ -9,7 +10,7 @@ export function customRooms(): WatchRoom[] {
 }
 
 export function allRooms(): WatchRoom[] {
-  return [...customRooms(), ...initialRooms]
+  return [...customRooms(), ...(DEMO_MODE ? initialRooms : [])]
 }
 
 export function getRoom(id: string | undefined): WatchRoom | undefined {

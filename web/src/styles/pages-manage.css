@@ -536,8 +536,14 @@
   margin-top: 14px;
 }
 
+.manage-bottom > *,
+.manage-top > * {
+  min-width: 0;
+}
+
 .rss-panel,
 .pipeline-panel {
+  min-width: 0;
   padding: 19px;
 }
 
@@ -651,17 +657,127 @@
   font-weight: 550;
 }
 
+.rss-review__item {
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line);
+}
+
+.rss-review__item:first-child {
+  border-top: 0;
+}
+
 .rss-review__row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 150px 64px auto auto;
   align-items: center;
   gap: 7px;
-  padding: 8px 0;
+  padding: 4px 0;
+}
+
+.rss-review__tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 0 4px;
+}
+
+.rss-review__search-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-dim);
+  font-size: 7.5px;
+}
+
+.rss-review__search-toggle:hover {
+  color: var(--pink-bright);
+}
+
+.rss-review__search {
+  padding: 10px;
+  margin: 2px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.rss-review__search-form {
+  display: flex;
+  gap: 7px;
+}
+
+.rss-review__search-form .input {
+  flex: 1;
+  height: 30px;
+  font-size: 8.5px;
+}
+
+.rss-review__error {
+  margin-top: 8px;
+  color: var(--pink);
+  font-size: 8px;
+}
+
+.bangumi-results {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  margin-top: 9px;
+  overflow-y: auto;
+}
+
+.bangumi-result {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 40px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
   border-top: 1px solid var(--line);
 }
 
-.rss-review__row:first-of-type {
+.bangumi-result:first-child {
   border-top: 0;
+}
+
+.bangumi-result img,
+.bangumi-result__image {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 46px;
+  border-radius: 5px;
+  color: var(--muted-dim);
+  background: rgba(255, 255, 255, 0.04);
+  object-fit: cover;
+}
+
+.bangumi-result__body {
+  min-width: 0;
+}
+
+.bangumi-result__body strong,
+.bangumi-result__body span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bangumi-result__body strong {
+  color: var(--text-soft);
+  font-size: 8.5px;
+  font-weight: 550;
+}
+
+.bangumi-result__body span {
+  color: var(--muted-dim);
+  font-size: 7px;
+}
+
+.bangumi-result__rating {
+  color: var(--muted);
+  font-size: 8px;
+  text-align: right;
 }
 
 .rss-review__meta {
@@ -709,6 +825,14 @@
 
   .rss-review__meta {
     grid-column: 1 / -1;
+  }
+
+  .bangumi-result {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+  }
+
+  .bangumi-result__rating {
+    display: none;
   }
 }
 
@@ -810,6 +934,93 @@
 
 .rss-row__toggle:disabled {
   opacity: 0.5;
+}
+
+.rss-row__actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.rss-row__action {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.rss-row__action:hover:not(:disabled) {
+  border-color: var(--pink);
+  color: var(--pink-bright);
+}
+
+.rss-row__action.is-danger:hover:not(:disabled) {
+  border-color: rgba(255, 107, 107, 0.6);
+  color: #ff9b9b;
+}
+
+.rss-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  color: var(--muted-dim);
+  font-size: 8.5px;
+}
+
+.rss-empty svg {
+  flex: none;
+  color: var(--muted-dim);
+}
+
+.feed-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.feed-editor .field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.feed-editor__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 8.5px;
+}
+
+.feed-editor__options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.feed-editor__offset {
+  width: 64px;
+  height: 26px;
+}
+
+.feed-delete-text {
+  margin: 14px 0 6px;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.8;
+}
+
+.manage-locked {
+  margin-top: 20px;
 }
 
 .pipeline {

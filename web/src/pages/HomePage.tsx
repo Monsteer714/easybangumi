@@ -7,6 +7,7 @@ import { Footer } from '../components/Footer'
 import { initialRooms } from '../data/mock'
 import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
+import { DEMO_MODE } from '../lib/runtime'
 import { todayWeekday, weekdayLabel } from '../lib/format'
 
 export function HomePage() {
@@ -76,15 +77,17 @@ export function HomePage() {
         <div className="section-head">
           <div>
             <h2 className="section-head__title">放映室</h2>
+            <p className="section-head__sub">
+              {DEMO_MODE ? '本地 BroadcastChannel 演示' : '同步放映仍在接入中'}
+            </p>
           </div>
           <Link to="/rooms" className="section-link">
             全部放映室 <ArrowRight size={13} />
           </Link>
         </div>
         <div className="home-rooms">
-          {initialRooms.slice(0, 2).map((room) => (
-            <RoomCard key={room.id} room={room} />
-          ))}
+          {DEMO_MODE &&
+            initialRooms.slice(0, 2).map((room) => <RoomCard key={room.id} room={room} />)}
           <Link to="/rooms?create=1" className="room-create-card">
             <span className="room-create-card__icon">
               <Radio size={20} />

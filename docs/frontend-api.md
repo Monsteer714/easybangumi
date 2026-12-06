@@ -2,11 +2,14 @@
 
 The `web/` app wires catalog list/detail/watch metadata, home and room anime
 reads, login/session, library status, playback sources, progress writes, and
-admin task/feed reads to the NestJS API with demo fallback. Playback progress
-stays local-first, merges the latest server progress from `/api/library`, and
-writes through during API playback; rooms still use `BroadcastChannel`. Playback
-of both direct MP4 and HLS sources, plus session-cookie enforcement on
-`/media/*`, was verified locally in Chromium at desktop and mobile widths. This
+admin task/feed reads to the NestJS API. Demo data is opt-in with
+`VITE_DEMO_MODE=true` (`npm run dev:demo`); default dev and production builds
+never fall back to seed content, sample streams, or mock admin data. Playback
+progress stays local-first, merges the latest server progress from
+`/api/library`, and writes through during API playback; rooms still use
+`BroadcastChannel`. Playback of both direct MP4 and HLS sources, plus
+session-cookie enforcement on guarded `/media/*` playback paths (cover art is
+public), was verified locally in Chromium at desktop and mobile widths. This
 document records the incremental integration plan and the phase contracts.
 
 ## Phase 0 · typed API client (this change)
@@ -47,6 +50,22 @@ the `SameSite=Lax` session cookie even with `credentials: "include"`; use a
 same-site hostname or a proxy on the same origin. Cross-site cookie policy is
 not part of these phases.
 
+## Demo mode
+
+Default dev and production use `VITE_DEMO_MODE=false`. From `web/`:
+
+```sh
+npm run dev:demo   # vite --mode demo, reads web/.env.demo
+```
+
+While demo mode is off:
+
+- catalog/API failures render an empty or unavailable state instead of seed rows;
+- anonymous watch playback and production room playback show gates instead of
+  `DEMO_HLS` / `DEMO_MP4`;
+- `/manage` requires an admin session and never shows mock tasks or feeds;
+- seeded library/progress, mock comments, and mock danmaku are not loaded.
+
 ## Errors
 
 Non-2xx responses become `ApiError` with:
@@ -56,42 +75,43 @@ Non-2xx responses become `ApiError` with:
   generic fallback;
 - `details` — the parsed response body.
 
-Callers decide whether to show a toast, fall back to demo data, or redirect to
-login. Do not render raw error bodies as HTML.
+Callers decide whether to show a toast, render an empty/error state, or redirect
+to login. Demo data is only available when `VITE_DEMO_MODE=true`. Do not render
+raw error bodies as HTML.
 
 ## Phase 1 · catalog read path
 
 Status: the browse list, sidebar airing count, global search, anime detail,
 home page, room anime lookups, and watch-page anime/episode metadata load API
-data with the seed as instant/fallback source. Playback source comes from the
-playback API when authenticated. `/manage` uses the admin API for
-tasks/feeds/stats when an admin is signed in (phase 3) and stays seed-backed in
-the demo fallback.
+data. `CatalogProvider` starts empty in production, requests the API, and shows
+an unavailable banner on failure. Demo mode keeps the seed as the initial and
+fallback source. Playback source comes from the playback API when authenticated.
+`/manage` uses the admin API for tasks/feeds/stats when an admin is signed in;
+non-demo mode never shows mock data.
 
 Implemented:
 
-1. `CatalogProvider` renders the seed first, then requests
-   `/api/anime?pageSize=48&sort=popularity` with a 5-second timeout. On failure
-   it keeps the seed and leaves the source as demo.
+1. `CatalogProvider` renders the seed first only in demo mode. In production it
+   starts empty, requests `/api/anime?pageSize=48&sort=popularity` with a
+   5-second timeout, and shows an unavailable banner instead of seed rows.
 2. `mapCatalogItems` adapts `ApiAnimeSummary` to the existing `Anime` view
    model. The API is authoritative for title, year, season, status, episode
-   counts, rating, rank, votes, weekday, studio, and genres; the seed supplies
-   demo-only fields (`synopsis`, `episodes`, `accent`, `popularity`).
+   counts, rating, rank, votes, weekday, studio, genres, and `coverPath`; the
+   optional seed supplies demo-only fields when demo mode is enabled.
 3. The detail and watch pages request `/api/anime/:slug` and replace the
-   metadata and episode list with the response; a failed request keeps the seed
-   view.
-4. Browse, search, and detail show a small `API 数据` / `演示数据` indicator, so
-   fallback content is never presented as live data.
+   metadata and episode list with the response; a failed detail request does not
+   fall back to a seed entry in production.
+4. Browse, search, and detail show a small `API 数据` / `演示数据` /
+   `目录不可用` indicator, so fallback content is never presented as live data.
+5. `refresh()` is exposed on the catalog context so the review import flow can
+   reload the catalog after a new Bangumi subject is imported.
 
 Remaining:
 
-1. Keep covers on the local `/covers/` path until media auth and deployment are
-   chosen and verified; API `coverPath` values point at the session-guarded
-   `/media/` mount, and the bundled Caddy profile serves that mount without
-   `forward_auth`.
-2. Add pagination or a cursor for catalogs larger than 48 items.
-3. Add the remaining `/manage` feed/task management forms and the candidate
-   anime picker.
+1. Add pagination or a cursor for catalogs larger than 48 items.
+2. Add a dedicated full-library query for review binding when the catalog grows
+   beyond the first page.
+3. Keep verifying the Caddy `forward_auth` profile and media auth in deployment.
 
 ## Phase 2 · auth, library, and progress
 
@@ -135,36 +155,43 @@ Remaining:
 ## Phase 3 · playback, rooms, and admin
 
 Status: the watch page requests anime/episode metadata and the backend playback
-source when authenticated. Ready media uses the API HLS/direct URL; processing,
-failed, or unavailable playback keeps the demo source and shows an explicit
-notice. Progress is still local-first but is written through to `/api/progress`
-with the episode ID and `clientUpdatedAt` when API playback is active. `/manage`
-reads admin tasks, feeds, and stats; create-magnet, retry, confirm, and RSS sync
-are wired. The API `/media` mount checks the session, but the bundled Caddy
-profile serves it directly until `forward_auth` is enabled; that profile is
-private-network-only and Caddy/TLS is unverified.
+source when authenticated. Ready media uses the API HLS/direct URL; anonymous,
+processing, failed, or unavailable playback shows a login/source gate instead
+of a sample stream. Production rooms render a playback gate because room sync
+is still BroadcastChannel-only; demo mode restores the sample-stream fallback.
+Progress is still local-first but is written through to `/api/progress` with the
+episode ID and `clientUpdatedAt` when API playback is active. `/manage` reads
+admin tasks, feeds, and stats; create-magnet, retry, confirm, RSS sync, feed
+edit/delete, review bind/ignore, and Bangumi search/import are wired. Cover art
+under `/media/covers/*` is public; playback media remains session-guarded. The
+bundled Caddy profile serves `/media/*` directly until `forward_auth` is
+enabled, so it remains private-network-only and Caddy/TLS is unverified.
 
 Implemented:
 
 - `GET /api/playback/anime/:slug/episodes/:number` with an 8-second timeout;
   401 refreshes the session; ready requires an HLS or direct URL.
-- API HLS/direct source and playback height feed the player source label; the
-  demo HLS/MP4 remains the fallback.
+- API HLS/direct source and playback height feed the player source label. The
+  player is not mounted until a real source exists, so production never flashes
+  `DEMO_HLS`.
+- Anonymous sessions see a login gate with a `from` redirect; processing,
+  failed, and unavailable states show an explicit source gate with retry.
 - Progress writes are throttled to 15 seconds and forced on pause/seek/ended;
   failures do not break local playback.
-- `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, and `/api/admin/stats`
-  when an admin is signed in; tasks poll every 10 seconds. Create magnet, retry,
-  confirm match, and RSS sync call the API. Anonymous/member sessions keep the
-  demo queue.
+- `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, `/api/admin/stats`, and
+  `/api/admin/rss/items` when an admin is signed in; tasks poll every 10 seconds.
+  Create magnet, retry, confirm match, RSS sync, feed edit/delete, and review
+  bind/ignore call the API. Non-admin sessions see an access gate; demo mode
+  restores the mock queue.
 
 Remaining:
 
 1. Generate and render API subtitle tracks and trickplay thumbnails; the
    response fields exist, but the worker currently leaves them empty.
 2. Replace BroadcastChannel room sync with the existing Socket.IO backend at
-   `/socket.io` (namespace `/rooms`).
-3. Add RSS edit/delete forms and per-feed/subscription preferences; create and
-   sync are implemented.
+   `/socket.io` (namespace `/rooms`); production room playback stays gated until
+   that lands.
+3. Add per-anime group/resolution preferences and batch torrent splitting.
 4. Let an operator pick a different anime for a low-confidence task; confirm
    currently uses the task's tentative `animeId`/`matchedEpisode`.
 5. Verify the Caddy `forward_auth` profile, TLS, and live deployment in the
@@ -191,14 +218,22 @@ Implemented:
 - `POST /api/admin/rss/items/:id/bind` creates or updates the download task and
   marks the item `TASK_CREATED`; `DELETE /api/admin/rss/items/:id` ignores an
   item that has no task yet.
+- Review rows can search Bangumi and import a missing subject inline. The
+  import calls `POST /api/admin/catalog/bangumi/import`, refreshes the catalog,
+  and preselects the imported anime for binding.
+- Feed rows support edit/delete with a confirmation dialog; the edit form covers
+  name, URL, kind, anime binding, auto-import, offset, and active state.
 - Feed URLs with a `token` query parameter are masked in the UI.
 
 Remaining:
 
-- Bangumi search/import UI for a review item whose anime is not in the local
-  catalog yet.
-- Edit/delete feed forms and per-anime group/resolution preferences.
+- Per-anime group/resolution preferences.
 - Batch torrent splitting, OVA/SP modeling, and advanced review filtering.
+- Bangumi import currently runs inside the HTTP request. The episodes endpoint
+  can take up to the configured `BANGUMI_TIMEOUT_MS` (default 120s); move it to
+  a job if the deployment's upstream latency stays high.
+- The review anime picker lists the first catalog page (48 items); add a
+  paginated/full-library lookup for larger catalogs.
 
 ## Non-goals and limits
 

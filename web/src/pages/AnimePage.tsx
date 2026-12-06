@@ -24,6 +24,7 @@ import { useCatalog } from '../context/CatalogContext'
 import { mapAnimeDetail } from '../data/apiCatalog'
 import { animeMap, getAnime as getSeedAnime, isEpisodeAvailable, relatedAnime } from '../data/anime'
 import { mockComments } from '../data/mock'
+import { DEMO_MODE } from '../lib/runtime'
 import { useLibrary } from '../context/LibraryContext'
 import { useToast } from '../context/ToastContext'
 import { Avatar } from '../components/Avatar'
@@ -34,6 +35,7 @@ import {
   formatDate,
   formatRemaining,
   percent,
+  ratingLabel,
   seasonLabel,
   shortDate,
   weekdayLabel,
@@ -42,7 +44,8 @@ import {
 export function AnimePage() {
   const { slug } = useParams()
   const { items } = useCatalog()
-  const fallback = items.find((item) => item.slug === slug) ?? getSeedAnime(slug)
+  const fallback =
+    items.find((item) => item.slug === slug) ?? (DEMO_MODE ? getSeedAnime(slug) : undefined)
   const [remote, setRemote] = useState<Anime | null>(null)
   const anime = remote?.slug === slug ? remote : fallback
   const usingApi = remote?.slug === slug
@@ -59,7 +62,7 @@ export function AnimePage() {
     let active = true
     fetchAnimeDetail(slug)
       .then((detail) => {
-        if (active) setRemote(mapAnimeDetail(detail, animeMap))
+        if (active) setRemote(mapAnimeDetail(detail, DEMO_MODE ? animeMap : undefined))
       })
       .catch(() => {
         if (active) setRemote(null)
@@ -89,7 +92,7 @@ export function AnimePage() {
   const resumeEpisode =
     progress && progress.episode <= anime.airedEpisodes ? progress.episode : 1
   const primaryEpisode = progress ? resumeEpisode : anime.status === 'airing' ? Math.max(1, anime.airedEpisodes) : 1
-  const related = relatedAnime(anime, 3, items.length > 0 ? items : undefined)
+  const related = relatedAnime(anime, 3, items)
   const watchedCount = progress
     ? Math.min(anime.totalEpisodes, Math.max(progress.episode - 1, 0))
     : 0
@@ -137,7 +140,7 @@ export function AnimePage() {
             <div className="detail-info__top">
               <span className="detail-source">{anime.source}</span>
               <span className={cx('data-source', usingApi && 'is-api')}>
-                {usingApi ? 'API 数据' : '演示数据'}
+                {usingApi ? 'API 数据' : DEMO_MODE ? '演示数据' : '详情不可用'}
               </span>
               <span className="detail-year">{seasonLabel(anime.season, anime.year)}</span>
               <span className="detail-platform">
@@ -153,7 +156,7 @@ export function AnimePage() {
             <div className="detail-score-row">
               <span className="detail-score">
                 <Star size={15} fill="currentColor" />
-                <strong>{anime.rating.toFixed(1)}</strong>
+                <strong>{ratingLabel(anime.rating)}</strong>
                 <small>Bangumi</small>
               </span>
               <span className="detail-divider" />
@@ -161,10 +164,14 @@ export function AnimePage() {
                 {anime.rank ? `全站 #${anime.rank}` : '新番上榜中'}
                 <small>{anime.votes} 人评分</small>
               </span>
-              <span className="detail-divider" />
-              <span className="detail-collect">
-                <Users size={13} /> {anime.popularity.toLocaleString()} 人在追
-              </span>
+              {anime.popularity > 0 && (
+                <>
+                  <span className="detail-divider" />
+                  <span className="detail-collect">
+                    <Users size={13} /> {anime.popularity.toLocaleString()} 人在追
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="detail-tags">
@@ -327,6 +334,7 @@ export function AnimePage() {
             </div>
           </section>
 
+          {DEMO_MODE && (
           <section className="comments panel">
             <div className="comments__head">
               <div>
@@ -380,6 +388,7 @@ export function AnimePage() {
               ))}
             </div>
           </section>
+          )}
         </div>
 
         <aside className="detail-aside">
@@ -417,7 +426,7 @@ export function AnimePage() {
               </div>
               <div>
                 <span>评分</span>
-                <strong>{anime.rating.toFixed(1)}</strong>
+                <strong>{ratingLabel(anime.rating)}</strong>
               </div>
               <div>
                 <span>排名</span>
@@ -472,7 +481,7 @@ export function AnimePage() {
                   <span>
                     <strong>{item.title}</strong>
                     <small>
-                      {item.genres.slice(0, 2).join(' / ')} · {item.rating.toFixed(1)}
+                      {item.genres.slice(0, 2).join(' / ')} · {ratingLabel(item.rating)}
                     </small>
                   </span>
                   <span className="related-item__arrow">→</span>

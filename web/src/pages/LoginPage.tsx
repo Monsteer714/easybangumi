@@ -4,6 +4,7 @@ import { LogIn, UserPlus } from 'lucide-react'
 import { ApiError } from '../api/client'
 import { LogoMark } from '../components/Logo'
 import { useAuth } from '../context/AuthContext'
+import { DEMO_MODE } from '../lib/runtime'
 
 type Mode = 'login' | 'register'
 
@@ -208,7 +209,9 @@ export function LoginPage() {
 
           {status === 'unavailable' && !error && (
             <p className="auth-note auth-note--warn" role="status">
-              API 暂不可达；当前只能以演示模式浏览。
+              {DEMO_MODE
+                ? 'API 暂不可达；当前只能以演示模式浏览。'
+                : 'API 暂不可达，请确认后端已启动后再登录。'}
             </p>
           )}
 
@@ -232,11 +235,11 @@ export function LoginPage() {
         </form>
 
         <p className="auth-note">
-          不登录也可以浏览番剧库。登录后追番状态同步到账号；播放进度本地优先并写回 API，
-          但完整播放历史同步与放映室仍在接入中。
+          不登录也可以浏览番剧库；播放与追番同步需要登录。
+          完整播放历史同步与放映室仍在接入中。
         </p>
         <Link to="/" className="auth-back">
-          先以演示模式看看
+          {DEMO_MODE ? '先以演示模式看看' : '返回首页'}
         </Link>
       </div>
     </div>

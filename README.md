@@ -115,25 +115,33 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 
 ---
 
-## 演示说明
+## 生产模式与演示模式
 
-`web/` 是可独立运行的演示前端：目录数据（列表/详情/首页/放映室选片）、播放页元数据、登录会话、追番状态、API 片源、进度写回和入库任务/RSS 已接入真实 API，失败时回退演示数据；播放进度本地优先，登录后合并服务端最新进度；放映室同步仍使用 BroadcastChannel。
+`web/` 默认使用真实 API（`VITE_DEMO_MODE=false`）。目录、详情、播放、追番和入库管理在 API 不可用时展示明确的空/错误状态，不会回退 seed、mock 任务或示例视频。
 
-| 能力 | 前端演示 | 真实后端 |
+需要本地演示时，从 `web/` 运行：
+
+```sh
+npm run dev:demo
+```
+
+或设置 `VITE_DEMO_MODE=true`。演示模式会加载 seed 目录、示例 HLS/MP4、mock 弹幕/评论/放映室/任务。
+
+| 能力 | 默认（生产） | 演示模式 |
 | --- | --- | --- |
-| 番剧数据 | 目录列表/详情/首页/放映室选片/播放页元数据优先 API，失败回退 seed | Postgres + Bangumi 刮削入库 |
-| 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | PostgreSQL + 会话表 |
-| 封面 | `web/public/covers/`（暂不切 API 封面） | `/media/covers/`，API 带会话校验 |
-| 追番状态 | 登录后调用 `/api/library`，匿名时本地演示 | PostgreSQL + API；`latestProgress` 已映射，逐集历史未读取 |
-| 播放进度 | 本地优先；登录后合并 `/api/library` 最新进度，API 播放写回 `/api/progress` | Postgres + API；尚无完整进度读取端点 |
-| 放映室同步 | BroadcastChannel（同浏览器多标签） | Socket.IO 后端已实现；前端尚未接入 |
-| 任务队列 | ADMIN 登录后任务/RSS 来自 `/api/admin`，匿名/成员演示 | BullMQ + qBittorrent + ffmpeg |
-| 视频 | 登录后优先 `/api/playback`，未就绪回退演示片源 | 本机 HLS；API 带会话校验，Caddy 直出需启用 `forward_auth` |
+| 番剧数据 | `/api/anime`；失败时目录为空并提示 | seed 首屏与失败回退 |
+| 封面 | API `coverPath`（`/media/covers/...`） | `web/public/covers/` 或 API |
+| 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | 同左 |
+| 追番状态 | 登录后 `/api/library`；匿名使用空本地库 | seed 追番/进度 |
+| 播放 | 登录后只播放 `/api/playback` 返回的 HLS/直连；未登录显示登录提示 | 未就绪回退 Big Buck Bunny |
+| 放映室 | BroadcastChannel 本地同步；首页不展示示例房间，房间内不播放示例视频 | seed 房间、好友与示例片源 |
+| 任务队列 | ADMIN 登录后从 `/api/admin` 读取 | 匿名/成员使用 mock 队列 |
+| 评论/弹幕 | 仅本地弹幕；评论未接入 | mock 评论与弹幕 |
 
-- 登录且后端片源就绪时播放 API HLS；否则回退 Big Buck Bunny 演示片源。
+- 登录且后端片源就绪时播放 API HLS/直连；匿名时不会播放示例视频。
+- `/manage` 只对管理员开放；API 不可用时显示错误，不显示演示任务/订阅。
 - 后端已经实现真实数据库、Redis 队列、HLS 转码和 API；Bangumi/qBittorrent 的实网行为、Docker 镜像构建和生产 TLS 仍需在目标环境验证。
-- API 的 `/media` 使用会话校验；仓库自带的 Caddy profile 仍用 `file_server` 直接提供 `/media/*`，会绕过该检查，因此目前只适用于可信私有网络。启用 `Caddyfile` 中注释的 `forward_auth /api/auth/verify` 或改为反代到 API 前，不要暴露到公网；Caddy/TLS 尚未验证。
-- `/manage` 在匿名/成员时使用演示队列；ADMIN 登录后从 `/api/admin` 读取任务/RSS，并可能通过提交磁力、重试或确认匹配启动真实下载/转码。
+- API 的 `/media/covers/*` 公开（封面属于目录元数据）；`/media/originals`、`/media/hls`、字幕与其他播放资源使用会话校验。仓库自带的 Caddy profile 仍用 `file_server` 直接提供 `/media/*`，会绕过播放资源的检查，因此目前只适用于可信私有网络。启用 `Caddyfile` 中注释的 `forward_auth /api/auth/verify` 或改为反代到 API 前，不要暴露到公网；Caddy/TLS 尚未验证。
 - 番剧条目与封面来自 [Bangumi](https://bgm.tv/)，版权归原作者与制作方所有，仅用于私人项目演示，请勿公开分发。
 
 ---

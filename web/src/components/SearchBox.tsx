@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Sparkles } from 'lucide-react'
 import { useCatalog } from '../context/CatalogContext'
+import { ratingLabel } from '../lib/format'
 
 export function SearchBox() {
   const navigate = useNavigate()
@@ -134,7 +135,7 @@ export function SearchBox() {
                     {anime.year} · {anime.studio} · {anime.genres.join(' / ')}
                   </span>
                 </span>
-                <span className="search__item-rating">{anime.rating.toFixed(1)}</span>
+                <span className="search__item-rating">{ratingLabel(anime.rating)}</span>
               </button>
             ))}
 

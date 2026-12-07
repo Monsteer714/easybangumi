@@ -418,8 +418,15 @@ RssItem.episodeEnd
 - 建立 golden corpus、契约测试、属性测试。
 - 验收：全量测试通过；新接口能正确分类范围/合集/电影/OVA/PV；旧接口行为不变。
 
-实现状态：`server/src/acquisitions/release/` 已落地，包含 40 条真实标题 golden corpus、
+实现状态：`server/src/acquisitions/release/` 已落地，包含 40 条标题语料（真实样本 + 边界样例）、
 契约测试和固定种子属性测试。下一步是把 `parseRelease()` 接入 RSS 与手动磁力。
+
+Phase 1 已知限制：
+
+- 规则采用有序 first-match；范围/合集先于 `EP05`/`第05话`，避免 `01-12` 被拆成单集。
+- `S01E01-S01E12` 这类 SxxE 范围目前只取首集，`releaseKind` 仍为 `single`。
+- `TCSC` 目前可能归为 `CHT`；小写 `op`/`ed` 尚未覆盖。
+- 尚未接入 RSS/手动磁力调用方，未改数据库 schema。
 
 ### Phase 2：RSS 接入
 
@@ -452,7 +459,7 @@ RssItem.episodeEnd
 server/src/acquisitions/release/__fixtures__/release-title-golden.json
 ```
 
-首批 50–100 条，来源：
+首批 40 条，后续扩展到 50–100 条；来源：
 
 - 现有 `RssItem` 的真实标题；
 - 种子数据与 mock fixtures；
@@ -487,7 +494,7 @@ server/src/acquisitions/release/__fixtures__/release-title-golden.json
 - 对公开字段做 `toStrictEqual` 级别的整对象比较。
 - 所有字段都要出现；`null`、空数组、枚举值也精确比较。
 - 不把 `evidence` / `trace` 放进快照。
-- 校验 corpus：id 唯一、raw 唯一、schema 版本、category 非空。
+- 校验 corpus：id 唯一、raw 唯一、category 非空；后续增加 schema 版本字段。
 
 ### 11.2 契约测试
 

@@ -12,8 +12,10 @@ catalog is demo data, not a production metadata source.
 - Node.js 20.19+ (the container image uses Node.js 22).
 - PostgreSQL 16 and Redis 7 for local development.
 - Docker + Docker Compose for the container workflow.
-- ffmpeg and qBittorrent for media acquisition and transcoding; optional for
-  catalog/auth development.
+- ffmpeg and qBittorrent for media acquisition, transcoding, and cover
+  normalization; qBittorrent is optional for catalog/auth development, but
+  importing Bangumi subjects needs ffmpeg to normalize covers (a failed resize
+  skips the cover instead of blocking the import).
 
 ## Local development
 

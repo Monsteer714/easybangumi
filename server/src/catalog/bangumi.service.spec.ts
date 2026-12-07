@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../prisma/prisma.service'
 import type { BangumiEpisode, BangumiSubject } from './bangumi.client'
 import { BangumiClient } from './bangumi.client'
-import { BangumiService } from './bangumi.service'
+import { BangumiService, type CoverProcessor } from './bangumi.service'
 import episodesFixture from './__fixtures__/bangumi-episodes.json'
 import subjectFixture from './__fixtures__/bangumi-subject.json'
 
@@ -66,7 +66,7 @@ describe('BangumiService', () => {
     await rm(mediaRoot, { recursive: true, force: true })
   })
 
-  function createService(options?: { existingSlug?: string }) {
+  function createService(options?: { existingSlug?: string; coverProcessor?: CoverProcessor }) {
     const fetchImpl = vi.fn(
       async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
         const url = requestUrl(input)
@@ -101,13 +101,16 @@ describe('BangumiService', () => {
       cacheTtlMs: 0,
     })
     const prismaMock = createPrismaMock(options?.existingSlug)
+    const coverProcessor =
+      options?.coverProcessor ?? (async (buffer: Buffer) => buffer)
     const service = new BangumiService(prismaMock.prisma, client, {
       mediaRoot,
       fetchImpl: fetchImpl as unknown as typeof fetch,
       now: () => new Date('2026-12-04T00:00:00.000Z'),
+      coverProcessor,
     })
 
-    return { service, fetchImpl, ...prismaMock }
+    return { service, fetchImpl, coverProcessor, ...prismaMock }
   }
 
   it('maps a Bangumi subject and episodes into idempotent upserts', async () => {
@@ -195,6 +198,19 @@ describe('BangumiService', () => {
     }
   })
 
+  it('normalizes the downloaded cover before writing it', async () => {
+    const coverProcessor = vi.fn<CoverProcessor>(async () => Buffer.from('normalized-cover'))
+    const { service } = createService({ coverProcessor })
+
+    const result = await service.syncSubject(SUBJECT_ID)
+
+    expect(result.coverDownloaded).toBe(true)
+    expect(coverProcessor).toHaveBeenCalledTimes(1)
+    expect(coverProcessor.mock.calls[0]?.[0]).toEqual(Buffer.from(COVER_BYTES))
+    const cover = await readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`))
+    expect(cover.toString()).toBe('normalized-cover')
+  })
+
   it('keeps the cover path absent when download fails', async () => {
     coverAvailable = false
     const { service, animeUpsert } = createService()
@@ -205,6 +221,22 @@ describe('BangumiService', () => {
     const animeArgs = animeUpsert.mock.calls[0]?.[0]
     expect(animeArgs?.create).not.toHaveProperty('coverPath')
     expect(animeArgs?.update).not.toHaveProperty('coverPath')
+  })
+
+  it('skips the cover when normalization fails', async () => {
+    const coverProcessor = vi.fn<CoverProcessor>(async () => {
+      throw new Error('ffmpeg failed')
+    })
+    const { service, animeUpsert } = createService({ coverProcessor })
+
+    const result = await service.syncSubject(SUBJECT_ID)
+
+    expect(result.coverDownloaded).toBe(false)
+    const animeArgs = animeUpsert.mock.calls[0]?.[0]
+    expect(animeArgs?.create).not.toHaveProperty('coverPath')
+    await expect(
+      readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`)),
+    ).rejects.toThrow()
   })
 
   it('maps fixture JSON through the typed subject shape', () => {

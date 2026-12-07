@@ -31,7 +31,7 @@
 ### 后端
 
 - **认证**：管理员邀请制、Argon2id、HttpOnly Session Cookie、登录限流、会话撤销。
-- **目录**：Bangumi 搜索/条目/分集同步、封面本地化、放送日历、评分与标签。
+- **目录**：Bangumi 搜索/条目/分集同步、封面本地化（导入时归一化为 `565×800`）、放送日历、评分与标签。
 - **追番**：在看/想看/已看完、进度幂等保存、继续观看、统计。
 - **播放**：MediaSource 状态机、单档 HLS/直连播放地址；内挂/外挂文本字幕转 WebVTT，播放器可切换，trickplay 字段预留。
 - **放映室**：后端 REST + Socket.IO 房间、主持人控制、版本号防乱序、聊天、时钟同步。
@@ -110,9 +110,29 @@ NODE_USE_ENV_PROXY=1 node scripts/fetch-bangumi.mjs
 ```
 
 - 默认拉取 15 部番剧的条目、分集标题、评分与封面。
-- 封面会下载到 `web/public/covers/`，并自动压缩到 800px。
+- 封面会下载到 `web/public/covers/`，保持 Bangumi 原图尺寸；这些是仓库内的演示资产，不参与生产导入的 `565×800` 归一化。
 - 如果本机没有代理，可以去掉 `NODE_USE_ENV_PROXY=1`。
 - 需要 Node 18+ 的原生 `fetch`。
+
+### 回填历史封面（可选）
+
+生产目录导入在下载封面时自动缩放填充并居中裁剪为 `565×800` JPEG。升级前已经落盘的封面可以用脚本回填：
+
+```bash
+# 默认处理 server/storage/covers
+node scripts/normalize-covers.mjs
+
+# 也可显式指定其他可访问的封面目录
+node scripts/normalize-covers.mjs /path/to/covers
+```
+
+- 不要对 `web/public/covers` 运行：演示封面有意保留 Bangumi 原图尺寸，参与演示数据 diff。
+- Docker Compose 的封面位于 `media` 命名卷的 `/srv/media/covers`，宿主机默认看不到；请在挂载了该卷的容器或环境中运行回填脚本。
+- 只处理 `.jpg` / `.jpeg`，已是 `565×800` 的文件会跳过。
+- 每个文件先写入封面目录下的隐藏 `.tmp` 子目录，成功后再原子替换；失败不会留下半张图。
+- 单个文件损坏或转换失败会记录错误并继续处理其余文件，最后以非零状态退出。
+- 需要 `ffmpeg` / `ffprobe` 在 `PATH` 中，或设置 `FFMPEG_PATH` / `FFPROBE_PATH`。
+- `565` 不能被 JPEG 默认的 4:2:0 色度采样整除，ffmpeg 会输出 `564×800`；脚本与导入处理显式使用 `-pix_fmt yuvj444p`，不要移除。
 
 ---
 
@@ -186,6 +206,7 @@ fanyu/
 │   └── preview-*.jpg
 ├── scripts/
 │   ├── fetch-bangumi.mjs        # Bangumi 演示数据 + 封面抓取
+│   ├── normalize-covers.mjs     # 历史封面回填为 565x800
 │   └── commit-review/           # 门禁库与测试
 ├── .opencode/
 │   ├── agents/commit-reviewer.md

@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Injectable, Logger, Optional } from '@nestjs/common'
 import { AnimeStatus, Prisma } from '@prisma/client'
@@ -6,6 +7,7 @@ import { env } from '../common/env'
 import { PrismaService } from '../prisma/prisma.service'
 import type { BangumiEpisode, BangumiSubject } from './bangumi.client'
 import { BangumiClient } from './bangumi.client'
+import { normalizeCoverJpeg } from './cover-image'
 
 const COVER_MAX_BYTES = 10 * 1024 * 1024
 const COVER_TIMEOUT_MS = 15_000
@@ -60,11 +62,14 @@ export interface UpdateAiringsResult {
   failed: number
 }
 
+export type CoverProcessor = (input: Buffer) => Promise<Buffer>
+
 export interface BangumiServiceOptions {
   mediaRoot?: string
   fetchImpl?: typeof fetch
   now?: () => Date
   coverTimeoutMs?: number
+  coverProcessor?: CoverProcessor
 }
 
 function cleanText(value: unknown): string {
@@ -406,6 +411,7 @@ export class BangumiService {
   private readonly fetchImpl: typeof fetch
   private readonly now: () => Date
   private readonly coverTimeoutMs: number
+  private readonly coverProcessor: CoverProcessor
 
   constructor(
     private readonly prisma: PrismaService,
@@ -419,6 +425,9 @@ export class BangumiService {
       1,
       Math.trunc(options?.coverTimeoutMs ?? COVER_TIMEOUT_MS),
     )
+    this.coverProcessor =
+      options?.coverProcessor ??
+      ((buffer) => normalizeCoverJpeg(buffer, { ffmpegPath: env.FFMPEG_PATH }))
   }
 
   async syncSubject(bangumiId: number): Promise<SyncSubjectResult> {
@@ -536,9 +545,27 @@ export class BangumiService {
       const buffer = Buffer.from(await response.arrayBuffer())
       if (buffer.length === 0 || buffer.length > COVER_MAX_BYTES) return null
 
+      let cover: Buffer
+      try {
+        cover = await this.coverProcessor(buffer)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'unknown error'
+        this.logger.warn(`Cover resize failed for subject ${bangumiId}: ${message}`)
+        return null
+      }
+      if (cover.length === 0 || cover.length > COVER_MAX_BYTES) return null
+
       const directory = path.join(this.mediaRoot, 'covers')
-      await mkdir(directory, { recursive: true })
-      await writeFile(path.join(directory, `bgm-${bangumiId}.jpg`), buffer)
+      const temporaryDirectory = path.join(directory, '.tmp')
+      await mkdir(temporaryDirectory, { recursive: true })
+      const target = path.join(directory, `bgm-${bangumiId}.jpg`)
+      const temporary = path.join(temporaryDirectory, `bgm-${bangumiId}-${randomUUID()}.jpg`)
+      try {
+        await writeFile(temporary, cover)
+        await rename(temporary, target)
+      } finally {
+        await rm(temporary, { force: true })
+      }
       return `/media/covers/bgm-${bangumiId}.jpg`
     } catch (error) {
       if (isAbortError(error)) {

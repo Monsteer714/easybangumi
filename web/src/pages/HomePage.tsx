@@ -78,7 +78,7 @@ export function HomePage() {
           <div>
             <h2 className="section-head__title">放映室</h2>
             <p className="section-head__sub">
-              {DEMO_MODE ? '本地 BroadcastChannel 演示' : '同步放映仍在接入中'}
+              {DEMO_MODE ? '本地 BroadcastChannel 演示' : 'Socket.IO 实时同步'}
             </p>
           </div>
           <Link to="/rooms" className="section-link">

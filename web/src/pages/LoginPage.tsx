@@ -123,7 +123,7 @@ export function LoginPage() {
         <h1 className="auth-title">{mode === 'login' ? '欢迎回来' : '加入这个小圈子'}</h1>
         <p className="auth-sub">
           {mode === 'login'
-            ? '登录后同步追番状态；播放进度本地优先并写回 API，完整历史同步与放映室仍在接入中。'
+            ? '登录后同步追番状态；播放进度本地优先并写回 API，完整逐集历史仍在接入中。'
             : '注册需要管理员签发的邀请码，邀请码只能使用一次。'}
         </p>
 
@@ -236,7 +236,7 @@ export function LoginPage() {
 
         <p className="auth-note">
           不登录也可以浏览番剧库；播放与追番同步需要登录。
-          完整播放历史同步与放映室仍在接入中。
+          完整逐集历史仍在接入中。
         </p>
         <Link to="/" className="auth-back">
           {DEMO_MODE ? '先以演示模式看看' : '返回首页'}

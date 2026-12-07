@@ -313,6 +313,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
           >
             <input
               value={chatText}
+              maxLength={200}
               placeholder="说点什么，别剧透…"
               onChange={(event) => setChatText(event.target.value)}
               aria-label="发送聊天消息"
@@ -579,12 +580,22 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     if (!force && now - lastApiSave.current < 15_000) return
     lastApiSave.current = now
     const safeDuration = Math.max(1, Math.min(86_400, Math.round(duration)))
-    void saveProgressApi(playback.episode.id, {
-      positionSec: Math.max(0, Math.min(safeDuration, Math.round(seconds))),
-      durationSec: safeDuration,
-      completed,
-      clientUpdatedAt: new Date().toISOString(),
-    }).catch(() => undefined)
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 8_000)
+    void saveProgressApi(
+      playback.episode.id,
+      {
+        positionSec: Math.max(0, Math.min(safeDuration, Math.round(seconds))),
+        durationSec: safeDuration,
+        completed,
+        clientUpdatedAt: new Date().toISOString(),
+      },
+      controller.signal,
+    )
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) void refresh()
+      })
+      .finally(() => window.clearTimeout(timer))
   }
 
   const sendChat = () => {
@@ -791,6 +802,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
           >
             <input
               value={chatText}
+              maxLength={200}
               placeholder="说点什么，别剧透…"
               onChange={(event) => setChatText(event.target.value)}
               aria-label="发送聊天消息"

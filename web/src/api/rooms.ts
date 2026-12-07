@@ -28,20 +28,6 @@ export function joinRoom(roomId: string, signal?: AbortSignal): Promise<ApiRoomS
   })
 }
 
-export function leaveRoom(roomId: string, signal?: AbortSignal): Promise<unknown> {
-  return apiFetch<unknown>(`/rooms/${encodeURIComponent(roomId)}/leave`, {
-    method: 'POST',
-    signal,
-  })
-}
-
-export function closeRoom(roomId: string, signal?: AbortSignal): Promise<ApiRoomSnapshot> {
-  return apiFetch<ApiRoomSnapshot>(`/rooms/${encodeURIComponent(roomId)}/close`, {
-    method: 'POST',
-    signal,
-  })
-}
-
 export function listRoomMessages(
   roomId: string,
   limit = 50,

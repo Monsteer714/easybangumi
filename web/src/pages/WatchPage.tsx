@@ -594,7 +594,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
             <div className="watch-party-mini__top">
               <span className="eyebrow">Watch together</span>
               <span className="watch-party-mini__live">
-                <i /> {DEMO_MODE ? '2 个房间' : '本地同步'}
+                <i /> {DEMO_MODE ? '2 个房间' : '实时同步'}
               </span>
             </div>
             <h3>本话放映室</h3>

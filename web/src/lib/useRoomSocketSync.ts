@@ -66,7 +66,6 @@ export interface RoomSocketSync {
   notifyPause: () => void
   notifySeek: (time: number) => void
   sendChat: (text: string) => boolean
-  resync: () => void
 }
 
 export function useRoomSocketSync({
@@ -94,6 +93,8 @@ export function useRoomSocketSync({
     null,
   )
   const controlTimerRef = useRef<number | null>(null)
+  const rejoinTimerRef = useRef<number | null>(null)
+  const rejoinAttemptsRef = useRef(0)
   const seenMessagesRef = useRef(new Set<string>())
   const membersRef = useRef<ApiRoomMember[]>([])
 
@@ -234,6 +235,7 @@ export function useRoomSocketSync({
     setRole('connecting')
     setError(null)
     setConnected(false)
+    rejoinAttemptsRef.current = 0
 
     const handlePong = (pong: ApiRoomPong) => {
       if (typeof pong.t0 !== 'number') return
@@ -261,6 +263,7 @@ export function useRoomSocketSync({
         setConnected(true)
         setError(null)
         bestRttRef.current = null
+        rejoinAttemptsRef.current = 0
         socket?.emit('room:join', { roomId })
         socket?.emit('room:ping', { t0: Date.now() })
       })
@@ -293,6 +296,7 @@ export function useRoomSocketSync({
         setMembers(snapshot.members)
         setRoleFromState(snapshot.state, snapshot.members)
         setError(null)
+        rejoinAttemptsRef.current = 0
         applyState(snapshot.state, snapshot.serverNow, true)
         historyAbort?.abort()
         historyAbort = new AbortController()
@@ -325,7 +329,18 @@ export function useRoomSocketSync({
         if (event.code === 'CONFLICT') {
           inFlightRef.current = false
           pendingControlRef.current = null
-          if (socket?.connected) socket.emit('room:join', { roomId })
+          if (rejoinAttemptsRef.current >= 3) {
+            setRole('offline')
+            setError('房间同步状态冲突，请刷新页面')
+            return
+          }
+          const delay = 800 * (rejoinAttemptsRef.current + 1)
+          rejoinAttemptsRef.current += 1
+          if (rejoinTimerRef.current) window.clearTimeout(rejoinTimerRef.current)
+          rejoinTimerRef.current = window.setTimeout(() => {
+            rejoinTimerRef.current = null
+            if (socket?.connected) socket.emit('room:join', { roomId })
+          }, delay)
         }
         if (event.code === 'UNAUTHORIZED' || event.code === 'NOT_FOUND') {
           setRole('offline')
@@ -352,6 +367,7 @@ export function useRoomSocketSync({
       if (heartbeatTimer) window.clearInterval(heartbeatTimer)
       if (applyTimerRef.current) window.clearTimeout(applyTimerRef.current)
       if (controlTimerRef.current) window.clearTimeout(controlTimerRef.current)
+      if (rejoinTimerRef.current) window.clearTimeout(rejoinTimerRef.current)
       historyAbort?.abort()
       socket?.disconnect()
       socketRef.current = null
@@ -384,7 +400,7 @@ export function useRoomSocketSync({
     notifySeek: (time: number) => sendControl('seek', time),
     sendChat: (text: string) => {
       const body = text.trim()
-      if (!body) return false
+      if (!body || body.length > 200) return false
       const socket = socketRef.current
       if (socket?.connected) {
         socket.emit('room:chat', { text: body })
@@ -394,10 +410,6 @@ export function useRoomSocketSync({
         .then((message) => mergeMessages([message]))
         .catch(() => setError('聊天发送失败'))
       return true
-    },
-    resync: () => {
-      if (socketRef.current?.connected) socketRef.current.emit('room:join', { roomId })
-      applyLatest(true)
     },
   }
 }

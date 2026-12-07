@@ -133,11 +133,11 @@ flowchart LR
 **入库**：
 1. 前端提交磁力链 → `POST /api/admin/acquisitions`。
 2. API 校验 → 写 `DownloadTask` → BullMQ 入队。
-3. Worker 调 qBittorrent 添加种子，轮询进度；低于 5% 进度的种子连续 30 分钟无种子、或 60 分钟无进度才标记为 `STALLED`；5% 以上只受 24 小时硬上限约束，失败时保留 qBittorrent 种子，不删除文件。
+3. Worker 的 add 阶段只负责把种子加入 qBittorrent 并写 `DOWNLOADING`，随即返回，不占用 acquisition 并发槽；独立的 monitor 循环每 5 秒扫描 `SCRAPING`/`DOWNLOADING` 任务，更新进度、判断完成/停滞并转交转码。实际下载并发由 qBittorrent `max_active_downloads` 控制，应用层不再限制。低于 5% 进度的种子连续 30 分钟无种子、或 60 分钟无进度才标记为 `STALLED`；5% 以上只受 24 小时硬上限约束，失败时保留 qBittorrent 种子，不删除文件。
 4. 完成后读取文件列表 → 启发式文件名识别 → 匹配 Bangumi → 落库 → 触发转码任务。
 5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
 
-Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时以及每 5 分钟回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；低于 5% 进度连续 30 分钟无种子或 60 分钟无进度会标记为 `STALLED` 并保留 qBittorrent 种子；5% 以上不因停滞自动失败，仅受 24 小时硬上限约束。Worker 还会每分钟扫描所有 `easybangumi:*` 种子，即使没有活动的 acquisition job，也会把 30 分钟仍 0 进度/0 seeds 的 `stalledDL` 死种标记为 `STALLED: ...`，不再自动删除，便于用户重试或手动清理。暂停时间不计入硬上限。停滞种仍会留在 qBittorrent，可能占用活动下载槽；可在管理页删除，或启用 qBittorrent 的慢种排队阈值。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
+Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；monitor 循环每 5 秒扫描在途任务，低于 5% 进度连续 30 分钟无种子或 60 分钟无进度会标记为 `STALLED` 并保留 qBittorrent 种子；5% 以上不因停滞自动失败，仅受 24 小时硬上限约束。即使没有活动的 acquisition job，monitor 也会把符合条件的死种标记为 `STALLED: ...`，不再自动删除，便于用户重试或手动清理。暂停时间不计入停滞窗口和硬上限。停滞种仍会留在 qBittorrent，可能占用活动下载槽；可在管理页删除，或启用 qBittorrent 的慢种排队阈值。monitor 的 30 分钟/60 分钟/24 小时计时保存在进程内，Worker 重启会重新计时。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
 
 **放映室**：
 1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。
@@ -638,7 +638,7 @@ RSS 条目
 - RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。
 - 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`（202 + jobId）、`GET /api/admin/jobs/:id`、`GET /api/admin/rss/items`、`POST /api/admin/rss/items/:id/bind`、`DELETE /api/admin/rss/items/:id`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
 - 任务控制：`GET /api/admin/tasks` 返回 `paused`（由 qBittorrent stopped 状态计算）；`POST /api/admin/tasks/:id/pause|resume` 暂停/恢复下载；`POST /api/admin/tasks/:id/retry` 重试；`DELETE /api/admin/tasks/:id` 仅允许 `FAILED` / `NEEDS_REVIEW`，best-effort 移除 qBittorrent 条目但不删除已下载文件。
-- 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。RSS 维护队列并发为 1，保证同一进程内同步串行；acquisition 队列并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3，与 qBittorrent `max_active_downloads` 对齐）。
+- 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。RSS 维护队列并发为 1，保证同一进程内同步串行；acquisition 队列并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3），但只限制“添加种子”阶段的并发，不限制实际下载数量。
 - `GET /api/admin/system/status`（管理员）返回数据库/Redis 延迟、worker 心跳、三个 BullMQ 队列计数，以及任务总数/超时/下载卡住计数。Worker 每 10 秒向 Redis 写入 `easybangumi:worker:heartbeat`（30 秒 TTL）；管理页每 10 秒轮询该接口。
 - 下载超时错误使用 `TIMEOUT: ` 前缀，停滞错误使用 `STALLED: ` 前缀；管理页分别显示“超时”和“停滞”徽标。阈值由 `DOWNLOAD_NO_SEED_MS`、`DOWNLOAD_STALL_MS`、`DOWNLOAD_STALL_MIN_PROGRESS`、`DOWNLOAD_MAX_MS` 配置。当前未引入 Prometheus/Grafana，后续可在同一服务上增加 `/metrics`。
 - `.torrent` enclosure 由后端通过代理抓取、限制 10 MB、拒绝 HTML、multipart 上传 qBittorrent；qBittorrent 不需要访问 Mikan 等 RSS 站点。magnet 仍走 URL 添加。
@@ -665,7 +665,7 @@ ffprobe
   - 分片 2s，`-hls_playlist_type vod`，MPEG-TS；
   - 单档 `libx264 -preset veryfast -crf 21`；
   - 音频 AAC 128kbps，保留默认音轨。
-- 转码并发 `TRANSCODE_CONCURRENCY` 建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。下载并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3），不占用转码 CPU；qBittorrent 的 `max_active_downloads` 应不小于该值，其余下载会进入 `queuedDL` 等待，不会被 worker 判为死种。
+- 转码并发 `TRANSCODE_CONCURRENCY` 建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。下载并发由 qBittorrent 的 `max_active_downloads` 控制，Worker 的 `ACQUISITION_CONCURRENCY` 只限制添加种子的并发；其余下载进入 `queuedDL` 等待，不会被 worker 判为死种。
 - 字幕：内挂 ASS/SRT/WebVTT 与外挂同名字幕转为 WebVTT，输出到 `subtitles/{animeId}/{episodeId}/*.vtt`；只转换文本字幕，PGS/VobSub 等图形字幕忽略。外挂字幕按 ffmpeg 默认编码读取，GBK/GB18030 自动探测未实现；暂不支持 JASSUB 特效渲染和字幕延迟微调。媒体输出成功后才发布字幕目录，失败重试保留旧字幕。
 - 缩略图：未实现 trickplay/雪碧图；`trickplayPath` 字段预留。
 - 转码完成写 `MediaSource.state=READY`，并把 `hlsPath` 或 `directPath` 返回前端。

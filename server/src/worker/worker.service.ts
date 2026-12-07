@@ -79,16 +79,16 @@ export class WorkerService implements OnApplicationShutdown {
     }, 5 * 60_000)
     this.reconcileTimer.unref?.()
 
-    void this.pipeline.reconcileDownloads().catch((error: unknown) => {
+    void this.pipeline.monitorDownloads().catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)
-      this.logger.warn(`Download reconciliation failed: ${message}`)
+      this.logger.warn(`Download monitor failed: ${message}`)
     })
     this.downloadTimer = setInterval(() => {
-      void this.pipeline.reconcileDownloads().catch((error: unknown) => {
+      void this.pipeline.monitorDownloads().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
-        this.logger.warn(`Download reconciliation failed: ${message}`)
+        this.logger.warn(`Download monitor failed: ${message}`)
       })
-    }, 60_000)
+    }, 5_000)
     this.downloadTimer.unref?.()
   }
 

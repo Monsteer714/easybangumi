@@ -63,6 +63,20 @@ for filename candidate search in the download pipeline. See
 order, policy, and known limits. Releases that are not single episodes go to
 `NEEDS_REVIEW` instead of creating a download task.
 
+## Download pipeline
+
+Acquisition is split into two phases:
+
+- **Add**: the BullMQ acquisition job adds the torrent, tags it with
+  `easybangumi:<taskId>`, marks the task `DOWNLOADING`, and returns.
+- **Monitor**: the worker scans `SCRAPING`/`DOWNLOADING` tasks every 5 seconds,
+  writes progress/speed/ETA, detects completion and stalls, and enqueues the
+  existing transcode job.
+
+Active download concurrency belongs to qBittorrent's `max_active_downloads`;
+`ACQUISITION_CONCURRENCY` only bounds simultaneous add operations. Stall and
+timeout timers live in worker memory, so a restart restarts those windows.
+
 An empty database needs migrations before the first seed. Do not let the API
 start against an unmigrated database.
 
@@ -82,7 +96,7 @@ these values from `.env`:
 | `TRUST_PROXY` | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers. |
 | `COOKIE_SECURE` | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`. |
 | `QBITTORRENT_*` | qBittorrent WebAPI URL and credentials. |
-| `ACQUISITION_CONCURRENCY` | Download jobs the worker runs at once; default `3`, matching qBittorrent's default `max_active_downloads`. |
+| `ACQUISITION_CONCURRENCY` | Concurrent “add torrent” jobs; default `3`. This does not limit active downloads; qBittorrent's `max_active_downloads` owns download concurrency. |
 | `DOWNLOAD_NO_SEED_MS` | How long a below-5% torrent may have no seeds before it is marked `STALLED`; default `1800000` (30 minutes). |
 | `DOWNLOAD_STALL_MS` | How long a below-5% torrent may make no progress before it is marked `STALLED`; default `3600000` (60 minutes). |
 | `DOWNLOAD_STALL_MIN_PROGRESS` | Progress percentage at or above which a torrent is never auto-failed for stalling; default `5`. |

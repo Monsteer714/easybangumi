@@ -465,7 +465,7 @@ model RoomMessage {
 媒体路径：
 
 - `/media/hls/{animeId}/{episodeId}/master.m3u8`
-- `/media/covers/{animeId}.jpg`
+- `/media/covers/bgm-{bangumiId}.jpg`（导入封面；种子封面使用 `{slug}.jpg`）
 - `/media/trickplay/{episodeId}/index.vtt`（字段预留，当前未生成）
 
 当前 API 用 `@fastify/static` 从 `MEDIA_ROOT` 提供这些文件。`/media/*` 的 `onRequest` 钩子在读取文件前复用 `SessionGuard` 的 cookie 提取和 `AuthService.validateSession`；缺失或无效会话返回 401 JSON。封面路径 `/media/covers/<file>` 是公开目录元数据，不要求会话；其余 `/media` 播放资源仍受保护。`/api/*`、`/api/health` 和 SPA 不受影响。`<video>` / hls.js 对同源 `/media` 请求会自动携带 HttpOnly、SameSite=Lax 的 session cookie，不需要 `Authorization` 头或 URL 签名。
@@ -521,13 +521,15 @@ flowchart TD
 - 请求必须带可识别的 User-Agent，控制 **≤1 req/s**；所有元数据落库并本地缓存封面，避免每次打开页面回源。
 - 分集数据按 `subject_id + type=0` 拉取，保留 `airdate`；未播出的集数显示“未播出”。
 - 排期每天同步一次；追番更新提醒可以在放送日 20:00 检查一次。
-- 封面下载到 `/srv/media/covers/{animeId}.jpg`，下载后立即用 ffmpeg 缩放填充并居中裁剪为 `565×800` JPEG，再写临时文件原子替换；缩放失败只跳过封面，不阻断条目落库。`565` 不能被 JPEG 默认的 4:2:0 色度采样整除，输出显式使用 `-pix_fmt yuvj444p`，否则会得到 `564×800`。历史封面用 `node scripts/normalize-covers.mjs` 回填。
+- 封面下载到 `/srv/media/covers/bgm-{bangumiId}.jpg`，下载后立即用 ffmpeg 缩放填充并居中裁剪为 `565×800` JPEG，再写临时文件原子替换；缩放失败只跳过封面，不阻断条目落库。`565` 不能被 JPEG 默认的 4:2:0 色度采样整除，输出显式使用 `-pix_fmt yuvj444p`，否则会得到 `564×800`。历史封面用 `node scripts/normalize-covers.mjs` 回填。
 
 ### 7.3 文件命名与目录
 
 ```text
 /srv/media/
-├── covers/{animeId}.jpg
+├── covers/
+│   ├── bgm-{bangumiId}.jpg                      # 导入封面，565×800
+│   └── {slug}.jpg                               # 种子/历史封面；回填后为 565×800
 ├── originals/
 │   └── {animeId}/S01/{releaseGroup}-E01.mkv     # 可选，保留做种
 └── hls/

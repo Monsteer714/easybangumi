@@ -48,9 +48,20 @@ export function WatchPage() {
   const fallback =
     items.find((item) => item.slug === slug) ?? (DEMO_MODE ? getSeedAnime(slug) : undefined)
   const [remote, setRemote] = useState<Anime | null>(null)
+  const [wideMode, setWideMode] = useState(false)
   const [detailLoading, setDetailLoading] = useState(Boolean(slug))
   const anime = remote?.slug === slug ? remote : fallback
   const episodeNumber = Number(ep)
+
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 880px)')
+    const closeWide = () => {
+      if (narrow.matches) setWideMode(false)
+    }
+    closeWide()
+    narrow.addEventListener('change', closeWide)
+    return () => narrow.removeEventListener('change', closeWide)
+  }, [])
 
   useEffect(() => {
     setRemote(null)
@@ -104,10 +115,28 @@ export function WatchPage() {
     )
   }
 
-  return <WatchContent key={`${anime.slug}-${episodeNumber}`} anime={anime} episodeNumber={episodeNumber} />
+  return (
+    <WatchContent
+      key={`${anime.slug}-${episodeNumber}`}
+      anime={anime}
+      episodeNumber={episodeNumber}
+      wideMode={wideMode}
+      onToggleWide={() => setWideMode((value) => !value)}
+    />
+  )
 }
 
-function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: number }) {
+function WatchContent({
+  anime,
+  episodeNumber,
+  wideMode,
+  onToggleWide,
+}: {
+  anime: Anime
+  episodeNumber: number
+  wideMode: boolean
+  onToggleWide: () => void
+}) {
   const navigate = useNavigate()
   const { isFollowed, toggleFollow, saveProgress, progressFor, isEpisodeWatched } = useLibrary()
   const { user, status, refresh } = useAuth()
@@ -312,7 +341,7 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
   }
 
   return (
-    <div className="page watch-page">
+    <div className={cx('page', 'watch-page', wideMode && 'is-wide')}>
       <div className="watch-topbar">
         <Link to={`/anime/${anime.slug}`} className="back-link">
           <ArrowLeft size={14} /> {anime.title}
@@ -367,6 +396,8 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
               nextLabel={nextEpisode ? `下一话 · ${episodeLabel(nextEpisode.number)}` : undefined}
               sourceLabel={sourceLabel}
               qualityLabel={qualityLabel}
+              wide={wideMode}
+              onToggleWide={onToggleWide}
             />
           ) : (
             <WatchSourceGate
@@ -479,59 +510,6 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
             </div>
           </section>
 
-          {DEMO_MODE && (
-          <section className="watch-comments panel">
-            <div className="comments__head">
-              <div>
-                <div className="section-head__eyebrow">Comments</div>
-                <h2>本话讨论</h2>
-              </div>
-              <span>{mockComments.length} 条</span>
-            </div>
-            <div className="comment-form">
-              <Avatar name="阿屿" color="#ff7aa8" size="sm" />
-              <input
-                value={comment}
-                placeholder="写下你对这一话的想法…"
-                onChange={(event) => setComment(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && comment.trim()) {
-                    setComment('')
-                    toast('评论已发布（演示）')
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--primary btn--sm"
-                disabled={!comment.trim()}
-                onClick={() => {
-                  setComment('')
-                  toast('评论已发布（演示）')
-                }}
-              >
-                发布
-              </button>
-            </div>
-            <div className="comment-list">
-              {mockComments.slice(0, 2).map((item) => (
-                <article key={item.id} className="comment">
-                  <Avatar name={item.author} color={item.color} size="sm" />
-                  <div className="comment__body">
-                    <div className="comment__top">
-                      <strong>{item.author}</strong>
-                      <span>{item.time}</span>
-                    </div>
-                    <p>{item.text}</p>
-                    <button type="button" className="comment__like" onClick={() => toast('已点赞（演示）')}>
-                      <ThumbsUp size={11} /> {item.likes}
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-          )}
         </main>
 
         <aside className="watch-aside">
@@ -620,6 +598,59 @@ function WatchContent({ anime, episodeNumber }: { anime: Anime; episodeNumber: n
             <span className="watch-tip__key">F</span> 全屏
           </div>
         </aside>
+        {DEMO_MODE && (
+          <section className="watch-comments panel" role="region" aria-label="本话讨论">
+            <div className="comments__head">
+              <div>
+                <div className="section-head__eyebrow">Comments</div>
+                <h2>本话讨论</h2>
+              </div>
+              <span>{mockComments.length} 条</span>
+            </div>
+            <div className="comment-form">
+              <Avatar name="阿屿" color="#ff7aa8" size="sm" />
+              <input
+                value={comment}
+                placeholder="写下你对这一话的想法…"
+                onChange={(event) => setComment(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && comment.trim()) {
+                    setComment('')
+                    toast('评论已发布（演示）')
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--primary btn--sm"
+                disabled={!comment.trim()}
+                onClick={() => {
+                  setComment('')
+                  toast('评论已发布（演示）')
+                }}
+              >
+                发布
+              </button>
+            </div>
+            <div className="comment-list">
+              {mockComments.slice(0, 2).map((item) => (
+                <article key={item.id} className="comment">
+                  <Avatar name={item.author} color={item.color} size="sm" />
+                  <div className="comment__body">
+                    <div className="comment__top">
+                      <strong>{item.author}</strong>
+                      <span>{item.time}</span>
+                    </div>
+                    <p>{item.text}</p>
+                    <button type="button" className="comment__like" onClick={() => toast('已点赞（演示）')}>
+                      <ThumbsUp size={11} /> {item.likes}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   )

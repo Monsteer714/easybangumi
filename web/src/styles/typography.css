@@ -494,32 +494,42 @@ body {
   font-size: 11px;
 }
 
+.watch-eps__head {
+  padding: 17px 16px 13px;
+}
+
 .watch-eps__head h3 {
-  font-size: var(--type-title);
+  font-size: 19px;
 }
 
 .watch-eps__head > span {
-  font-size: var(--type-meta);
+  font-size: 12.5px;
 }
 
 .watch-eps__list {
-  max-height: min(58vh, 560px);
+  gap: 4px;
+  max-height: min(62vh, 620px);
+  padding: 8px;
 }
 
 .watch-ep {
-  padding: 8px 9px;
+  gap: 10px;
+  padding: 10px;
 }
 
 .watch-ep__num {
-  font-size: 11px;
-}
-
-.watch-ep__body strong {
+  width: 30px;
+  height: 30px;
   font-size: 13px;
 }
 
+.watch-ep__body strong {
+  font-size: 14px;
+}
+
 .watch-ep__body small {
-  font-size: var(--type-caption);
+  margin-top: 2px;
+  font-size: var(--type-meta);
 }
 
 .watch-party-mini__live {

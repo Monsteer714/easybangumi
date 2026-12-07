@@ -189,7 +189,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
 
 - **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 仅在 `VITE_DEMO_MODE=true` 时作为演示数据启用。
-- **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、字幕轨；Demo 额外保留本地弹幕层。
+- **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、字幕轨和宽屏切换；宽屏时选集移到播放器下方。Demo 额外保留本地弹幕层。
 - **放映室同步**：生产使用 `src/lib/useRoomSocketSync.ts` 对接 Socket.IO；房主心跳、服务端版本、访客 0.8 秒硬纠偏、聊天与成员列表。`useRoomSync.ts` 仅保留给 Demo 的 BroadcastChannel。
 - **设计系统**：`src/styles/base.css` / `components.css` / `pages.css`，深色、樱粉强调色、衬线日文点缀，响应式到 360px。
 

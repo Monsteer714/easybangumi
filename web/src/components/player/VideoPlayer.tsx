@@ -15,6 +15,8 @@ import {
   MessageSquareOff,
   Minimize,
   Pause,
+  PanelRightClose,
+  PanelRightOpen,
   PictureInPicture2,
   Play,
   RotateCcw,
@@ -60,6 +62,8 @@ interface VideoPlayerProps {
   subtitles?: ApiSubtitleTrack[]
   hideResumeHint?: boolean
   playbackLocked?: boolean
+  wide?: boolean
+  onToggleWide?: () => void
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
@@ -88,6 +92,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     subtitles = EMPTY_SUBTITLES,
     hideResumeHint = false,
     playbackLocked = false,
+    wide = false,
+    onToggleWide,
   },
   ref,
 ) {
@@ -883,6 +889,19 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               </div>
             )}
           </div>
+
+          {onToggleWide && (
+            <button
+              type="button"
+              className={cx('player__btn player__wide', wide && 'is-active')}
+              onClick={onToggleWide}
+              aria-label={wide ? '退出宽屏' : '宽屏模式'}
+              aria-pressed={wide}
+              title={wide ? '退出宽屏' : '宽屏模式'}
+            >
+              {wide ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}
+            </button>
+          )}
 
           <button
             type="button"

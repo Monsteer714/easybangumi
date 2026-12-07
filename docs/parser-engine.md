@@ -6,8 +6,10 @@
 
 ## 1. 背景
 
-当前 RSS 与手动磁力共用 `server/src/acquisitions/identify.service.ts` 中的
-`parseReleaseName()`。它用一组正则和顺序 `replace()` 从发布名里取：
+结构化解析器已接入 RSS 与手动磁力；`identify.service.ts` 的
+`parseReleaseName()` 仍用于下载管线中的文件名候选搜索。下面的旧实现描述保留作背景。
+
+旧接口返回：
 
 ```ts
 interface ParsedRelease {

@@ -9,6 +9,7 @@ const MAX_CANDIDATES = 20
 
 const VIDEO_EXTENSION = /\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts|flv|wmv|rmvb|ogm)$/i
 const LEADING_GROUP = /^\s*\[([^\]]{1,60})\]\s*/
+const STAR_GROUP = /^\s*([^★]{1,60}字幕[组組])\s*★\s*/
 const SXXE_PATTERN = /(?<![A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,4})(?:v\d+)?/i
 const CHINESE_EPISODE_PATTERN = /第\s*(\d{1,4}(?:\.\d+)?)\s*[话話集]/
 const EPISODE_TOKEN_PATTERN =
@@ -18,8 +19,10 @@ const BRACKET_NUMBER_PATTERN = /[[(]\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?\s*[\])]/g
 const TRAILING_NUMBER_PATTERN =
   /(?:^|[\s._])(\d{1,4}(?:\.\d+)?)(?:v\d+)?(?=\s|[._\-[(]|$)/g
 const RESOLUTION_PATTERN =
-  /(?<![A-Za-z0-9])(\d{3,4})[pP](?![A-Za-z0-9])|(?<![A-Za-z0-9])(4[kK])(?![A-Za-z0-9])|(?<![A-Za-z0-9])(\d{3,4})\s*[xX]\s*(\d{3,4})(?![A-Za-z0-9])/
-const YEAR_PATTERN = /(?<!\d)((?:19|20)\d{2})(?!\d)/
+  /(?<![A-Za-z0-9])(\d{3,4})[pP](?![A-Za-z0-9])|(?<![A-Za-z0-9])(4[kK])(?![A-Za-z0-9])|(?<![A-Za-z0-9])(\d{3,4})\s*[xX×]\s*(\d{3,4})(?![A-Za-z0-9])/
+const YEAR_PATTERN = /(?<!\d)((?:19|20)\d{2})(?!\d|[xX×]\d{3,4})/
+const HAS_CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/
+const CJK_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/g
 
 const RESOLUTION_VALUES = new Set([360, 480, 540, 576, 720, 1080, 1440, 2160])
 
@@ -207,6 +210,26 @@ function findEpisodeMarker(text: string): EpisodeMarker | null {
     }
   }
 
+  if (text.includes('★')) {
+    let offset = 0
+    for (const part of text.split('★')) {
+      const trimmed = part.trim()
+      const star = /^(\d{1,4}(?:\.\d+)?)(?:v\d+)?$/.exec(trimmed)
+      if (star) {
+        const value = Number(star[1])
+        if (isEpisodeNumber(value)) {
+          return {
+            index: offset + part.indexOf(trimmed),
+            length: trimmed.length,
+            season: null,
+            episode: value,
+          }
+        }
+      }
+      offset += part.length + 1
+    }
+  }
+
   BRACKET_NUMBER_PATTERN.lastIndex = 0
   let bracket: RegExpExecArray | null
   while ((bracket = BRACKET_NUMBER_PATTERN.exec(text)) !== null) {
@@ -294,15 +317,40 @@ function cleanTitle(raw: string): string {
   value = value.replace(/(?<![A-Za-z0-9])season\s*\d{1,2}(?![A-Za-z0-9])/gi, ' ')
   value = value.replace(/第\s*\d{1,2}\s*[季期]/g, ' ')
   value = value.replace(/(?<![A-Za-z0-9])S\d{1,2}(?![A-Za-z0-9])/gi, ' ')
-  value = value.replace(/(?<!\d)(?:19|20)\d{2}(?!\d)/g, ' ')
   value = value.replace(
-    /(?<![A-Za-z0-9])(?:\d{3,4}[pP]|4[kK]|\d{3,4}\s*[xX]\s*\d{3,4})(?![A-Za-z0-9])/g,
+    /(?<![A-Za-z0-9])(?:\d{3,4}[pP]|4[kK]|\d{3,4}\s*[xX×]\s*\d{3,4})(?![A-Za-z0-9])/g,
     ' ',
   )
+  value = value.replace(/(?<!\d)(?:19|20)\d{2}(?!\d)/g, ' ')
   value = value.replace(/_+/g, ' ')
-  value = value.replace(/^[\s\-–—~:]+|[\s\-–—~:]+$/g, '')
+  value = value.replace(/^[\s\-–—~:★]+|[\s\-–—~:★]+$/g, '')
   value = value.replace(/\s+/g, ' ').trim()
   return value
+}
+
+/**
+ * Builds title candidates for release names that mix a localized title with a
+ * Latin title, such as "中文名 Dark Summoner to Dekiteiru". The Latin title is
+ * tried first because it usually matches a romaji title or Bangumi alias.
+ * Pure Latin titles such as "Fate/Zero" are never split into fragments.
+ */
+export function titleVariants(title: string): string[] {
+  const variants: string[] = []
+  const add = (value: string): void => {
+    const cleaned = value.trim()
+    if (cleaned.length >= 2 && !variants.includes(cleaned)) variants.push(cleaned)
+  }
+
+  if (HAS_CJK.test(title)) {
+    const latin = title
+      .replace(CJK_RUN, ' ')
+      .replace(/[|｜/\\]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (latin.length >= 4 && /[A-Za-z]/.test(latin)) add(latin)
+  }
+  add(title)
+  return variants
 }
 
 function scoreYear(parsedYear: number | null, candidateYear: number | null): number {
@@ -330,9 +378,12 @@ export class IdentifyService {
     const basename = input.split(/[\\/]/).pop() ?? input
     const name = basename.replace(VIDEO_EXTENSION, '')
 
-    const groupMatch = LEADING_GROUP.exec(name)
+    const bracketGroup = LEADING_GROUP.exec(name)
+    const starGroup = bracketGroup ? null : STAR_GROUP.exec(name)
+    const groupMatch = bracketGroup ?? starGroup
     const groupValue = groupMatch?.[1]?.trim() ?? null
-    const group = groupValue && !isTagSegment(groupValue) ? groupValue : null
+    const group =
+      groupValue && (starGroup || !isTagSegment(groupValue)) ? groupValue : null
     const working = groupMatch ? name.slice(groupMatch[0].length) : name
 
     const marker = findEpisodeMarker(working)

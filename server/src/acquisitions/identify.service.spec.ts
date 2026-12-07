@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../prisma/prisma.service'
-import { IdentifyService } from './identify.service'
+import { IdentifyService, titleVariants } from './identify.service'
 
 interface Candidate {
   id: string
@@ -143,6 +143,41 @@ describe('IdentifyService', () => {
       expect(service.parseReleaseName('[Group] Title 05 [1080p]')).toMatchObject({
         title: 'Title',
         episode: 5,
+      })
+    })
+
+    it('parses star-delimited fansub releases without bracketed groups', () => {
+      const parsed = service.parseReleaseName(
+        '六四位元字幕组★与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru★09★1920x1080★AVC AAC MP4★繁体中文',
+      )
+
+      expect(parsed).toMatchObject({
+        title: '与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru',
+        group: '六四位元字幕组',
+        episode: 9,
+        resolution: '1080p',
+        year: null,
+      })
+    })
+
+    it('tries the Latin part of a mixed title before the full release title', () => {
+      expect(
+        titleVariants('与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru'),
+      ).toEqual([
+        'Dark Summoner to Dekiteiru',
+        '与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru',
+      ])
+    })
+
+    it('does not split pure Latin slash titles into fragments', () => {
+      expect(titleVariants('Fate/Zero')).toEqual(['Fate/Zero'])
+    })
+
+    it('does not treat resolution dimensions as a release year', () => {
+      expect(service.parseReleaseName('Title 1920×1080')).toMatchObject({
+        title: 'Title',
+        resolution: '1080p',
+        year: null,
       })
     })
 

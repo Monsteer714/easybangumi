@@ -14,10 +14,10 @@ import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import { env } from '../common/env'
-import { CatalogImportService } from '../catalog/catalog-import.service'
+import { CatalogImportService, type ResolvedAnime } from '../catalog/catalog-import.service'
 import { JOBS_PORT, type JobsPort } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
-import { IdentifyService } from './identify.service'
+import { IdentifyService, titleVariants } from './identify.service'
 import { parseMagnet } from './magnet'
 import { proxyAuthorization, proxyResponse, proxyUrlFor } from './rss-proxy'
 
@@ -821,11 +821,15 @@ export class RssService {
         })
         if (!bound) throw new Error('The anime bound to this feed no longer exists')
       } else {
-        const resolved = await this.catalog.resolveByTitle(parsed.title, {
-          allowImport: feed.autoImport,
-          year: parsed.year,
-          season: parsed.season,
-        })
+        let resolved: ResolvedAnime | null = null
+        for (const title of titleVariants(parsed.title)) {
+          resolved = await this.catalog.resolveByTitle(title, {
+            allowImport: feed.autoImport,
+            year: parsed.year,
+            season: parsed.season,
+          })
+          if (resolved) break
+        }
         if (!resolved) {
           await this.prisma.rssItem.update({
             where: { id: rssItem.id },

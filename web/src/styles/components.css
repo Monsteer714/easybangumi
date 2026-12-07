@@ -885,6 +885,23 @@
   visibility: hidden;
 }
 
+.player.is-locked .player__seek-wrap.is-locked {
+  cursor: default;
+  pointer-events: none;
+}
+
+.player__btn:disabled,
+.player__speeds button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.player__btn:disabled:hover,
+.player__speeds button:disabled:hover {
+  color: inherit;
+  background: none;
+}
+
 .player__seek-wrap {
   position: relative;
   display: flex;

@@ -8,21 +8,33 @@ import { DEMO_MODE } from '../lib/runtime'
 import { Avatar } from './Avatar'
 import { episodeCode, relativeTime } from '../lib/format'
 
-export function RoomCard({ room }: { room: WatchRoom }) {
+export function RoomCard({
+  room,
+  animeTitle,
+  cover,
+}: {
+  room: WatchRoom
+  animeTitle?: string
+  cover?: string | null
+}) {
   const { items } = useCatalog()
   const anime =
     items.find((item) => item.slug === room.animeSlug) ??
     (DEMO_MODE ? getSeedAnime(room.animeSlug) : undefined)
-  if (!anime) return null
-  const cover = anime.cover
+  const title = anime?.title ?? animeTitle
+  if (!title) return null
+  const poster = anime?.cover ?? cover ?? undefined
+  const participants =
+    room.memberCount === undefined ? [...room.participants, ME] : room.participants
   const members = Array.from(
-    new Map([...room.participants, ME].map((person) => [person.name, person])).values(),
+    new Map(participants.map((person) => [person.name, person])).values(),
   )
+  const memberCount = room.memberCount ?? members.length
   return (
     <Link to={`/rooms/${room.id}`} className="room-card">
-      <div className="room-card__bg" style={{ backgroundImage: cover ? `url(${cover})` : undefined }} />
+      <div className="room-card__bg" style={{ backgroundImage: poster ? `url(${poster})` : undefined }} />
       <div className="room-card__shade" />
-      {cover && <img className="room-card__poster" src={cover} alt="" />}
+      {poster && <img className="room-card__poster" src={poster} alt="" />}
       <div className="room-card__top">
         <span className="room-card__live">
           <i /> LIVE
@@ -31,7 +43,7 @@ export function RoomCard({ room }: { room: WatchRoom }) {
       </div>
       <div className="room-card__body">
         <span className="room-card__anime">
-          {anime?.title} · {episodeCode(room.episode)}
+          {title} · {episodeCode(room.episode)}
         </span>
         <h3>{room.name}</h3>
         <div className="room-card__footer">
@@ -41,7 +53,7 @@ export function RoomCard({ room }: { room: WatchRoom }) {
             ))}
           </div>
           <span className="room-card__viewers">
-            <Users size={10} /> {members.length} 人
+            <Users size={10} /> {memberCount} 人
           </span>
           <span className="room-card__time">{relativeTime(room.startedAt)}</span>
           <span className="room-card__join">

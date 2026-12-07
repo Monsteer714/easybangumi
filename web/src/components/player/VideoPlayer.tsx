@@ -59,6 +59,7 @@ interface VideoPlayerProps {
   qualityLabel?: string
   subtitles?: ApiSubtitleTrack[]
   hideResumeHint?: boolean
+  playbackLocked?: boolean
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
@@ -86,6 +87,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     qualityLabel,
     subtitles = EMPTY_SUBTITLES,
     hideResumeHint = false,
+    playbackLocked = false,
   },
   ref,
 ) {
@@ -96,6 +98,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const lastEmitRef = useRef(0)
   const hoverRef = useRef(false)
   const lastActivityRef = useRef(0)
+  const playbackLockedRef = useRef(playbackLocked)
+  playbackLockedRef.current = playbackLocked
 
   const [playing, setPlaying] = useState(false)
   const [started, setStarted] = useState(false)
@@ -417,13 +421,16 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       if (!video) return
       if (event.code === 'Space' || event.key.toLowerCase() === 'k') {
         event.preventDefault()
+        if (playbackLockedRef.current) return
         if (video.paused) void video.play().catch(() => undefined)
         else video.pause()
       } else if (event.key === 'ArrowRight') {
         event.preventDefault()
+        if (playbackLockedRef.current) return
         video.currentTime = clamp(video.currentTime + 5, 0, video.duration || 0)
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
+        if (playbackLockedRef.current) return
         video.currentTime = clamp(video.currentTime - 5, 0, video.duration || 0)
       } else if (event.key === 'ArrowUp') {
         event.preventDefault()
@@ -455,6 +462,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const togglePlay = () => {
     const video = videoRef.current
     if (!video) return
+    if (playbackLockedRef.current) {
+      wake()
+      // Guests still need one local gesture to satisfy autoplay policy. The
+      // room sync layer immediately applies the host's authoritative state.
+      if (video.paused) void video.play().catch(() => undefined)
+      return
+    }
     if (video.paused) {
       void video.play().catch(() => undefined)
     } else {
@@ -518,6 +532,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }
 
   const seekFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (playbackLockedRef.current) return
     const bar = barRef.current
     const video = videoRef.current
     if (!bar || !video || !video.duration) return
@@ -541,6 +556,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         hideCursor && 'is-idle',
         isFullscreen && 'is-fullscreen',
         playing && 'is-playing',
+        playbackLocked && 'is-locked',
       )}
       onPointerMove={wake}
       onPointerDown={() => setFocusWithin(false)}
@@ -638,7 +654,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         </div>
       )}
 
-      {showControls && started && !playing && !waiting && !ended && !error && (
+      {showControls && !playbackLocked && started && !playing && !waiting && !ended && !error && (
         <button type="button" className="player__center-play" onClick={togglePlay} aria-label="播放">
           <Play size={26} fill="currentColor" />
         </button>
@@ -675,7 +691,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       <div className={cx('player__controls', !showControls && 'is-hidden')}>
         <div
           ref={barRef}
-          className="player__seek-wrap"
+          className={cx('player__seek-wrap', playbackLocked && 'is-locked')}
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId)
             setSeeking(true)
@@ -713,12 +729,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         </div>
 
         <div className="player__control-row">
-          <button type="button" className="player__btn" onClick={togglePlay} aria-label={playing ? '暂停' : '播放'}>
+          <button type="button" className="player__btn" onClick={togglePlay} disabled={playbackLocked} aria-label={playing ? '暂停' : '播放'}>
             {playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
           </button>
           <button
             type="button"
             className="player__btn"
+            disabled={playbackLocked}
             onClick={() => {
               const video = videoRef.current
               if (video) video.currentTime = clamp(video.currentTime - 10, 0, video.duration || 0)
@@ -730,6 +747,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           <button
             type="button"
             className="player__btn"
+            disabled={playbackLocked}
             onClick={() => {
               const video = videoRef.current
               if (video) video.currentTime = clamp(video.currentTime + 10, 0, video.duration || 0)
@@ -813,7 +831,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                         key={speed}
                         type="button"
                         className={cx(rate === speed && 'is-active')}
+                        disabled={playbackLocked}
                         onClick={() => {
+                          if (playbackLocked) return
                           const video = videoRef.current
                           if (video) video.playbackRate = speed
                           setSettingsOpen(false)

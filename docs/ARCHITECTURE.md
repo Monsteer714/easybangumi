@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS 已接入 API，放映室前端仍为 BroadcastChannel。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；Caddy/TLS、批量聚合 RSS 和项目 Docker 镜像运行尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；Caddy/TLS、批量聚合 RSS 和项目 Docker 镜像运行尚未验证。
 
 ---
 
@@ -69,7 +69,7 @@ flowchart LR
   subgraph Client["浏览器 · 10 人以内"]
     SPA["React SPA<br/>React Router / TanStack Query"]
     Player["自定义播放器<br/>hls.js + WebVTT 字幕"]
-    WS["Socket.IO Client<br/>放映室（待接入）"]
+    WS["Socket.IO Client<br/>放映室实时同步"]
   end
 
   subgraph Edge["边缘 / 反向代理"]
@@ -184,13 +184,13 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | `/anime/:slug` | 番剧详情 | 简介、评分、追番、分集网格、进度、相关推荐、评论 |
 | `/watch/:slug/:ep` | 播放页 | 自定义播放器、HLS、字幕、选集、断点续播、评论 |
 | `/rooms` | 放映室列表 | 创建房间、邀请码加入、说明 |
-| `/rooms/:id` | 放映室 | 播放器、聊天、成员、同步指标（本地 BroadcastChannel） |
+| `/rooms/:id` | 放映室 | 真实播放源、聊天、成员、Socket.IO 同步指标 |
 | `/library` | 我的追番 | 统计、追番日历、在看/想看/已看完 |
 | `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
 
 - **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 仅在 `VITE_DEMO_MODE=true` 时作为演示数据启用。
 - **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、字幕轨；Demo 额外保留本地弹幕层。
-- **放映室同步**：`src/lib/useRoomSync.ts`，用 BroadcastChannel 模拟服务端协议，多标签页可实际同步；换 Socket.IO 时上层无需改动。
+- **放映室同步**：生产使用 `src/lib/useRoomSocketSync.ts` 对接 Socket.IO；房主心跳、服务端版本、访客 0.8 秒硬纠偏、聊天与成员列表。`useRoomSync.ts` 仅保留给 Demo 的 BroadcastChannel。
 - **设计系统**：`src/styles/base.css` / `components.css` / `pages.css`，深色、樱粉强调色、衬线日文点缀，响应式到 360px。
 
 ### 5.2 接口化改造清单
@@ -199,7 +199,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | --- | --- | --- |
 | `anime.seed.json` | `GET /api/anime` | 默认只读 API；seed 仅在 demo 模式启用 |
 | `LibraryContext` + localStorage | `GET/PUT /api/library` | 追番状态服务端为准；进度本地优先并写回，逐集历史未读取 |
-| `useRoomSync` BroadcastChannel | Socket.IO 事件 | 保留 `notifyPlay/Pause/Seek` 同构接口；前端尚未接入 |
+| `useRoomSocketSync.ts` Socket.IO | 生产房间同步 | 保留 `notifyPlay/Pause/Seek` 同构接口；Demo 仍用 BroadcastChannel |
 | `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 默认只播放 API 片源；demo 模式才加载示例流；文本字幕已生成，trickplay 字段预留 |
 | 搜索使用本地过滤 | `GET /api/search?q=` | 数据量大后交给 Postgres `pg_trgm` |
 | 入库模拟任务 | `POST /api/admin/acquisitions` | 轮询更新任务（SSE 未实现） |
@@ -714,11 +714,11 @@ type Snapshot = {
 }
 ```
 
-客户端用 4 次 ping 估算 `offset = serverNow - clientNow`（取 RTT 最小样本），之后：
+客户端连接后立即 ping，之后每 5 秒采样；用 RTT 最小的样本估算 `offset = serverNow - clientNow`，并直接使用事件携带的服务端时间计算目标位置：
 
 ```text
 if playing:
-  target = state.currentTime + (serverNow() - state.updatedAt) / 1000
+  target = state.currentTime + (event.serverNow - state.updatedAt) / 1000
 else:
   target = state.currentTime
 ```
@@ -727,7 +727,7 @@ else:
 
 | 方向 | 事件 | 载荷 | 说明 |
 | --- | --- | --- | --- |
-| C→S | `room:join` | `{ code, episodeId? }` | 加入并拿快照 |
+| C→S | `room:join` | `{ roomId }` | 加入并拿快照（房间 ID 或邀请码由 REST 先解析） |
 | C→S | `room:control` | `{ action, time, version }` | 仅 host/co-host |
 | C→S | `room:ping` | `{ t0 }` | 时钟同步 |
 | C→S | `room:chat` | `{ text }` | 聊天，限长 200 |
@@ -737,7 +737,7 @@ else:
 | S→C | `room:chat` | `{ message }` | 广播 |
 | S→C | `room:error` | `{ code }` | 房间关闭/无权限 |
 
-控制事件只允许主持人；其他人想控制可以“申请接管”，服务端把 host 转交。当前前端 Demo 让每个标签页都能操作，是为了方便验证，生产应收敛权限。
+控制事件只允许主持人/联合主持；生产前端对访客锁住播放/暂停/seek 和倍速，只保留音量、字幕、画中画和全屏。当前没有“申请接管/主持人转交”UI，Demo 仍让每个标签页都能操作。
 
 `room:control` 的 `version` 必填：服务端用同一条条件更新匹配 `id` 与 `version` 并递增版本，同一版本的并发控制只有一个成功，其余返回 `CONFLICT`。`room:control` 与 `room:chat` 每次处理前都会重新校验会话；会话因登出、撤销、改密（保留当前会话除外）或过期而失效后，已有连接会收到 `UNAUTHORIZED` 并断开。`GET/POST /api/rooms/:id/messages` 仅房间成员可访问。`room:presence` 当前返回持久化的 `RoomMember` 名单，不代表实时在线观众数。
 
@@ -746,25 +746,27 @@ else:
 | 偏差 | 行为 |
 | --- | --- |
 | < 150 ms | 忽略，避免抖动 |
-| 150–800 ms | 微调 `playbackRate` 到 1.03 / 0.97，持续 3–5 秒后恢复 1.0 |
+| 150–800 ms | 目标设计为微调 `playbackRate`；当前实现先保持本地播放，暂未启用 rate nudge |
 | > 800 ms | 硬 seek 到目标时间；若正在缓冲，先显示“同步中” |
 | 暂停状态不一致 | 以服务端为准 pause/play |
-| 主持人缓冲 | 服务端广播 `buffering`，所有人暂停并显示“等待主持人”；恢复后统一 seek 到新时间 |
+| 主持人缓冲 | 尚未实现；目标是由服务端广播 `buffering`，所有人暂停等待，恢复后统一 seek |
 
-当前前端 `useRoomSync` 使用 **BroadcastChannel** 模拟同一套消息语义：
+生产前端 `useRoomSocketSync` 已接 Socket.IO：
 
-- 主持锁写在 localStorage，2.2 秒心跳；
-- 每 2.2 秒广播 state；
-- 偏差 >0.8s 时 seek，否则保持本地平滑播放；
-- 聊天通过 `chat` 消息广播；
-- 生产替换为 Socket.IO 时，保留 `notifyPlay / notifyPause / notifySeek / sendChat` 接口即可。
+- 房主每 2.2 秒发送一次权威播放状态，服务端递增 `version` 并广播；
+- 访客用 `room:ping`/`room:pong` 估算 RTT 和服务端偏移；
+- 偏差 >0.8s 时硬 seek，小于阈值保持本地平滑播放；
+- 聊天走 `room:chat`，历史通过 `GET /api/rooms/:id/messages` 拉取；
+- 断线重连后重新 `room:join` 拉快照。
+
+Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁、2.2 秒心跳、0.8 秒纠偏和聊天广播。
 
 ### 10.5 迟到加入与自动播放限制
 
 - 迟到者拿到快照后，先 `seek(target)`，再尝试 `play()`。
-- 浏览器自动播放策略可能拦截；此时显示“点击加入同步放映”遮罩，用户点击后再播放，并立即用最新快照校准。
-- 主持人离开：服务端在 10 秒后把 host 转给最早加入的成员，并广播新状态。
-- 房间无人 30 分钟后自动关闭；聊天落库保留 7 天。
+- 浏览器自动播放策略可能拦截；前端保留海报播放按钮，访客点击后本地播放并立即用最新快照校准。没有单独的“点击加入同步放映”遮罩。
+- 主持人离开后的 host 转交、房间无人自动关闭、聊天保留策略尚未实现；当前 presence 是持久化成员名单，不代表实时在线人数。
+- 房主/联合主持控制播放；访客锁定播放、暂停、seek 和倍速，仍可调整音量、字幕、画中画和全屏。
 
 ---
 
@@ -1008,7 +1010,7 @@ fanyu.example.com {
 
 - [x] Socket.IO 房间、快照、控制权限、时钟同步（后端已实现；前端未接入，实网未验证）
 - [ ] 主持人转移、房间超时关闭、聊天保留策略
-- [ ] 前端替换 BroadcastChannel
+- [x] 前端接入 Socket.IO（本地双浏览器已验证；多设备实网未验证）
 - [x] 聊天落库、200 字长度限制（后端）
 - [x] API 健康检查
 - [ ] 备份脚本、Uptime Kuma 等监控
@@ -1031,7 +1033,7 @@ fanyu.example.com {
 | 设计系统 | `web/src/styles/*.css` | 保持 |
 | 播放器 | `web/src/components/player/VideoPlayer.tsx` | 已接 API 播放源；文本字幕已生成并可切换，trickplay 未生成 |
 | 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 当前不做弹幕系统；仅保留 Demo 本地层 |
-| 同步逻辑 | `web/src/lib/useRoomSync.ts` | BroadcastChannel（Socket.IO 后端已实现，前端待接入） |
+| 同步逻辑 | `web/src/lib/useRoomSocketSync.ts` | Socket.IO 生产同步；Demo 使用 `useRoomSync.ts` 的 BroadcastChannel |
 | 追番/进度 | `web/src/context/LibraryContext.tsx` | 追番状态 API + 乐观更新；进度本地优先 + API 写回，逐集历史未读取 |
 | 番剧数据 | `web/src/data/bangumi.seed.json` | 默认只读 API；demo 模式才启用 seed |
 | 入库 UI | `web/src/pages/ManagePage.tsx` | 管理员已接 API；非 demo 模式不再展示 mock 数据 |
@@ -1041,7 +1043,7 @@ fanyu.example.com {
 
 - `DEMO_HLS` / `DEMO_MP4`（Big Buck Bunny 测试流）只在 `VITE_DEMO_MODE=true` 时使用。
 - `bangumi.seed.json`、mock 任务/评论/房间同样由 `VITE_DEMO_MODE` 控制；生产构建默认关闭。
-- 放映室前端仍使用 BroadcastChannel；Socket.IO 后端已实现但尚未接入。
+- 放映室生产前端使用 Socket.IO；Demo 模式仍使用 BroadcastChannel。多设备实网和主持人转交尚未验证。
 
 ---
 

@@ -6,8 +6,9 @@ admin task/feed reads to the NestJS API. Demo data is opt-in with
 `VITE_DEMO_MODE=true` (`npm run dev:demo`); default dev and production builds
 never fall back to seed content, sample streams, or mock admin data. Playback
 progress stays local-first, merges the latest server progress from
-`/api/library`, and writes through during API playback; rooms still use
-`BroadcastChannel`. Playback of both direct MP4 and HLS sources, plus
+`/api/library`, and writes through during API playback. Rooms use the API and
+Socket.IO in production; Demo mode keeps the BroadcastChannel fallback.
+Playback of both direct MP4 and HLS sources, plus
 session-cookie enforcement on guarded `/media/*` playback paths (cover art is
 public), was verified locally in Chromium at desktop and mobile widths. This
 document records the incremental integration plan and the phase contracts.
@@ -157,8 +158,9 @@ Remaining:
 Status: the watch page requests anime/episode metadata and the backend playback
 source when authenticated. Ready media uses the API HLS/direct URL; anonymous,
 processing, failed, or unavailable playback shows a login/source gate instead
-of a sample stream. Production rooms render a playback gate because room sync
-is still BroadcastChannel-only; demo mode restores the sample-stream fallback.
+of a sample stream. Production rooms now join through `/api/rooms`, load the
+real playback source, and synchronize through `/socket.io` namespace `/rooms`;
+demo mode restores the BroadcastChannel/sample-stream fallback.
 Progress is still local-first but is written through to `/api/progress` with the
 episode ID and `clientUpdatedAt` when API playback is active. `/manage` reads
 admin tasks, feeds, and stats; create-magnet, retry, confirm, RSS sync, feed
@@ -178,6 +180,12 @@ Implemented:
   failed, and unavailable states show an explicit source gate with retry.
 - Progress writes are throttled to 15 seconds and forced on pause/seek/ended;
   failures do not break local playback.
+- `/api/rooms` list/create/join/messages feed the rooms page and room page;
+  the production room player uses `/api/playback/episodes/:id`. `useRoomSocketSync`
+  joins `/socket.io` namespace `/rooms`, applies server snapshots, sends host
+  heartbeats every 2.2 seconds, hard-seeks guests past 0.8 seconds of drift, and
+  merges chat/presence. Guests are locked out of play/pause/seek/speed but keep
+  volume, subtitles, PiP, and fullscreen.
 - `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, `/api/admin/stats`, and
   `/api/admin/rss/items` when an admin is signed in; tasks poll every 10 seconds.
   Create magnet, retry, confirm match, RSS sync, feed edit/delete, and review
@@ -197,9 +205,9 @@ Remaining:
 
 1. Generate trickplay thumbnails; subtitle tracks and the player menu are
    implemented, but ASS positioning/effects and bitmap subtitles are not.
-2. Replace BroadcastChannel room sync with the existing Socket.IO backend at
-   `/socket.io` (namespace `/rooms`); production room playback stays gated until
-   that lands.
+2. Verify room sync across real devices and add host transfer/co-host UI;
+   multi-tab Chromium verification currently covers play, pause, seek, late join,
+   chat, guest lock, and presence.
 3. Add per-anime group/resolution preferences and batch torrent splitting.
 4. Let an operator pick a different anime for a low-confidence task; confirm
    currently uses the task's tentative `animeId`/`matchedEpisode`.

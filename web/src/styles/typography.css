@@ -664,6 +664,28 @@ body {
   font-size: var(--type-caption);
 }
 
+/* ---------- Room cards ---------- */
+
+.room-card__live,
+.room-card__tag,
+.room-card__sync {
+  font-size: 10px;
+}
+
+.room-card__anime {
+  font-size: var(--type-caption);
+}
+
+.room-card__body h3 {
+  font-size: 18px;
+}
+
+.room-card__viewers,
+.room-card__time,
+.room-card__join {
+  font-size: 11px;
+}
+
 /* ---------- Manage ---------- */
 
 .manage-hero__status,

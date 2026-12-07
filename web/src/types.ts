@@ -68,6 +68,7 @@ export interface WatchRoom {
   startedAt: number
   tag: string
   custom?: boolean
+  memberCount?: number
 }
 
 export interface ChatMessage {

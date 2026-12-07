@@ -2,9 +2,9 @@
 
 > 私人追番、媒体入库与同步放映的全栈项目。
 >
-> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端仍为 BroadcastChannel，Socket.IO 后端已实现。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS → Bangumi 自动导入 → 后端抓种 → qBittorrent 下载 → 1080p 直连播放已实测；异步 RSS job 与待审核绑定已接入；Bangumi API 搜索/条目同步已实测；Caddy/TLS 与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
+> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端已接 Socket.IO 实时同步，Demo 保留 BroadcastChannel。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS → Bangumi 自动导入 → 后端抓种 → qBittorrent 下载 → 1080p 直连播放已实测；异步 RSS job 与待审核绑定已接入；Bangumi API 搜索/条目同步已实测；Caddy/TLS 与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
 
-前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理；目录、播放页元数据、登录会话、追番状态、播放源/进度写回和管理任务/RSS 已接入 API，放映室仍为本地 BroadcastChannel。
+前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理；目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 和放映室同步已接入 API。
 后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路、Bangumi API 搜索/同步和 Mikan RSS 自动导入已实测，生产部署尚未验证。
 完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) 和 [server/README.md](server/README.md)。
 
@@ -53,8 +53,8 @@
 
 - 房间列表、邀请码加入、创建房间（选番 / 选集 / 命名）。
 - 放映室播放器 + 聊天 + 成员列表 + 同步指标。
-- **本地同步已可用**：基于 BroadcastChannel，同一浏览器打开两个标签页进入同一房间，播放、暂停、拖动进度和聊天都会互相同步。
-- 同步逻辑按生产协议设计：主持人心跳、权威时间轴、0.8 秒纠偏阈值、访客偏差显示；替换 Socket.IO 时保留同样接口即可。
+- **同步放映已接入**：Socket.IO 房间、服务端权威时间轴、房主控制、访客 0.8 秒纠偏、聊天和成员列表实时更新；Demo 模式仍保留 BroadcastChannel 方便单机演示。
+- 同步逻辑按生产协议设计：房主心跳、服务端权威时间轴、0.8 秒纠偏阈值、访客延迟显示；Demo 用 BroadcastChannel 复现同一套接口。
 
 ### 入库管理
 
@@ -135,7 +135,7 @@ npm run dev:demo
 | 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | 同左 |
 | 追番状态 | 登录后 `/api/library`；匿名使用空本地库 | seed 追番/进度 |
 | 播放 | 登录后只播放 `/api/playback` 返回的 HLS/直连；未登录显示登录提示 | 未就绪回退 Big Buck Bunny |
-| 放映室 | BroadcastChannel 本地同步；首页不展示示例房间，房间内不播放示例视频 | seed 房间、好友与示例片源 |
+| 放映室 | 登录后使用 Socket.IO 实时同步；首页不展示示例房间，房间内播放真实 API 片源 | BroadcastChannel 本地演示、seed 房间与示例片源 |
 | 任务队列 | ADMIN 登录后从 `/api/admin` 读取 | 匿名/成员使用 mock 队列 |
 | 可观测性 | `/manage` 显示 worker 心跳、队列计数、DB/Redis 延迟、超时和卡住任务 | 同左 |
 | 评论/弹幕 | 评论未接入；生产不显示弹幕入口 | mock 评论与本地弹幕 |
@@ -206,7 +206,8 @@ fanyu/
         ├── context/             # 认证、目录、追番/进度、Toast
         ├── data/                # Bangumi seed、mock 房间/任务
         ├── lib/
-        │   ├── useRoomSync.ts   # BroadcastChannel 同步演示
+        │   ├── useRoomSocketSync.ts # Socket.IO 实时同步
+        │   └── useRoomSync.ts   # BroadcastChannel Demo
         │   ├── media.ts         # 演示片源
         │   └── format.ts
         ├── pages/              # 10 个页面（含 404）
@@ -244,7 +245,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 - **React SPA + NestJS(Fastify) + Prisma + PostgreSQL + Redis/BullMQ**。
 - **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片），不做多码率自适应。仅兼容 MP4/H.264/AAC 的源直接播放，其他容器/编码转码，未实现重封装。
 - **Bangumi API** 是当前唯一目录源；文件名使用启发式解析，按标题 70% + 年份 15% + 集数 15% 打分匹配，置信度低于 0.8 进入人工确认；RSS 导入还会接受达到 0.7 且明显领先第二名的 Bangumi 搜索首条结果。未接入 AniList 或 Anitomy。
-- **Socket.IO** 后端已实现单实例同步放映：服务端权威时间轴、客户端时钟补偿、0.8 秒硬纠偏；未接 Redis adapter，前端仍使用 BroadcastChannel。
+- **Socket.IO** 同步放映已接前端：服务端权威时间轴、房主心跳、访客 0.8 秒硬纠偏、聊天与成员列表；未接 Redis adapter。
 - **单机 Docker Compose** 是目标形态：N100/N305 + 8–16TB HDD；Caddy 负责 TLS 和媒体文件直出。镜像运行、`forward_auth` 媒体鉴权和 TLS 尚未验证。
 - 私人站点不开注册，管理员邀请制 + HttpOnly Session；API 直连媒体带会话校验，Caddy 直出媒体需先启用 `forward_auth`。
 
@@ -254,7 +255,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 | --- | --- | --- |
 | Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出 | 登录、目录、追番、进度 API 与前端接入已实现；Caddy/媒体鉴权/TLS 未验证 |
 | Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证 |
-| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 | 后端已实现；前端仍用 BroadcastChannel，实网未验证 |
+| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 | 前后端已接入，本地双浏览器验证；多设备实网未验证 |
 | Phase 4 | 备份、监控、缩略图、清理策略 | 未实现（文本字幕已完成） |
 
 ---
@@ -265,4 +266,4 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 - 项目里的番剧信息来自 Bangumi，封面版权归各自权利人；演示数据可随时替换。
 - 若你准备真正上线，先把 README 中的演示片源、mock 任务和 seed 数据替换掉。
 
-下一步是剩余的前端接入（逐集进度读取、放映室 Socket.IO、账号/管理表单），并在目标环境验证媒体鉴权、Caddy/TLS、Docker 运行、qBittorrent/Bangumi 实网行为、备份与监控。
+下一步是剩余的前端接入（逐集进度读取、账号/管理表单），并在目标环境验证媒体鉴权、Caddy/TLS、Docker 运行、qBittorrent/Bangumi 实网行为、多设备放映室同步、备份与监控。

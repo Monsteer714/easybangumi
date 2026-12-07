@@ -400,6 +400,13 @@
   text-align: center;
 }
 
+.room-chat__empty {
+  padding: 22px 10px;
+  color: var(--muted-dim);
+  font-size: 12px;
+  text-align: center;
+}
+
 .room-chat__form {
   display: flex;
   gap: 7px;

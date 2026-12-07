@@ -471,3 +471,120 @@ export interface ApiDeleteTaskResult {
 }
 
 export type ApiPlaybackResponse = ApiPlaybackReady | ApiPlaybackProcessing | ApiPlaybackFailed
+
+export type ApiRoomStatus = 'OPEN' | 'CLOSED'
+export type ApiRoomRole = 'HOST' | 'CO_HOST' | 'GUEST'
+export type ApiRoomPlaybackStatus = 'playing' | 'paused' | 'buffering'
+
+export interface ApiRoomUser {
+  id: string
+  username: string
+  name: string
+}
+
+export interface ApiRoomAnime {
+  id: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  coverPath: string | null
+  year: number | null
+  totalEpisodes: number | null
+}
+
+export interface ApiRoomEpisode {
+  id: string
+  number: number
+  title: string | null
+  titleJa: string | null
+  durationSec: number | null
+  anime: ApiRoomAnime
+}
+
+export interface ApiRoomSummary {
+  id: string
+  code: string
+  name: string
+  hostId: string
+  episodeId: string
+  status: ApiRoomStatus
+  currentTime: number
+  playing: boolean
+  version: number
+  createdAt: string
+  updatedAt: string
+  host: ApiRoomUser
+  episode: ApiRoomEpisode
+  memberCount: number
+}
+
+export interface ApiRoomState {
+  roomId: string
+  episodeId: string
+  hostId: string
+  currentTime: number
+  playing: boolean
+  version: number
+  updatedAt: number
+  status: ApiRoomPlaybackStatus
+}
+
+export interface ApiRoomMember {
+  userId: string
+  role: ApiRoomRole
+  joinedAt: string
+  lastSeenAt: string
+  user: ApiRoomUser
+}
+
+export interface ApiRoomSnapshot {
+  state: ApiRoomState
+  serverNow: number
+  members: ApiRoomMember[]
+  room: ApiRoomSummary
+}
+
+export interface ApiRoomMessage {
+  id: string
+  roomId: string
+  userId: string
+  senderId: string
+  body: string
+  createdAt: string
+  user: ApiRoomUser
+}
+
+export interface ApiRoomStateEvent {
+  state: ApiRoomState
+  serverNow: number
+}
+
+export interface ApiRoomPresenceEvent {
+  roomId: string
+  members: ApiRoomMember[]
+}
+
+export interface ApiRoomChatEvent {
+  message: ApiRoomMessage
+}
+
+export interface ApiRoomPong {
+  t0: number | null
+  serverNow: number
+}
+
+export interface ApiRoomErrorEvent {
+  code: string
+  message: string
+}
+
+export interface ApiCreateRoomInput {
+  episodeId: string
+  name?: string
+}
+
+export interface ApiRoomControlInput {
+  action: 'play' | 'pause' | 'seek' | 'buffering'
+  time: number
+  version: number
+}

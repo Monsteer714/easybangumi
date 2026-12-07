@@ -21,8 +21,6 @@ const TRAILING_NUMBER_PATTERN =
 const RESOLUTION_PATTERN =
   /(?<![A-Za-z0-9])(\d{3,4})[pP](?![A-Za-z0-9])|(?<![A-Za-z0-9])(4[kK])(?![A-Za-z0-9])|(?<![A-Za-z0-9])(\d{3,4})\s*[xX×]\s*(\d{3,4})(?![A-Za-z0-9])/
 const YEAR_PATTERN = /(?<!\d)((?:19|20)\d{2})(?!\d|[xX×]\d{3,4})/
-const HAS_CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/
-const CJK_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]+/g
 
 const RESOLUTION_VALUES = new Set([360, 480, 540, 576, 720, 1080, 1440, 2160])
 
@@ -326,31 +324,6 @@ function cleanTitle(raw: string): string {
   value = value.replace(/^[\s\-–—~:★]+|[\s\-–—~:★]+$/g, '')
   value = value.replace(/\s+/g, ' ').trim()
   return value
-}
-
-/**
- * Builds title candidates for release names that mix a localized title with a
- * Latin title, such as "中文名 Dark Summoner to Dekiteiru". The Latin title is
- * tried first because it usually matches a romaji title or Bangumi alias.
- * Pure Latin titles such as "Fate/Zero" are never split into fragments.
- */
-export function titleVariants(title: string): string[] {
-  const variants: string[] = []
-  const add = (value: string): void => {
-    const cleaned = value.trim()
-    if (cleaned.length >= 2 && !variants.includes(cleaned)) variants.push(cleaned)
-  }
-
-  if (HAS_CJK.test(title)) {
-    const latin = title
-      .replace(CJK_RUN, ' ')
-      .replace(/[|｜/\\]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (latin.length >= 4 && /[A-Za-z]/.test(latin)) add(latin)
-  }
-  add(title)
-  return variants
 }
 
 function scoreYear(parsedYear: number | null, candidateYear: number | null): number {

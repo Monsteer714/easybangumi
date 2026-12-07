@@ -14,10 +14,12 @@ import { request as httpsRequest } from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import { env } from '../common/env'
-import { CatalogImportService, type ResolvedAnime } from '../catalog/catalog-import.service'
+import { CatalogImportService } from '../catalog/catalog-import.service'
 import { JOBS_PORT, type JobsPort } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
-import { IdentifyService, titleVariants } from './identify.service'
+import { matchReleaseWithFallback, releaseDisplayTitle } from './release/match'
+import { parseRelease } from './release/parser'
+import { admitRelease } from './release/policy'
 import { parseMagnet } from './magnet'
 import { proxyAuthorization, proxyResponse, proxyUrlFor } from './rss-proxy'
 
@@ -646,7 +648,6 @@ export class RssService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(JOBS_PORT) private readonly jobs: JobsPort,
-    private readonly identify: IdentifyService,
     private readonly catalog: CatalogImportService,
   ) {}
 
@@ -774,7 +775,7 @@ export class RssService {
       })
     }
 
-    const parsed = this.identify.parseReleaseName(item.title)
+    const parsed = parseRelease(item.title)
 
     if (!rssItem) {
       try {
@@ -798,18 +799,47 @@ export class RssService {
       }
     }
 
+    const displayTitle = parsed ? releaseDisplayTitle(parsed) : null
     const baseData = {
-      parsedTitle: parsed.title,
-      season: parsed.season,
-      episode: parsed.episode,
-      group: parsed.group,
-      resolution: parsed.resolution,
-      state: 'PENDING' as const,
-      error: null,
+      parsedTitle: displayTitle,
+      season: parsed?.season ?? null,
+      episode: parsed?.episode ?? null,
+      group: parsed?.group ?? null,
+      resolution: parsed?.resolution ?? null,
     }
+
+    if (!parsed) {
+      await this.prisma.rssItem.update({
+        where: { id: rssItem.id },
+        data: {
+          ...baseData,
+          state: 'NEEDS_REVIEW',
+          error: 'Could not parse release name',
+        },
+      })
+      return 'review'
+    }
+
+    const admission = admitRelease(parsed)
+    if (admission.action !== 'import') {
+      await this.prisma.rssItem.update({
+        where: { id: rssItem.id },
+        data: {
+          ...baseData,
+          state: 'NEEDS_REVIEW',
+          error: admission.reason.slice(0, 500),
+        },
+      })
+      return 'review'
+    }
+
     await this.prisma.rssItem.update({
       where: { id: rssItem.id },
-      data: baseData,
+      data: {
+        ...baseData,
+        state: 'PENDING',
+        error: null,
+      },
     })
 
     try {
@@ -821,22 +851,22 @@ export class RssService {
         })
         if (!bound) throw new Error('The anime bound to this feed no longer exists')
       } else {
-        let resolved: ResolvedAnime | null = null
-        for (const title of titleVariants(parsed.title)) {
-          resolved = await this.catalog.resolveByTitle(title, {
+        const resolved = await matchReleaseWithFallback(
+          parsed,
+          (title, options) => this.catalog.resolveByTitle(title, options),
+          {
             allowImport: feed.autoImport,
             year: parsed.year,
             season: parsed.season,
-          })
-          if (resolved) break
-        }
+          },
+        )
         if (!resolved) {
           await this.prisma.rssItem.update({
             where: { id: rssItem.id },
             data: {
               ...baseData,
               state: 'NEEDS_REVIEW',
-              error: `Could not match "${parsed.title}" to an anime`,
+              error: `Could not match "${releaseDisplayTitle(parsed)}" to an anime`,
             },
           })
           return 'review'
@@ -851,9 +881,8 @@ export class RssService {
         }
       }
 
-      const episodeNumber =
-        parsed.episode == null ? null : parsed.episode + feed.episodeOffset
-      if (episodeNumber == null || !Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+      const episodeNumber = admission.episode + feed.episodeOffset
+      if (!Number.isFinite(episodeNumber) || episodeNumber <= 0) {
         await this.prisma.rssItem.update({
           where: { id: rssItem.id },
           data: {

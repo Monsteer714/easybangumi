@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../prisma/prisma.service'
-import { IdentifyService, titleVariants } from './identify.service'
+import { IdentifyService } from './identify.service'
 
 interface Candidate {
   id: string
@@ -158,19 +158,6 @@ describe('IdentifyService', () => {
         resolution: '1080p',
         year: null,
       })
-    })
-
-    it('tries the Latin part of a mixed title before the full release title', () => {
-      expect(
-        titleVariants('与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru'),
-      ).toEqual([
-        'Dark Summoner to Dekiteiru',
-        '与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru',
-      ])
-    })
-
-    it('does not split pure Latin slash titles into fragments', () => {
-      expect(titleVariants('Fate/Zero')).toEqual(['Fate/Zero'])
     })
 
     it('does not treat resolution dimensions as a release year', () => {

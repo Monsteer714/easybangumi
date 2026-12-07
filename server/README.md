@@ -54,12 +54,14 @@ npm test
 
 ## Release parser
 
-RSS and manual acquisition share the release-name parser in
-`src/acquisitions/identify.service.ts`. The planned structured parser,
-compatibility strategy, and regression corpus are documented in
-[../docs/parser-engine.md](../docs/parser-engine.md). Until that lands, parsing is
-heuristic and releases without a positive episode number go to `NEEDS_REVIEW`
-instead of creating a download task.
+RSS and manual acquisition use the structured parser in
+`src/acquisitions/release/`: it produces language-specific titles, media type,
+release kind, episode range, and technical metadata, then a policy layer decides
+whether a release is importable. `src/acquisitions/identify.service.ts` remains
+for filename candidate search in the download pipeline. See
+[../docs/parser-engine.md](../docs/parser-engine.md) for the data model, matching
+order, policy, and known limits. Releases that are not single episodes go to
+`NEEDS_REVIEW` instead of creating a download task.
 
 An empty database needs migrations before the first seed. Do not let the API
 start against an unmigrated database.

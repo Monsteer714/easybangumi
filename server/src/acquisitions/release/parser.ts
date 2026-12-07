@@ -275,7 +275,7 @@ function withGlobal(pattern: RegExp): RegExp {
 }
 
 function isValidEpisode(value: number): boolean {
-  if (!Number.isFinite(value) || value <= 0 || value > 999) return false
+  if (!Number.isFinite(value) || value <= 0 || value > 9999) return false
   if (value >= 1900 && value <= 2099) return false
   return !RESOLUTION_HEIGHTS.has(Math.trunc(value))
 }

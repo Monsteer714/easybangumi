@@ -4,6 +4,9 @@ import { Injectable, Logger } from '@nestjs/common'
 import { TaskState } from '@prisma/client'
 import { QbittorrentService, isTorrentStoppedState, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
 import { IdentifyService } from '../acquisitions/identify.service'
+import { matchReleaseWithFallback } from '../acquisitions/release/match'
+import { parseRelease } from '../acquisitions/release/parser'
+import { admitRelease } from '../acquisitions/release/policy'
 import { RssService, type RssSyncSummary } from '../acquisitions/rss.service'
 import { CatalogImportService } from '../catalog/catalog-import.service'
 import { env } from '../common/env'
@@ -284,25 +287,29 @@ export class PipelineService {
         }
       }
 
-      // Manual magnets have no RSS pre-binding. Fall back to the same Bangumi
-      // resolve/import path used by aggregate feeds so a new title is scraped
-      // and bound automatically instead of always landing in review.
+      // Manual magnets have no RSS pre-binding. Fall back to the same
+      // structured parser, policy, and resolve/import path used by feeds.
       if (!episodeId) {
-        const parsed = this.identify.parseReleaseName(video.name, fallbackTitle)
-        if (parsed.title && parsed.episode != null) {
+        const parsed = parseRelease(path.basename(video.name), fallbackTitle)
+        const admission = parsed ? admitRelease(parsed) : null
+        if (parsed && admission?.action === 'import') {
           try {
-            const resolved = await this.catalog.resolveByTitle(parsed.title, {
-              allowImport: true,
-              year: parsed.year,
-              season: parsed.season,
-            })
+            const resolved = await matchReleaseWithFallback(
+              parsed,
+              (title, options) => this.catalog.resolveByTitle(title, options),
+              {
+                allowImport: true,
+                year: parsed.year,
+                season: parsed.season,
+              },
+            )
             if (resolved) {
               const ensured = await this.catalog.ensureEpisode(
                 resolved.animeId,
-                parsed.episode,
+                admission.episode,
               )
               animeId = resolved.animeId
-              episodeNumber = parsed.episode
+              episodeNumber = admission.episode
               confidence = resolved.confidence
               matchNeedsReview = false
               episodeId = ensured.id

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -783,7 +783,9 @@ describe('PipelineService', () => {
     const previousRoot = process.env.DOWNLOAD_ROOT
     process.env.DOWNLOAD_ROOT = dir
     try {
-      await writeFile(path.join(dir, 'episode.mkv'), 'x')
+      const mediaName = path.join('Show', 'New Anime - 01.mkv')
+      await mkdir(path.join(dir, 'Show'), { recursive: true })
+      await writeFile(path.join(dir, mediaName), 'x')
       let state: TaskState = TaskState.QUEUED
       const { pipeline, prisma, qbittorrent, identify, catalog, jobs } = makePipeline()
       qbittorrent.isEnabled.mockReturnValue(true)
@@ -792,7 +794,7 @@ describe('PipelineService', () => {
         .mockResolvedValue([
           {
             hash: 'c'.repeat(40),
-            name: 'episode.mkv',
+            name: mediaName,
             state: 'uploading',
             category: 'easybangumi',
             save_path: dir,
@@ -813,7 +815,7 @@ describe('PipelineService', () => {
         ])
       qbittorrent.getFiles.mockResolvedValue([
         {
-          name: 'episode.mkv',
+          name: mediaName,
           size: 1,
           progress: 1,
           priority: 1,
@@ -828,23 +830,16 @@ describe('PipelineService', () => {
         confidence: 0,
         needsReview: true,
       })
-      identify.parseReleaseName.mockReturnValue({
-        title: 'New Anime',
-        normalizedTitle: 'new anime',
-        season: null,
-        episode: 1,
-        resolution: null,
-        group: null,
-        year: 2026,
-      })
-      catalog.resolveByTitle.mockResolvedValue({
-        animeId: 'anime-2',
-        slug: 'bgm-2',
-        titleCn: 'New Anime',
-        confidence: 0.85,
-        imported: true,
-        source: 'bangumi',
-      })
+      catalog.resolveByTitle
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({
+          animeId: 'anime-2',
+          slug: 'bgm-2',
+          titleCn: 'New Anime',
+          confidence: 0.85,
+          imported: true,
+          source: 'bangumi',
+        })
       catalog.ensureEpisode.mockResolvedValue({
         id: 'episode-9',
         number: 1,
@@ -876,7 +871,7 @@ describe('PipelineService', () => {
 
       expect(catalog.resolveByTitle).toHaveBeenCalledWith(
         'New Anime',
-        expect.objectContaining({ allowImport: true, year: 2026 }),
+        expect.objectContaining({ allowImport: true, year: null }),
       )
       expect(prisma.downloadTask.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -892,7 +887,7 @@ describe('PipelineService', () => {
       expect(jobs.enqueueTranscode).toHaveBeenCalledWith(
         'task-1',
         'episode-9',
-        path.join(dir, 'episode.mkv'),
+        path.join(dir, mediaName),
       )
     } finally {
       if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT

@@ -340,6 +340,15 @@ describe('parseRelease', () => {
     })
   })
 
+  it('accepts four-digit episode numbers for long-running series', () => {
+    expect(parse('[Group] One Piece - 1001 [1080p]')).toMatchObject({
+      titleEn: 'One Piece',
+      episode: 1001,
+      mediaType: 'episode',
+      releaseKind: 'single',
+    })
+  })
+
   it('is deterministic for the same input', () => {
     const raw =
       '六四位元字幕组★与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru★09★1920x1080★AVC AAC MP4★繁体中文'

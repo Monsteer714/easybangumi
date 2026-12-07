@@ -14,7 +14,6 @@ import type { PrismaService } from '../prisma/prisma.service'
 import type { CatalogImportService } from '../catalog/catalog-import.service'
 import { AcquisitionsController } from './acquisitions.controller'
 import { AcquisitionsService } from './acquisitions.service'
-import type { IdentifyService } from './identify.service'
 import { parseMagnet } from './magnet'
 import type { QbittorrentService } from './qbittorrent.client'
 import {
@@ -1100,11 +1099,10 @@ class StubRssService extends RssService {
   constructor(
     prisma: PrismaService,
     jobs: JobsPort,
-    identify: IdentifyService,
     catalog: CatalogImportService,
     private readonly items: FeedItem[],
   ) {
-    super(prisma, jobs, identify, catalog)
+    super(prisma, jobs, catalog)
   }
 
   protected override async fetchFeedItems(_feedUrl: string): Promise<FeedItem[]> {
@@ -1135,7 +1133,6 @@ function makeRssService(
   items: FeedItem[],
   options: {
     resolve?: unknown
-    parsed?: unknown
     existingItem?: unknown
     existingTask?: DownloadTask | null
   } = {},
@@ -1181,47 +1178,41 @@ function makeRssService(
     enqueueRssSync: vi.fn(async (_feedId?: string): Promise<string> => 'rss-sync-all-all'),
     getRssSyncJob: vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null),
   }
-  const identify = {
-    parseReleaseName: vi.fn(
-      () =>
-        options.parsed ?? {
-          title: 'Frieren',
-          normalizedTitle: 'frieren',
-          season: null,
-          episode: 2,
-          resolution: '1080p',
-          group: 'Test',
-          year: null,
-        },
-    ),
-  } as unknown as IdentifyService
   const catalog = {
-    resolveByTitle: vi.fn(async () =>
-      options.resolve === undefined
-        ? {
-            animeId: 'anime-1',
-            slug: 'frieren',
-            titleCn: 'Frieren',
-            confidence: 1,
-            imported: false,
-            source: 'local',
-          }
-        : options.resolve,
+    resolveByTitle: vi.fn(
+      async (title: string, resolveOptions: { allowImport: boolean }) => {
+        if (typeof options.resolve === 'function') {
+          return (
+            options.resolve as (
+              title: string,
+              resolveOptions: { allowImport: boolean },
+            ) => unknown
+          )(title, resolveOptions)
+        }
+        if (options.resolve !== undefined) return options.resolve
+        return {
+          animeId: 'anime-1',
+          slug: 'frieren',
+          titleCn: 'Frieren',
+          confidence: 1,
+          imported: false,
+          source: 'local',
+        }
+      },
     ),
-    ensureEpisode: vi.fn(async () => ({
-      id: 'episode-2',
-      number: 2,
+    ensureEpisode: vi.fn(async (_animeId: string, number: number) => ({
+      id: `episode-${number}`,
+      number,
       provisional: true,
     })),
   } as unknown as CatalogImportService
   const service = new StubRssService(
     prisma as unknown as PrismaService,
     jobs,
-    identify,
     catalog,
     items,
   )
-  return { service, prisma, catalog, identify, enqueueAcquire, createdTasks }
+  return { service, prisma, catalog, enqueueAcquire, createdTasks }
 }
 
 describe('RssService.syncFeed', () => {
@@ -1316,7 +1307,7 @@ describe('RssService.syncFeed', () => {
 
   it('skips an item whose task was already created', async () => {
     const feed = makeFeed()
-    const { service, prisma, catalog, identify } = makeRssService(
+    const { service, prisma, catalog } = makeRssService(
       feed,
       [
         {
@@ -1334,6 +1325,110 @@ describe('RssService.syncFeed', () => {
     expect(summary).toMatchObject({ created: 0, skipped: 1 })
     expect(prisma.downloadTask.create).not.toHaveBeenCalled()
     expect(catalog.resolveByTitle).not.toHaveBeenCalled()
-    expect(identify.parseReleaseName).not.toHaveBeenCalled()
+  })
+
+  it('matches a star-delimited title through the English alias', async () => {
+    const feed = makeFeed()
+    const { service, catalog, createdTasks } = makeRssService(
+      feed,
+      [
+        {
+          title:
+            '六四位元字幕组★与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru★09★1920x1080★AVC AAC MP4★繁体中文',
+          enclosureUrl: 'https://example.com/dark-summoner-09.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: (title: string) =>
+          title === 'Dark Summoner to Dekiteiru'
+            ? {
+                animeId: 'anime-dark',
+                slug: 'bgm-630160',
+                titleCn: '黑暗召唤师在地下恋爱中',
+                confidence: 1,
+                imported: false,
+                source: 'alias',
+              }
+            : null,
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(createdTasks[0]).toMatchObject({
+      animeId: 'anime-dark',
+      matchedEpisode: 9,
+      matchSource: 'RSS_BOUND',
+    })
+    expect(
+      vi.mocked(catalog.resolveByTitle).mock.calls.map(([title]) => title),
+    ).toEqual([
+      '与暗黑召唤师秘密恋爱中',
+      'Dark Summoner to Dekiteiru',
+    ])
+  })
+
+  it('routes a range release to review without resolving or creating a task', async () => {
+    const feed = makeFeed()
+    const { service, prisma, catalog } = makeRssService(feed, [
+      {
+        title: '[Test] Frieren - 01-12 [1080p].mkv',
+        enclosureUrl: 'https://example.com/frieren-batch.torrent',
+        guid: null,
+        pubDate: null,
+      },
+    ])
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 0, review: 1, failed: 0 })
+    expect(catalog.resolveByTitle).not.toHaveBeenCalled()
+    expect(prisma.downloadTask.create).not.toHaveBeenCalled()
+    expect(prisma.rssItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          state: 'NEEDS_REVIEW',
+          error: expect.stringContaining('manual review'),
+        }),
+      }),
+    )
+  })
+
+  it('keeps Fate/Zero as one title candidate', async () => {
+    const feed = makeFeed()
+    const titles: string[] = []
+    const { service } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Fate/Zero - 03 [1080p].mkv',
+          enclosureUrl: 'https://example.com/fate-zero-03.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: (title: string) => {
+          titles.push(title)
+          return title === 'Fate/Zero'
+            ? {
+                animeId: 'anime-fate',
+                slug: 'fate-zero',
+                titleCn: 'Fate/Zero',
+                confidence: 1,
+                imported: false,
+                source: 'local',
+              }
+            : null
+        },
+      },
+    )
+
+    await service.syncFeed('feed-1')
+
+    expect(titles).toEqual(['Fate/Zero'])
   })
 })

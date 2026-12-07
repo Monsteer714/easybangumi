@@ -1,7 +1,7 @@
 # EasyBangumi 解析引擎架构路线
 
 日期：2026-12-07
-状态：Phase 1 已实现（独立解析器 + 40 条 golden corpus + 属性测试），尚未接入 RSS/手动磁力调用方。
+状态：Phase 1–3 已实现（结构化解析器 + RSS/手动磁力接入 + 准入策略），Phase 4 可选项未做。
 参考：[Auto_Bangumi](https://github.com/EstrellaXD/Auto_Bangumi) 的 release parser / golden corpus / release policy 设计（MIT）。本文只借鉴设计，不复制代码。
 
 ## 1. 背景
@@ -106,13 +106,13 @@ raw release name
 
 ```text
 server/src/acquisitions/release/
-├── types.ts          # ParsedRelease, MediaType, ReleaseKind, ParseTrace
+├── types.ts          # ParsedRelease, MediaType, ReleaseKind
 ├── normalize.ts      # NFKC、全角括号、零宽字符、空白
 ├── segment.ts        # 括号/自由文本分段
 ├── parser.ts         # 规则收集、标题重建、parseRelease()
-├── resolver.ts       # 冲突裁决（Phase 1 字段优先级；Phase 3 可选 candidate/trace）
+├── resolver.ts       # 可选：Phase 4 candidate/trace（当前未实现）
 ├── policy.ts         # 自动导入/待审核/忽略
-├── match.ts          # 标题候选 → resolveByTitle
+├── match.ts          # 标题候选 → resolveByTitle，本地优先、Bangumi 回退
 └── __fixtures__/
     └── release-title-golden.json
 ```
@@ -402,43 +402,41 @@ RssItem.episodeEnd
 当前调用点：
 
 - `server/src/acquisitions/rss.service.ts`：`processFeedItem()` 调用
-  `identify.parseReleaseName(item.title)`，然后 `resolveByTitle()`。
-- `server/src/worker/pipeline.service.ts`：手动磁力调用
-  `identify.parseReleaseName(video.name, fallbackTitle)`。
-- `server/src/acquisitions/identify.service.ts`：`identify()` 也用同一解析器。
+  `parseRelease()` + `admitRelease()` + `matchReleaseWithFallback()`。
+- `server/src/worker/pipeline.service.ts`：手动磁力 fallback 使用同一组函数。
+- `server/src/acquisitions/identify.service.ts`：`identify()` 仍使用旧的
+  `parseReleaseName()` 做文件名候选搜索；发布名解析主路径已切到结构化解析器。
 
 迁移阶段：
 
-### Phase 1：解析器核心
+### Phase 1：解析器核心（已完成）
 
-- 新增 `release/` 模块和新的 `ParsedRelease`，与 `identify.service.ts` 中的旧接口暂时并存。
-- Phase 1 不修改 `parseReleaseName()`，也不改任何调用方；旧接口的映射和委托留到 Phase 2，
-  避免在接入测试就绪前改变线上 RSS/手动磁力行为。
-- 现有 `titleVariants()` 暂时保留在 `identify.service.ts`，Phase 2 再迁入 `release/match.ts`。
+- 新增 `release/` 模块和新的 `ParsedRelease`，与 `identify.service.ts` 中的旧接口并存。
+- 旧 `parseReleaseName()` 保持原行为，供 `identify()` 的文件名候选搜索使用。
+- `titleVariants()` 已由 `release/match.ts` 的 `releaseTitleCandidates()` 取代。
 - 建立 golden corpus、契约测试、属性测试。
-- 验收：全量测试通过；新接口能正确分类范围/合集/电影/OVA/PV；旧接口行为不变。
-
-实现状态：`server/src/acquisitions/release/` 已落地，包含 40 条标题语料（真实样本 + 边界样例）、
-契约测试和固定种子属性测试。下一步是把 `parseRelease()` 接入 RSS 与手动磁力。
+- 验收：全量测试通过；新接口能正确分类范围/合集/电影/OVA/PV。
 
 Phase 1 已知限制：
 
 - 规则采用有序 first-match；范围/合集先于 `EP05`/`第05话`，避免 `01-12` 被拆成单集。
-- `S01E01-S01E12` 这类 SxxE 范围目前只取首集，`releaseKind` 仍为 `single`。
+- `S01E01-S01E12` 这类 SxE 范围解析器仍只取首集，但准入策略会检测原始 SxE 范围并转待审核，不会自动导入第 1 集。
 - `TCSC` 目前可能归为 `CHT`；小写 `op`/`ed` 尚未覆盖。
-- 尚未接入 RSS/手动磁力调用方，未改数据库 schema。
+- `Title - 01 - Episode Name` 这类“集数后还有标题”的格式目前会被当作无集数；需要扩展 trailing episode 规则。
+- 未改数据库 schema。
 
-### Phase 2：RSS 接入
+### Phase 2：RSS 接入（已完成）
 
-- `rss.service` 改用 `parseRelease()` + `matchRelease()` + `admitRelease()`。
-- RssItem 仍写旧字段；新增解析分类只用于策略和日志。
-- 非单集资源进入 `NEEDS_REVIEW`，错误文案说明原因。
-- 新增 `rss.service.spec.ts` 覆盖“星号格式、范围、合集、Fate/Zero、混合标题”。
+- `rss.service` 使用 `parseRelease()` + `admitRelease()` + `matchReleaseWithFallback()`。
+- 先对所有标题候选做别名/本地目录匹配，再按 `feed.autoImport` 回退到 Bangumi 搜索/导入。
+- RssItem 仍写旧字段；`parsedTitle` 存首选语言标题，分类只用于策略和错误文案。
+- 非单集资源进入 `NEEDS_REVIEW`，错误文案说明范围/合集/电影/OVA/PV 等原因。
+- `acquisitions.service.spec.ts` 覆盖星号格式、范围、Fate/Zero、未匹配和已建任务场景。
 
-### Phase 3：手动磁力接入
+### Phase 3：手动磁力接入（已完成）
 
-- `pipeline.service` 复用 `matchRelease()`。
-- 确保同一发布名在 RSS 和手动磁力下得到相同结果。
+- `pipeline.service` 的 fallback 复用 `parseRelease()` + `admitRelease()` + `matchReleaseWithFallback()`。
+- 同一发布名在 RSS 和手动磁力下使用相同的标题候选顺序与准入策略。
 
 ### Phase 4：可选能力
 
@@ -536,12 +534,12 @@ server/src/acquisitions/release/__fixtures__/release-title-golden.json
 
 ### 11.5 集成测试
 
-新增 `rss.service.spec.ts`，用 mock Prisma / catalog 验证：
+`acquisitions.service.spec.ts` 的 RssService 测试用 mock Prisma / catalog 验证：
 
-- 星号标题 → 解析 → 匹配 → 创建任务；
+- 星号标题 → 解析 → 中文候选失败 → 英文别名匹配 → 创建任务；
 - 范围/合集 → 不创建任务，进入待审核；
 - `Fate/Zero` → 只尝试完整标题，不绑定 `Fate`；
-- 混合标题 → 先尝试拉丁候选，失败后回退完整标题；
+- 标题候选顺序为中文 → 英文 → 日文，本地优先，Bangumi 回退；
 - 匹配失败 → `NEEDS_REVIEW`，不抛异常。
 
 ### 11.6 验收命令
@@ -585,23 +583,24 @@ npm run build
 ## 14. 提交拆分
 
 ```text
-1. docs(parser): add release parser architecture
-2. feat(parser): add structured parser, golden corpus, and property tests
-3. refactor(acquisitions): use structured parser in RSS
-4. refactor(acquisitions): use structured parser for manual magnets
-5. feat(parser): add optional trace and admin preview          # 可选
+1. docs(parser): add release parser architecture                         # 已完成
+2. feat(parser): add structured parser, golden corpus, property tests    # 已完成
+3. feat(parser): wire structured parser into RSS and manual acquisition  # 已完成
+4. feat(parser): add optional trace and admin preview                    # 可选，未做
 ```
 
 每个提交单独跑 `typecheck` / `test` / `build`，并单独过 commit review。
 
-## 15. 待确认
+## 15. 已实现与剩余可选项
 
-以下问题需要产品或用户确认，不能由实现自行决定：
+已实现的默认决定：
 
-1. 范围/合集/剧场版进入 `NEEDS_REVIEW` 还是直接忽略？
-2. 是否为 `RssItem` 增加 `mediaType` / `releaseKind` / `episodeEnd` 字段？
-3. 是否需要 `legacy` / `structured` 运行时引擎开关？
-4. 是否增加管理员解析预览接口？
-5. 首批 golden corpus 是否可以从本地 `RssItem` 和日志中抽取？
+1. 范围/合集/剧场版/OVA/SP 进入 `NEEDS_REVIEW`；PV/OP/ED 由 policy 标记为忽略，
+   但当前仍复用 `NEEDS_REVIEW` 状态并写明原因，未新增 ignored 状态。
+2. `RssItem` 仍只存 `parsedTitle/season/episode/group/resolution`，未增加分类字段。
+3. 未增加 `legacy`/`structured` 运行时引擎开关。
+4. 未增加管理员解析预览接口。
+5. golden corpus 首批 40 条，后续可继续从 `RssItem` 和日志扩充。
 
-在确认前，Phase 1 只实现解析器与测试，不接入调用方，不改数据库。
+Phase 4 的 `ParseTrace`、管理页预览、分类字段迁移、引擎开关和 Mikan 主页 fallback 仍未实现；
+Phase 1–3 不改数据库 schema。

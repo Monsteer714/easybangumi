@@ -72,6 +72,18 @@ export class AcquisitionsController {
     return this.acquisitions.retryTask(params.id)
   }
 
+  @Post('tasks/:id/pause')
+  @HttpCode(HttpStatus.OK)
+  pauseTask(@Param(new ZodValidationPipe(TaskIdParamsSchema)) params: TaskIdParams) {
+    return this.acquisitions.pauseTask(params.id)
+  }
+
+  @Post('tasks/:id/resume')
+  @HttpCode(HttpStatus.OK)
+  resumeTask(@Param(new ZodValidationPipe(TaskIdParamsSchema)) params: TaskIdParams) {
+    return this.acquisitions.resumeTask(params.id)
+  }
+
   @Delete('tasks/:id')
   deleteTask(@Param(new ZodValidationPipe(TaskIdParamsSchema)) params: TaskIdParams) {
     return this.acquisitions.deleteTask(params.id)

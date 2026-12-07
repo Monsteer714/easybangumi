@@ -188,13 +188,15 @@ Implemented:
   volume, subtitles, PiP, and fullscreen.
 - `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, `/api/admin/stats`, and
   `/api/admin/rss/items` when an admin is signed in; tasks poll every 10 seconds.
-  Create magnet, retry, confirm match, RSS sync, feed edit/delete, and review
-  bind/ignore call the API. Non-admin sessions see an access gate; demo mode
-  restores the mock queue.
+  Create magnet, start/pause/resume, retry, delete, confirm match, RSS sync, feed
+  edit/delete, and review bind/ignore call the API. Non-admin sessions see an
+  access gate; demo mode restores the mock queue.
 - `/manage` also polls `GET /api/admin/system/status` for worker heartbeat,
   queue counts, database/Redis latency, timed-out tasks, and downloads with no
-  progress for more than five minutes. Timed-out tasks carry a `TIMEOUT:`
-  error prefix and render a dedicated badge.
+  progress. Tasks below 5% progress are marked `STALLED:` after 30 minutes with
+  no seeds or 60 minutes without progress; tasks carry `TIMEOUT:` or `STALLED:`
+  prefixes and render dedicated badges. Paused tasks are marked from the
+  qBittorrent stopped state and show a resume control.
 - Text subtitle streams and matching sidecar files are converted to WebVTT and
   returned in the playback `subtitles` array. The player menu can turn subtitles
   off or pick a track; the default order is simplified internal, simplified

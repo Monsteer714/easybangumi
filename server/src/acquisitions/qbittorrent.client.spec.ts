@@ -14,7 +14,7 @@ vi.mock('./rss.service', () => ({
 }))
 
 import { BadGatewayException } from '@nestjs/common'
-import { QbittorrentService } from './qbittorrent.client'
+import { isTorrentStoppedState, QbittorrentService } from './qbittorrent.client'
 import { fetchPublicHttpBuffer } from './rss.service'
 
 const fetchPublicHttpBufferMock = vi.mocked(fetchPublicHttpBuffer)
@@ -148,5 +148,113 @@ describe('QbittorrentService torrent sources', () => {
     const headers = new Headers(addCall?.[1]?.headers)
     expect(headers.get('content-type')).toBe('application/x-www-form-urlencoded')
     expect(String(addCall?.[1]?.body)).toContain('urls=magnet')
+  })
+})
+
+describe('isTorrentStoppedState', () => {
+  it('recognizes qBittorrent 5 stopped states and legacy paused states', () => {
+    expect(isTorrentStoppedState('stoppedDL')).toBe(true)
+    expect(isTorrentStoppedState('stoppedUP')).toBe(true)
+    expect(isTorrentStoppedState('pausedDL')).toBe(true)
+    expect(isTorrentStoppedState('pausedUP')).toBe(true)
+  })
+
+  it('does not treat active, queued, or unknown states as stopped', () => {
+    expect(isTorrentStoppedState('downloading')).toBe(false)
+    expect(isTorrentStoppedState('uploading')).toBe(false)
+    expect(isTorrentStoppedState('queuedDL')).toBe(false)
+    expect(isTorrentStoppedState('stalledDL')).toBe(false)
+    expect(isTorrentStoppedState(undefined)).toBe(false)
+  })
+})
+
+describe('QbittorrentService torrent controls', () => {
+  const HASH = '0123456789abcdef0123456789abcdef01234567'
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('pauses through the qBittorrent 5 stop endpoint', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await new QbittorrentService().pauseTorrent(HASH)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const controlCall = fetchMock.mock.calls[1]
+    expect(controlCall?.[0]).toBe('http://qb.local:8080/api/v2/torrents/stop')
+    expect(controlCall?.[1]).toMatchObject({ method: 'POST' })
+    expect(String(controlCall?.[1]?.body)).toBe(`hashes=${HASH}`)
+  })
+
+  it('resumes through the qBittorrent 5 start endpoint', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await new QbittorrentService().resumeTorrent(HASH)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const controlCall = fetchMock.mock.calls[1]
+    expect(controlCall?.[0]).toBe('http://qb.local:8080/api/v2/torrents/start')
+    expect(String(controlCall?.[1]?.body)).toBe(`hashes=${HASH}`)
+  })
+
+  it('falls back to pause when stop is not available', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await new QbittorrentService().pauseTorrent(HASH)
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://qb.local:8080/api/v2/torrents/stop',
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://qb.local:8080/api/v2/torrents/pause',
+    )
+    expect(String(fetchMock.mock.calls[2]?.[1]?.body)).toBe(`hashes=${HASH}`)
+  })
+
+  it('falls back to resume when start is not available', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await new QbittorrentService().resumeTorrent(HASH)
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://qb.local:8080/api/v2/torrents/start',
+    )
+    expect(fetchMock.mock.calls[2]?.[0]).toBe(
+      'http://qb.local:8080/api/v2/torrents/resume',
+    )
+  })
+
+  it('does not fall back when stop fails for an unrelated reason', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('Server Error', { status: 500 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(new QbittorrentService().pauseTorrent(HASH)).rejects.toThrow(
+      /status 500/,
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

@@ -81,6 +81,10 @@ these values from `.env`:
 | `COOKIE_SECURE` | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`. |
 | `QBITTORRENT_*` | qBittorrent WebAPI URL and credentials. |
 | `ACQUISITION_CONCURRENCY` | Download jobs the worker runs at once; default `3`, matching qBittorrent's default `max_active_downloads`. |
+| `DOWNLOAD_NO_SEED_MS` | How long a below-5% torrent may have no seeds before it is marked `STALLED`; default `1800000` (30 minutes). |
+| `DOWNLOAD_STALL_MS` | How long a below-5% torrent may make no progress before it is marked `STALLED`; default `3600000` (60 minutes). |
+| `DOWNLOAD_STALL_MIN_PROGRESS` | Progress percentage at or above which a torrent is never auto-failed for stalling; default `5`. |
+| `DOWNLOAD_MAX_MS` | Hard download deadline excluding paused time; default `86400000` (24 hours). |
 | `TRANSCODE_CONCURRENCY` | Concurrent ffmpeg jobs; default `1`. |
 | `BANGUMI_TIMEOUT_MS` | Bangumi request timeout; default `120000`, max `300000`. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. `POSTGRES_PASSWORD` is required by `docker-compose.yml`; add it to `.env`. |

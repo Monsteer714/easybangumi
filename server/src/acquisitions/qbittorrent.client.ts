@@ -18,6 +18,21 @@ const REQUEST_TIMEOUT_MS = 15_000
 const TORRENT_FETCH_TIMEOUT_MS = 30_000
 const TORRENT_MAX_BYTES = 10 * 1024 * 1024
 
+/**
+ * qBittorrent 5 renamed the paused states to stopped states. Older releases
+ * and upgrades that still report a paused state are treated as equivalent.
+ */
+const STOPPED_TORRENT_STATES: ReadonlySet<string> = new Set([
+  'stoppedDL',
+  'stoppedUP',
+  'pausedDL',
+  'pausedUP',
+])
+
+export function isTorrentStoppedState(state: string | null | undefined): boolean {
+  return typeof state === 'string' && STOPPED_TORRENT_STATES.has(state)
+}
+
 export interface QbittorrentTorrent {
   hash: string
   name: string
@@ -282,6 +297,41 @@ export class QbittorrentService {
     })
   }
 
+  async pauseTorrent(hash: string): Promise<void> {
+    await this.runTorrentCommand(hash, 'stop', 'pause')
+  }
+
+  async resumeTorrent(hash: string): Promise<void> {
+    await this.runTorrentCommand(hash, 'start', 'resume')
+  }
+
+  /**
+   * qBittorrent 5 replaced /pause and /resume with /stop and /start. Fall
+   * back to the legacy endpoint only when the server reports it as missing.
+   */
+  private async runTorrentCommand(
+    hash: string,
+    command: 'stop' | 'start',
+    legacyCommand: 'pause' | 'resume',
+  ): Promise<void> {
+    this.ensureEnabled()
+    const normalized = this.assertHash(hash)
+    const init: RequestInit = {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ hashes: normalized }).toString(),
+    }
+
+    const response = await this.request(
+      `/api/v2/torrents/${command}`,
+      init,
+      true,
+      [404],
+    )
+    if (response.status !== 404) return
+    await this.request(`/api/v2/torrents/${legacyCommand}`, init)
+  }
+
   private ensureEnabled(): void {
     if (!this.isEnabled()) {
       throw new ServiceUnavailableException(
@@ -356,7 +406,12 @@ export class QbittorrentService {
     this.cookieExpiresAt = Date.now() + LOGIN_TTL_MS
   }
 
-  private async request(path: string, init: RequestInit = {}, allowRetry = true): Promise<Response> {
+  private async request(
+    path: string,
+    init: RequestInit = {},
+    allowRetry = true,
+    tolerateStatus: readonly number[] = [],
+  ): Promise<Response> {
     this.ensureEnabled()
     await this.ensureCookie()
 
@@ -380,12 +435,12 @@ export class QbittorrentService {
       this.cookieExpiresAt = 0
       if (allowRetry) {
         await this.ensureCookie(true)
-        return this.request(path, init, false)
+        return this.request(path, init, false, tolerateStatus)
       }
       throw new UnauthorizedException('qBittorrent rejected the session')
     }
 
-    if (!response.ok) {
+    if (!response.ok && !tolerateStatus.includes(response.status)) {
       const detail = (await response.text().catch(() => '')).trim().slice(0, 200)
       throw new BadGatewayException(
         `qBittorrent request failed with status ${response.status}${

@@ -102,6 +102,27 @@ const EnvSchema = z.object({
   FFPROBE_PATH: z.string().default('ffprobe'),
   TRANSCODE_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
   ACQUISITION_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
+  // Stalled-download policy. A zero-progress torrent that still has peers may
+  // recover; only fail quickly when it is clearly below the minimum progress.
+  DOWNLOAD_NO_SEED_MS: z.coerce
+    .number()
+    .int()
+    .min(60_000)
+    .max(86_400_000)
+    .default(30 * 60_000),
+  DOWNLOAD_STALL_MS: z.coerce
+    .number()
+    .int()
+    .min(60_000)
+    .max(86_400_000)
+    .default(60 * 60_000),
+  DOWNLOAD_STALL_MIN_PROGRESS: z.coerce.number().int().min(0).max(100).default(5),
+  DOWNLOAD_MAX_MS: z.coerce
+    .number()
+    .int()
+    .min(3_600_000)
+    .max(7 * 24 * 60 * 60_000)
+    .default(24 * 60 * 60_000),
 }).superRefine((value, ctx) => {
   if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
     ctx.addIssue({

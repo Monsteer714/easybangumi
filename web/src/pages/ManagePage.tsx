@@ -14,8 +14,10 @@ import {
   Magnet,
   Pause,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Rss,
   Search,
   Server,
@@ -35,6 +37,7 @@ import {
   createFeed,
   createMagnet,
   deleteFeed,
+  deleteTask,
   getAcquisitionStats,
   getRssSyncJob,
   getSystemStatus,
@@ -43,6 +46,8 @@ import {
   listFeeds,
   listRssItems,
   listTasks,
+  pauseTask,
+  resumeTask,
   retryTask,
   searchBangumi,
   syncFeeds,
@@ -104,28 +109,53 @@ interface FeedView {
 }
 
 const TIMEOUT_ERROR_PREFIX = 'TIMEOUT: '
+const STALLED_ERROR_PREFIX = 'STALLED: '
+// qBittorrent can report a pause change a few seconds after the API call, so keep
+// the optimistic value across refreshes until the server agrees or it expires.
+const TASK_CONTROL_OVERRIDE_MS = 30_000
+
+type TaskControlAction = 'pause' | 'resume' | 'start' | 'retry'
+
+const DEMO_CONTROL_HINT: Record<TaskControlAction, string> = {
+  pause: '演示模式：暂停由 worker 模拟',
+  resume: '演示模式：继续由 worker 模拟',
+  start: '演示模式：任务开始由 worker 模拟',
+  retry: '演示模式：任务重试由 worker 模拟',
+}
+
+interface TaskPauseOverride {
+  paused: boolean
+  expiresAt: number
+}
 
 function mapApiTask(task: ApiDownloadTask): DownloadTask {
   const speedBps = task.speedBps === null ? null : Number(task.speedBps)
   const error = task.error
+  const stalled = error?.startsWith(STALLED_ERROR_PREFIX) === true
+  const paused = task.state === 'DOWNLOADING' && Boolean(task.paused)
   const timedOut =
-    error?.startsWith(TIMEOUT_ERROR_PREFIX) ||
-    Boolean(
-      error &&
-        /(no seeds|made no progress|did not appear in qbittorrent|timed out after)/i.test(
-          error,
-        ),
-    )
-  const detail = timedOut
-    ? error!.slice(TIMEOUT_ERROR_PREFIX.length)
-    : error ??
-      (task.state === 'NEEDS_REVIEW'
-        ? '识别完成，等待人工确认'
-        : task.state === 'READY'
-          ? '入库完成'
-          : task.state === 'SEEDING'
-            ? '已入库，正在做种'
-            : 'Worker 处理中')
+    !stalled &&
+    (error?.startsWith(TIMEOUT_ERROR_PREFIX) ||
+      Boolean(
+        error &&
+          /(no seeds|made no progress|did not appear in qbittorrent|timed out after)/i.test(
+            error,
+          ),
+      ))
+  const detail = stalled
+    ? error!.slice(STALLED_ERROR_PREFIX.length)
+    : timedOut
+      ? error!.slice(TIMEOUT_ERROR_PREFIX.length)
+      : paused
+        ? '已暂停，点击继续恢复下载'
+        : error ??
+          (task.state === 'NEEDS_REVIEW'
+            ? '识别完成，等待人工确认'
+            : task.state === 'READY'
+              ? '入库完成'
+              : task.state === 'SEEDING'
+                ? '已入库，正在做种'
+                : 'Worker 处理中')
   return {
     id: task.id,
     title: task.title || task.fileName || task.id,
@@ -144,6 +174,9 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
         ? `约 ${Math.max(1, Math.ceil(task.etaSec / 60))} 分钟`
         : undefined,
     timedOut,
+    stalled,
+    paused,
+    canStart: task.state === 'QUEUED',
   }
 }
 
@@ -246,6 +279,9 @@ export function ManagePage() {
   const [editSaving, setEditSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<FeedView | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [taskDeleteTarget, setTaskDeleteTarget] = useState<DownloadTask | null>(null)
+  const [taskDeleteBusy, setTaskDeleteBusy] = useState(false)
+  const [taskControlBusy, setTaskControlBusy] = useState<Record<string, boolean>>({})
   const [rssSyncing, setRssSyncing] = useState(false)
   const [bangumiSearchFor, setBangumiSearchFor] = useState<string | null>(null)
   const [bangumiQuery, setBangumiQuery] = useState('')
@@ -263,6 +299,8 @@ export function ManagePage() {
   const mountedRef = useRef(true)
   const isAdminRef = useRef(isAdmin)
   isAdminRef.current = isAdmin
+  const pauseOverrides = useRef<Map<string, TaskPauseOverride>>(new Map())
+  const deletedTaskIds = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     mountedRef.current = true
@@ -315,7 +353,20 @@ export function ManagePage() {
           getSystemStatus(controller.signal).catch(() => null),
         ])
       if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
-      setApiTasks(taskItems)
+      const now = Date.now()
+      setApiTasks(
+        taskItems
+          .filter((task) => !deletedTaskIds.current.has(task.id))
+          .map((task) => {
+            const override = pauseOverrides.current.get(task.id)
+            if (!override) return task
+            if (override.expiresAt <= now || Boolean(task.paused) === override.paused) {
+              pauseOverrides.current.delete(task.id)
+              return task
+            }
+            return { ...task, paused: override.paused }
+          }),
+      )
       setFeeds(feedResult.map(mapApiFeed))
       setStats(statsResult)
       setSystemStatus(statusResult)
@@ -408,6 +459,7 @@ export function ManagePage() {
       : DEMO_MODE
         ? demoTasks
         : []
+  const apiTaskById = new Map(apiTasks.map((task) => [task.id, task]))
   const apiCandidates = apiTasks.filter((task) => task.state === 'NEEDS_REVIEW')
   const candidateTask = apiCandidates[0]
   const candidate: ScrapeCandidate | null =
@@ -839,29 +891,81 @@ export function ManagePage() {
     }
   }
 
-  const handleTaskAction = async (task: DownloadTask) => {
+  const runTaskControl = async (task: DownloadTask, action: TaskControlAction) => {
     if (source !== 'api') {
       if (!DEMO_MODE) {
         apiUnavailable()
         return
       }
-      toast(
-        task.state === 'seeding' ? '该任务正在做种' : '演示模式：任务状态由 worker 驱动',
-        'info',
-      )
+      toast(DEMO_CONTROL_HINT[action], 'info')
       return
     }
-    if (task.state === 'failed' || task.state === 'needs_review') {
-      try {
+    if (taskControlBusy[task.id]) return
+    setTaskControlBusy((prev) => ({ ...prev, [task.id]: true }))
+    try {
+      if (action === 'pause') {
+        await pauseTask(task.id)
+        pauseOverrides.current.set(task.id, {
+          paused: true,
+          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+        })
+        setApiTasks((prev) =>
+          prev.map((item) => (item.id === task.id ? { ...item, paused: true } : item)),
+        )
+        toast('任务已暂停')
+      } else if (action === 'resume') {
+        await resumeTask(task.id)
+        pauseOverrides.current.set(task.id, {
+          paused: false,
+          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+        })
+        setApiTasks((prev) =>
+          prev.map((item) => (item.id === task.id ? { ...item, paused: false } : item)),
+        )
+        toast('任务已继续')
+      } else {
         await retryTask(task.id)
-        toast('任务已重新入队')
-        void refresh()
-      } catch (error) {
-        handleApiError(error)
+        toast(action === 'start' ? '任务已开始' : '任务已重新入队')
       }
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setTaskControlBusy((prev) => {
+        const next = { ...prev }
+        delete next[task.id]
+        return next
+      })
+    }
+  }
+
+  const confirmDeleteTask = async () => {
+    if (!taskDeleteTarget) return
+    const target = taskDeleteTarget
+    if (source !== 'api') {
+      if (!DEMO_MODE) {
+        apiUnavailable()
+        return
+      }
+      setDemoTasks((prev) => prev.filter((task) => task.id !== target.id))
+      setTaskDeleteTarget(null)
+      toast('任务已删除')
       return
     }
-    toast('任务由后端 worker 驱动', 'info')
+    setTaskDeleteBusy(true)
+    try {
+      await deleteTask(target.id)
+      deletedTaskIds.current.add(target.id)
+      pauseOverrides.current.delete(target.id)
+      setApiTasks((prev) => prev.filter((task) => task.id !== target.id))
+      setTaskDeleteTarget(null)
+      toast('任务已删除')
+      void refresh()
+    } catch (error) {
+      handleApiError(error)
+    } finally {
+      setTaskDeleteBusy(false)
+    }
   }
 
   const activeCount =
@@ -1214,6 +1318,18 @@ export function ManagePage() {
             const anime = task.animeSlug
               ? items.find((item) => item.slug === task.animeSlug)
               : undefined
+            const apiState = apiTaskById.get(task.id)?.state
+            // Pause/resume only apply while qBittorrent is actively downloading.
+            const pausable =
+              source === 'api' ? apiState === 'DOWNLOADING' : task.state === 'downloading'
+            const paused = Boolean(task.paused) && pausable
+            const controlBusy = Boolean(taskControlBusy[task.id])
+            const isRetryable = task.state === 'failed' || task.state === 'needs_review'
+            const canPause = !paused && pausable
+            const canStart = !paused && Boolean(task.canStart)
+            const isDone = task.state === 'seeding' || task.state === 'done'
+            const showDone = isDone && !paused
+            const hasActions = paused || canStart || canPause || isRetryable || showDone
             return (
               <article key={task.id} className="task-row">
                 <div className="task-row__cover">
@@ -1227,10 +1343,16 @@ export function ManagePage() {
                         'task-state',
                         `is-${task.state}`,
                         task.timedOut && 'is-timeout',
+                        task.stalled && 'is-stalled',
+                        paused && !task.timedOut && !task.stalled && 'is-paused',
                       )}
                     >
                       {task.timedOut ? (
                         <Clock3 size={10} />
+                      ) : task.stalled ? (
+                        <Clock3 size={10} />
+                      ) : paused ? (
+                        <Pause size={10} />
                       ) : (
                         <>
                           {task.state === 'downloading' && <Download size={10} />}
@@ -1239,7 +1361,13 @@ export function ManagePage() {
                           {task.state === 'scraping' && <Search size={10} />}
                         </>
                       )}
-                      {task.timedOut ? '超时' : STATE_LABEL[task.state]}
+                      {task.timedOut
+                        ? '超时'
+                        : task.stalled
+                          ? '停滞'
+                          : paused
+                            ? '已暂停'
+                            : STATE_LABEL[task.state]}
                     </span>
                   </div>
                   <div className="task-row__bar">
@@ -1256,14 +1384,70 @@ export function ManagePage() {
                   </div>
                 </div>
                 <span className="task-row__percent">{Math.round(task.progress)}%</span>
-                <button
-                  type="button"
-                  className="task-row__action"
-                  aria-label={task.state === 'failed' || task.state === 'needs_review' ? '重试任务' : '任务状态'}
-                  onClick={() => void handleTaskAction(task)}
-                >
-                  {task.state === 'seeding' || task.state === 'done' ? <Check size={14} /> : <Pause size={14} />}
-                </button>
+                {hasActions && (
+                  <div className="task-row__actions">
+                    {paused && (
+                      <button
+                        type="button"
+                        className="task-row__action"
+                        aria-label="继续任务"
+                        disabled={controlBusy}
+                        onClick={() => void runTaskControl(task, 'resume')}
+                      >
+                        <Play size={14} />
+                      </button>
+                    )}
+                    {canStart && (
+                      <button
+                        type="button"
+                        className="task-row__action"
+                        aria-label="开始任务"
+                        disabled={controlBusy}
+                        onClick={() => void runTaskControl(task, 'start')}
+                      >
+                        <Play size={14} />
+                      </button>
+                    )}
+                    {canPause && (
+                      <button
+                        type="button"
+                        className="task-row__action"
+                        aria-label="暂停任务"
+                        disabled={controlBusy}
+                        onClick={() => void runTaskControl(task, 'pause')}
+                      >
+                        <Pause size={14} />
+                      </button>
+                    )}
+                    {isRetryable && (
+                      <>
+                        <button
+                          type="button"
+                          className="task-row__action"
+                          aria-label="重试任务"
+                          disabled={controlBusy}
+                          onClick={() => void runTaskControl(task, 'retry')}
+                        >
+                          <RotateCcw size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="task-row__action is-danger"
+                          aria-label="删除任务"
+                          disabled={controlBusy}
+                          onClick={() => setTaskDeleteTarget(task)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </>
+                    )}
+                    {showDone && (
+                      <span className="task-row__action is-done" aria-hidden="true">
+                        <Check size={14} />
+                      </span>
+                    )}
+                  </div>
+                )}
               </article>
             )
           })}
@@ -1788,6 +1972,38 @@ export function ManagePage() {
             disabled={deleteBusy}
           >
             {deleteBusy ? '删除中…' : '删除订阅'}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(taskDeleteTarget)}
+        onClose={() => {
+          if (!taskDeleteBusy) setTaskDeleteTarget(null)
+        }}
+        title="删除下载任务"
+        width={430}
+      >
+        <p className="task-delete-text">
+          删除《{taskDeleteTarget?.title}》后，任务记录与 qBittorrent 中的对应条目会被移除，
+          已下载的文件不会被删除。
+        </p>
+        <div className="modal__actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => setTaskDeleteTarget(null)}
+            disabled={taskDeleteBusy}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => void confirmDeleteTask()}
+            disabled={taskDeleteBusy}
+          >
+            {taskDeleteBusy ? '删除中…' : '删除任务'}
           </button>
         </div>
       </Modal>

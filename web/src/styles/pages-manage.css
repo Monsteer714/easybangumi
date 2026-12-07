@@ -469,9 +469,19 @@
   background: rgba(255, 190, 118, 0.14);
 }
 
+.task-state.is-stalled {
+  color: #ffbe76;
+  background: rgba(255, 190, 118, 0.1);
+}
+
 .task-state.is-needs_review {
   color: var(--gold);
   background: rgba(242, 200, 121, 0.12);
+}
+
+.task-state.is-paused {
+  color: var(--violet);
+  background: rgba(183, 156, 255, 0.12);
 }
 
 .task-row__bar {
@@ -519,9 +529,17 @@
   text-align: right;
 }
 
+.task-row__actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+
 .task-row__action {
   display: grid;
   place-items: center;
+  flex: none;
   width: 27px;
   height: 27px;
   border: 1px solid var(--line);
@@ -529,9 +547,31 @@
   color: var(--muted-dim);
 }
 
-.task-row__action:hover {
+.task-row__action:hover:not(:disabled) {
   color: var(--text);
   border-color: var(--line-strong);
+}
+
+.task-row__action:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.task-row__action.is-danger:hover:not(:disabled),
+.task-row__action.is-danger:focus-visible {
+  color: var(--danger);
+  border-color: rgba(255, 107, 107, 0.6);
+}
+
+.task-row__action.is-done {
+  color: var(--cyan);
+  border-color: rgba(95, 227, 208, 0.22);
+  cursor: default;
+}
+
+.task-row__action.is-done:hover {
+  color: var(--cyan);
+  border-color: rgba(95, 227, 208, 0.22);
 }
 
 .manage-bottom {
@@ -1017,7 +1057,8 @@
   height: 26px;
 }
 
-.feed-delete-text {
+.feed-delete-text,
+.task-delete-text {
   margin: 14px 0 6px;
   color: var(--muted);
   font-size: 9.5px;
@@ -2235,7 +2276,8 @@
   height: 34px;
 }
 
-.manage-page .feed-delete-text {
+.manage-page .feed-delete-text,
+.manage-page .task-delete-text {
   font-size: 12px;
 }
 

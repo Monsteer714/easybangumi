@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common'
 import { Prisma, TaskState, type DownloadTask, type RssFeed, type RssItem } from '@prisma/client'
@@ -25,14 +26,28 @@ import type {
   UpdateFeedInput,
 } from './dto'
 import { parseMagnet } from './magnet'
+import {
+  isTorrentStoppedState,
+  QbittorrentService,
+  type QbittorrentTorrent,
+} from './qbittorrent.client'
 import { assertPublicHttpUrl } from './rss.service'
 
+export interface TaskItem extends DownloadTask {
+  paused: boolean
+}
+
 export interface TaskListResult {
-  items: DownloadTask[]
+  items: TaskItem[]
   total: number
   page: number
   pageSize: number
   totalPages: number
+}
+
+export interface TaskPauseResult {
+  id: string
+  paused: boolean
 }
 
 export interface DeleteResult {
@@ -98,10 +113,13 @@ function taskTitle(provided: string | undefined, displayName: string | null, inf
 
 @Injectable()
 export class AcquisitionsService {
+  private readonly logger = new Logger(AcquisitionsService.name)
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(JOBS_PORT) private readonly jobs: JobsPort,
     private readonly catalog: CatalogImportService,
+    private readonly qbittorrent: QbittorrentService,
   ) {}
 
   async createMagnet(input: CreateMagnetInput): Promise<DownloadTask> {
@@ -162,8 +180,9 @@ export class AcquisitionsService {
       this.prisma.downloadTask.count({ where }),
     ])
 
+    const pausedHashes = await this.pausedHashes(items)
     return {
-      items,
+      items: items.map((task) => this.withPaused(task, pausedHashes)),
       total,
       page,
       pageSize,
@@ -171,14 +190,34 @@ export class AcquisitionsService {
     }
   }
 
-  async getTask(id: string): Promise<DownloadTask> {
-    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
-    if (!task) throw new NotFoundException('Download task not found')
-    return task
+  async getTask(id: string): Promise<TaskItem> {
+    const task = await this.requireTask(id)
+    const pausedHashes = await this.pausedHashes([task])
+    return this.withPaused(task, pausedHashes)
+  }
+
+  async pauseTask(id: string): Promise<TaskPauseResult> {
+    const task = await this.requireTask(id)
+    const infohash = this.downloadingInfohash(task)
+    const torrent = await this.requireTorrent(infohash)
+    if (!isTorrentStoppedState(torrent.state)) {
+      await this.qbittorrent.pauseTorrent(infohash)
+    }
+    return { id: task.id, paused: true }
+  }
+
+  async resumeTask(id: string): Promise<TaskPauseResult> {
+    const task = await this.requireTask(id)
+    const infohash = this.downloadingInfohash(task)
+    const torrent = await this.requireTorrent(infohash)
+    if (isTorrentStoppedState(torrent.state)) {
+      await this.qbittorrent.resumeTorrent(infohash)
+    }
+    return { id: task.id, paused: false }
   }
 
   async retryTask(id: string): Promise<DownloadTask> {
-    const task = await this.getTask(id)
+    const task = await this.requireTask(id)
     if (task.state === 'QUEUED') {
       // Repair a task whose enqueue was lost between commit and Redis.
       await this.enqueueAcquire(task)
@@ -209,13 +248,20 @@ export class AcquisitionsService {
   }
 
   async deleteTask(id: string): Promise<DeleteResult> {
-    const task = await this.getTask(id)
+    const task = await this.requireTask(id)
+    // Deleting a live task would race the worker that keeps updating the row.
+    if (task.state !== TaskState.FAILED && task.state !== TaskState.NEEDS_REVIEW) {
+      throw new ConflictException(
+        'Only failed or review tasks can be deleted; wait for the worker to finish this task',
+      )
+    }
+    await this.removeTaskTorrent(task)
     await this.prisma.downloadTask.delete({ where: { id: task.id } })
     return { id: task.id, deleted: true }
   }
 
   async confirmMatch(taskId: string, input: ConfirmMatchInput): Promise<DownloadTask> {
-    const task = await this.getTask(taskId)
+    const task = await this.requireTask(taskId)
     if (!Number.isFinite(input.episodeNumber) || input.episodeNumber <= 0) {
       throw new BadRequestException('Episode number must be a positive number')
     }
@@ -546,6 +592,84 @@ export class AcquisitionsService {
       total,
       byState,
       feeds: { total: feedTotal, active: feedActive },
+    }
+  }
+
+  private async requireTask(id: string): Promise<DownloadTask> {
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) throw new NotFoundException('Download task not found')
+    return task
+  }
+
+  /**
+   * Pause state lives in qBittorrent, not the database. A failed or disabled
+   * integration must not break the admin list, so lookup errors degrade to
+   * "not paused" and are logged.
+   */
+  private async pausedHashes(tasks: DownloadTask[]): Promise<Set<string>> {
+    const hashes = [
+      ...new Set(
+        tasks
+          .map((task) => task.infohash)
+          .filter((hash): hash is string => Boolean(hash)),
+      ),
+    ]
+    if (hashes.length === 0 || !this.qbittorrent.isEnabled()) return new Set()
+
+    try {
+      const torrents = await this.qbittorrent.listTorrents({ hashes })
+      return new Set(
+        torrents
+          .filter((torrent) => isTorrentStoppedState(torrent.state))
+          .map((torrent) => torrent.hash.toLowerCase()),
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Could not read qBittorrent pause state: ${message}`)
+      return new Set()
+    }
+  }
+
+  private withPaused(task: DownloadTask, pausedHashes: Set<string>): TaskItem {
+    const paused =
+      task.state === TaskState.DOWNLOADING && task.infohash
+        ? pausedHashes.has(task.infohash.toLowerCase())
+        : false
+    return { ...task, paused }
+  }
+
+  private downloadingInfohash(task: DownloadTask): string {
+    if (task.state !== TaskState.DOWNLOADING) {
+      throw new ConflictException(
+        'Only a downloading task can be paused or resumed',
+      )
+    }
+    if (!task.infohash) {
+      throw new ConflictException('Task has no torrent infohash yet')
+    }
+    return task.infohash
+  }
+
+  private async requireTorrent(infohash: string): Promise<QbittorrentTorrent> {
+    try {
+      return await this.qbittorrent.getTorrent(infohash)
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw new ConflictException('Torrent is no longer present in qBittorrent')
+      }
+      throw error
+    }
+  }
+
+  private async removeTaskTorrent(task: DownloadTask): Promise<void> {
+    if (!task.infohash || !this.qbittorrent.isEnabled()) return
+    try {
+      await this.qbittorrent.deleteTorrent(task.infohash, false)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(
+        `Could not remove qBittorrent torrent for task ${task.id}: ${message}`,
+      )
     }
   }
 

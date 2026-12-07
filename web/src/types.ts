@@ -100,6 +100,9 @@ export interface DownloadTask {
   speed?: string
   eta?: string
   timedOut?: boolean
+  stalled?: boolean
+  paused?: boolean
+  canStart?: boolean
 }
 
 export interface ScrapeCandidate {

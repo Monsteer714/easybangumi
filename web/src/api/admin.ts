@@ -15,6 +15,7 @@ import type {
   ApiRssSyncJob,
   ApiRssSyncQueued,
   ApiSystemStatus,
+  ApiTaskControlResult,
   ApiTaskList,
   ApiTaskState,
   ApiUpdateFeedInput,
@@ -56,6 +57,26 @@ export function deleteTask(id: string, signal?: AbortSignal): Promise<ApiDeleteT
     method: 'DELETE',
     signal,
   })
+}
+
+export function pauseTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ApiTaskControlResult> {
+  return apiFetch<ApiTaskControlResult>(
+    `/admin/tasks/${encodeURIComponent(id)}/pause`,
+    { method: 'POST', signal },
+  )
+}
+
+export function resumeTask(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ApiTaskControlResult> {
+  return apiFetch<ApiTaskControlResult>(
+    `/admin/tasks/${encodeURIComponent(id)}/resume`,
+    { method: 'POST', signal },
+  )
 }
 
 export function confirmMatch(

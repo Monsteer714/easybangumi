@@ -260,6 +260,7 @@ export interface ApiDownloadTask {
   matchConfidence: number | null
   matchedEpisode: number | null
   needsReview: boolean
+  paused?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -468,6 +469,11 @@ export interface ApiSystemStatus {
 export interface ApiDeleteTaskResult {
   id: string
   deleted: true
+}
+
+export interface ApiTaskControlResult {
+  id: string
+  paused: boolean
 }
 
 export type ApiPlaybackResponse = ApiPlaybackReady | ApiPlaybackProcessing | ApiPlaybackFailed

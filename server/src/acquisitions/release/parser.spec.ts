@@ -1,0 +1,349 @@
+import { describe, expect, it } from 'vitest'
+import { parseRelease } from './parser'
+import type { ParsedRelease } from './types'
+
+function parse(raw: string, fallbackTitle?: string): ParsedRelease {
+  const parsed = parseRelease(raw, fallbackTitle)
+  if (!parsed) throw new Error(`Expected a parsed release for: ${raw}`)
+  return parsed
+}
+
+describe('parseRelease', () => {
+  it('parses the star-delimited Chinese/Latin fansub format', () => {
+    const parsed = parse(
+      '六四位元字幕组★与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru★09★1920x1080★AVC AAC MP4★繁体中文',
+    )
+
+    expect(parsed).toMatchObject({
+      titleZh: '与暗黑召唤师秘密恋爱中',
+      titleEn: 'Dark Summoner to Dekiteiru',
+      titleJa: null,
+      group: '六四位元字幕组',
+      season: null,
+      seasonRaw: null,
+      episode: 9,
+      episodeEnd: null,
+      mediaType: 'episode',
+      releaseKind: 'single',
+      resolution: '1080p',
+      subtitle: 'CHT',
+      codecs: ['AVC'],
+      audio: ['AAC'],
+      container: 'MP4',
+      year: null,
+    })
+  })
+
+  it('parses SxxExx season and episode markers', () => {
+    const parsed = parse('Sousou no Frieren S01E12 1080p.mkv')
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Sousou no Frieren',
+      season: 1,
+      seasonRaw: 'S01',
+      episode: 12,
+      resolution: '1080p',
+      container: 'MKV',
+      mediaType: 'episode',
+    })
+  })
+
+  it('parses Season N Episode M and Season N - episode forms', () => {
+    expect(parse('Sousou no Frieren Season 2 Episode 5 [1080p]')).toMatchObject({
+      titleEn: 'Sousou no Frieren',
+      season: 2,
+      seasonRaw: 'Season 2',
+      episode: 5,
+    })
+    expect(parse('Sousou no Frieren Season 2 - 01 [1080p]')).toMatchObject({
+      titleEn: 'Sousou no Frieren',
+      season: 2,
+      episode: 1,
+    })
+  })
+
+  it('parses Chinese episode markers', () => {
+    expect(parse('葬送的芙莉莲 第01话 1080p.mkv')).toMatchObject({
+      titleZh: '葬送的芙莉莲',
+      episode: 1,
+      mediaType: 'episode',
+    })
+    expect(parse('[Group] Title 第03話 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 3,
+    })
+  })
+
+  it('parses EP tokens', () => {
+    expect(parse('[Group] Title EP05 720p')).toMatchObject({
+      titleEn: 'Title',
+      episode: 5,
+      resolution: '720p',
+    })
+    expect(parse('[Group] Title Episode 7 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 7,
+    })
+    expect(parse('[Group] Title - 06.mkv')).toMatchObject({
+      titleEn: 'Title',
+      episode: 6,
+      container: 'MKV',
+    })
+  })
+
+  it('keeps decimal episodes as a single number', () => {
+    const parsed = parse('[Group] Title - 12.5 [1080p]')
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Title',
+      episode: 12.5,
+      episodeEnd: null,
+      releaseKind: 'single',
+    })
+  })
+
+  it('parses ranges and marks them before trailing-number rules', () => {
+    expect(parse('[Group] Title 01-12 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      episodeEnd: 12,
+      releaseKind: 'range',
+      mediaType: 'episode',
+    })
+    expect(parse('[Group] Title EP01~EP02 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      episodeEnd: 2,
+      releaseKind: 'range',
+    })
+  })
+
+  it('parses a full-episode marker as a range', () => {
+    expect(parse('[Group] Title 全12话 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      episodeEnd: 12,
+      releaseKind: 'range',
+      mediaType: 'episode',
+    })
+  })
+
+  it('marks Complete/Batch releases without inventing an episode', () => {
+    const parsed = parse('[Group] Title Complete Batch [1080p]')
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Title',
+      episode: null,
+      episodeEnd: null,
+      releaseKind: 'batch',
+      mediaType: 'unknown',
+    })
+    expect(
+      parse('[Group] Title 01-12 Complete Batch [1080p]'),
+    ).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      episodeEnd: 12,
+      releaseKind: 'batch',
+    })
+  })
+
+  it('parses movie markers without treating title words as markers', () => {
+    expect(parse('[Group] 剧场版 咒术迴战 0 [1080p]')).toMatchObject({
+      titleZh: '咒术迴战 0',
+      group: 'Group',
+      episode: null,
+      mediaType: 'movie',
+      releaseKind: 'single',
+    })
+    expect(parse('[Group] The Movie Star Next Door - 03 [1080p]')).toMatchObject({
+      titleEn: 'The Movie Star Next Door',
+      episode: 3,
+      mediaType: 'episode',
+    })
+  })
+
+  it('parses OVA, OAD and SP releases', () => {
+    expect(parse('[Group] Title OVA01 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      mediaType: 'ova',
+    })
+    expect(parse('[Group] Title OAD02 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 2,
+      mediaType: 'oad',
+    })
+    expect(parse('[Group] Title SP03 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 3,
+      mediaType: 'special',
+    })
+    expect(parse('[Group] Title 特别篇 2 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 2,
+      mediaType: 'special',
+    })
+  })
+
+  it('parses PV, NCOP and NCED markers', () => {
+    expect(parse('[Group] Title PV2 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: null,
+      mediaType: 'pv',
+    })
+    expect(parse('[Group] Title NCOP [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: null,
+      mediaType: 'opening',
+    })
+    expect(parse('[Group] Title NCED [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: null,
+      mediaType: 'ending',
+    })
+  })
+
+  it('normalizes resolution dimensions and never consumes them as a year', () => {
+    for (const raw of [
+      '[Group] Title 1920x1080',
+      '[Group] Title 1920 x 1080',
+      '[Group] Title 1920×1080',
+      '[Group] Title 1920 X 1080p',
+    ]) {
+      expect(parse(raw)).toMatchObject({
+        titleEn: 'Title',
+        resolution: '1080p',
+        year: null,
+      })
+    }
+  })
+
+  it('parses Chinese season markers and keeps seasonRaw', () => {
+    const parsed = parse('Title 第2季 第03话 1080p')
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Title',
+      season: 2,
+      seasonRaw: '第2季',
+      episode: 3,
+      mediaType: 'episode',
+    })
+  })
+
+  it('keeps bare-slash titles intact', () => {
+    expect(parse('[Group] Fate/Zero - 01 [1080p]')).toMatchObject({
+      titleEn: 'Fate/Zero',
+      episode: 1,
+    })
+    expect(parse('[Group] Ranma 1/2 - 05 [1080p]')).toMatchObject({
+      titleEn: 'Ranma 1/2',
+      episode: 5,
+      episodeEnd: null,
+      releaseKind: 'single',
+    })
+  })
+
+  it('keeps numeric titles as titles instead of episodes', () => {
+    expect(parse('86')).toMatchObject({
+      titleEn: '86',
+      episode: null,
+      mediaType: 'unknown',
+      releaseKind: 'single',
+    })
+    expect(parse('22/7')).toMatchObject({
+      titleEn: '22/7',
+      episode: null,
+      mediaType: 'unknown',
+    })
+  })
+
+  it('does not treat Movie-Fan as a movie marker', () => {
+    const parsed = parse('[Movie-Fan] Anime - 01 [1080p]')
+
+    expect(parsed).toMatchObject({
+      group: 'Movie-Fan',
+      titleEn: 'Anime',
+      episode: 1,
+      mediaType: 'episode',
+      releaseKind: 'single',
+    })
+  })
+
+  it('does not treat metadata segments as groups', () => {
+    expect(parse('[1080p] Title')).toMatchObject({ group: null, titleEn: 'Title' })
+    expect(parse('[S02E05] Title')).toMatchObject({ group: null, titleEn: 'Title' })
+    expect(parse('[2023] Title')).toMatchObject({ group: null, titleEn: 'Title' })
+    expect(parse('[01-12] Title')).toMatchObject({ group: null, titleEn: 'Title' })
+    expect(parse('[Movie] Title')).toMatchObject({
+      group: null,
+      titleEn: 'Title',
+      mediaType: 'movie',
+    })
+  })
+
+  it('returns a title-only release with unknown media type', () => {
+    const parsed = parse('Sousou no Frieren')
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Sousou no Frieren',
+      episode: null,
+      mediaType: 'unknown',
+      releaseKind: 'single',
+      resolution: null,
+      year: null,
+    })
+  })
+
+  it('returns null for releases that contain only technical tags', () => {
+    expect(parseRelease('[1080p][ABCD1234].mkv')).toBeNull()
+    expect(parseRelease('1080p')).toBeNull()
+    expect(parseRelease('   ')).toBeNull()
+    expect(parseRelease('')).toBeNull()
+  })
+
+  it('uses fallbackTitle only when no title can be rebuilt', () => {
+    const parsed = parse('[1080p][ABCD1234].mkv', 'Fallback Title')
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Fallback Title',
+      episode: null,
+      mediaType: 'unknown',
+    })
+  })
+
+  it('splits explicit mixed-language separators', () => {
+    const parsed = parse('[Group] 中文标题 / English Title - 05 [1080p]')
+
+    expect(parsed).toMatchObject({
+      titleZh: '中文标题',
+      titleEn: 'English Title',
+      episode: 5,
+    })
+  })
+
+  it('keeps numeric prefixes inside the title', () => {
+    expect(parse('29 岁单身中坚冒险家 - 07 [1080p]')).toMatchObject({
+      titleZh: '29 岁单身中坚冒险家',
+      episode: 7,
+    })
+  })
+
+  it('extracts an episode title from an episode bracket', () => {
+    expect(parse('[组][标题][04_集标题][1080p][CHS]')).toMatchObject({
+      group: '组',
+      titleZh: '标题',
+      episode: 4,
+      episodeTitle: '集标题',
+      resolution: '1080p',
+      subtitle: 'CHS',
+    })
+  })
+
+  it('is deterministic for the same input', () => {
+    const raw =
+      '六四位元字幕组★与暗黑召唤师秘密恋爱中 Dark Summoner to Dekiteiru★09★1920x1080★AVC AAC MP4★繁体中文'
+
+    expect(parseRelease(raw)).toStrictEqual(parseRelease(raw))
+  })
+})

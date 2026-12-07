@@ -1,7 +1,7 @@
 # EasyBangumi 解析引擎架构路线
 
 日期：2026-12-07
-状态：设计稿，未实现
+状态：Phase 1 已实现（独立解析器 + 40 条 golden corpus + 属性测试），尚未接入 RSS/手动磁力调用方。
 参考：[Auto_Bangumi](https://github.com/EstrellaXD/Auto_Bangumi) 的 release parser / golden corpus / release policy 设计（MIT）。本文只借鉴设计，不复制代码。
 
 ## 1. 背景
@@ -411,13 +411,15 @@ RssItem.episodeEnd
 
 ### Phase 1：解析器核心
 
-- 新增 `release/` 模块和新的 `ParsedRelease`。
-- 旧 `identify.service.ts` 中的同名接口改名为 `LegacyParsedRelease`，`parseReleaseName()`
-  继续返回旧结构：内部调用新解析器并映射回旧字段；`normalizedTitle` 从新标题字段派生。
+- 新增 `release/` 模块和新的 `ParsedRelease`，与 `identify.service.ts` 中的旧接口暂时并存。
+- Phase 1 不修改 `parseReleaseName()`，也不改任何调用方；旧接口的映射和委托留到 Phase 2，
+  避免在接入测试就绪前改变线上 RSS/手动磁力行为。
 - 现有 `titleVariants()` 暂时保留在 `identify.service.ts`，Phase 2 再迁入 `release/match.ts`。
-- 不改变任何调用方行为。
 - 建立 golden corpus、契约测试、属性测试。
-- 验收：全量测试通过；旧接口在语料上的输出与迁移前一致；新接口能正确分类范围/合集/电影/OVA/PV。
+- 验收：全量测试通过；新接口能正确分类范围/合集/电影/OVA/PV；旧接口行为不变。
+
+实现状态：`server/src/acquisitions/release/` 已落地，包含 40 条真实标题 golden corpus、
+契约测试和固定种子属性测试。下一步是把 `parseRelease()` 接入 RSS 与手动磁力。
 
 ### Phase 2：RSS 接入
 
@@ -558,7 +560,7 @@ npm run build
 - 解析失败只记录标题摘要和原因，不记录完整磁力链接或 token。
 - 可选 `ParseTrace` 只在测试、调试或管理页预览中启用。
 - 不在日志中输出完整 RSS URL（可能含个人 token）。
-- 解析器性能不是瓶颈：每 15 分钟最多处理数百条标题，单条应在微秒级。
+- 解析器性能不是当前瓶颈；每 15 分钟最多处理数百条标题。Phase 1 不设性能验收阈值，后续如需可单独增加 benchmark，不作为 CI 的机器相关门槛。
 
 ## 13. 风险与权衡
 
@@ -577,11 +579,10 @@ npm run build
 
 ```text
 1. docs(parser): add release parser architecture
-2. test(parser): add release title golden corpus
-3. feat(parser): add structured release name parser
-4. refactor(acquisitions): use structured parser in RSS
-5. refactor(acquisitions): use structured parser for manual magnets
-6. feat(parser): add optional trace and admin preview   # 可选
+2. feat(parser): add structured parser, golden corpus, and property tests
+3. refactor(acquisitions): use structured parser in RSS
+4. refactor(acquisitions): use structured parser for manual magnets
+5. feat(parser): add optional trace and admin preview          # 可选
 ```
 
 每个提交单独跑 `typecheck` / `test` / `build`，并单独过 commit review。

@@ -1,7 +1,11 @@
 /* ---------- Watch ---------- */
 
 .watch-page {
+  /* The watch page uses the full main column: the player and its metadata
+     start close to the sidebar instead of inheriting the centered page gutter. */
+  max-width: none;
   padding-top: 22px;
+  padding-left: 16px;
 }
 
 .watch-topbar {

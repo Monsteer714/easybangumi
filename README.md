@@ -127,6 +127,7 @@ node scripts/normalize-covers.mjs /path/to/covers
 ```
 
 - 不要对 `web/public/covers` 运行：演示封面有意保留 Bangumi 原图尺寸，参与演示数据 diff。
+- 重新执行 `npm run prisma:seed` 时，种子封面会从 `web/public/covers` 以原图尺寸复制；需要统一尺寸时再运行一次本脚本。
 - Docker Compose 的封面位于 `media` 命名卷的 `/srv/media/covers`，宿主机默认看不到；请在挂载了该卷的容器或环境中运行回填脚本。
 - 只处理 `.jpg` / `.jpeg`，已是 `565×800` 的文件会跳过。
 - 每个文件先写入封面目录下的隐藏 `.tmp` 子目录，成功后再原子替换；失败不会留下半张图。

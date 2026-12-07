@@ -632,7 +632,9 @@ RSS 条目
 - 发布名解析支持 `★` 分隔的 Mikan 格式；结构化解析器输出中/英/日标题、媒体类型和发布形态，RSS 与手动磁力先匹配所有标题候选的别名/本地目录；RSS 再按 `feed.autoImport` 回退 Bangumi 搜索，手动磁力始终允许自动导入。
 - 范围/合集/电影/OVA/SP/PV 等非单集资源由准入策略转 `NEEDS_REVIEW` 或忽略，不会自动创建单集下载任务。
 - 解析引擎的现状、目标数据模型、准入策略、测试与迁移路线见 [parser-engine.md](./parser-engine.md)。
-- 临时集写 `Episode.provisional=true`；后续 Bangumi 同步会覆盖标题/日期并清除 provisional。
+- 临时集写 `Episode.provisional=true`；后续 Bangumi 同步会覆盖标题/日期并清除 provisional。自动链路不会为“超出该季 `totalEpisodes`”的集数创建 provisional 集；这类资源进入 `NEEDS_REVIEW`。人工确认后仍可手动创建。
+- 绝对集数映射：`Anime.episodeOffset` 把发布名里的绝对集数换算成季内集数（冰之城墙第二季 `Anime.episodeOffset=-14`，药屋少女第三季 `Anime.episodeOffset=-48`）。匹配时优先选择换算后落在该季范围内的条目；已带季标记或原始集数已在范围内的资源不重复相减。`RssFeed.episodeOffset` 是独立的单番订阅覆盖层，非 0 时优先于番剧偏移，两者不相加。详见 [parser-engine.md](./parser-engine.md#81-绝对集数与季内集数偏移)。
+- RSS 待审核条目支持“记住偏移”：绑定目标番剧/集数时写入 `Anime.episodeOffset` 并补充标题别名，后续同标题资源自动换算。任务待确认面板可修改目标番剧/集数；季内缺集由人工确认创建，季外确认返回 400。
 - 支持 magnet 和 HTTP(S) `.torrent` enclosure。
 - 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。
 - RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。

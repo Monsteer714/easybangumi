@@ -7,6 +7,11 @@ import { IdentifyService } from '../acquisitions/identify.service'
 import { matchReleaseWithFallback } from '../acquisitions/release/match'
 import { parseRelease } from '../acquisitions/release/parser'
 import { admitRelease } from '../acquisitions/release/policy'
+import {
+  animeSeason,
+  episodeRangeReviewReason,
+  resolveEpisodeNumber,
+} from '../acquisitions/release/episode'
 import { RssService, type RssSyncSummary } from '../acquisitions/rss.service'
 import { CatalogImportService } from '../catalog/catalog-import.service'
 import { env } from '../common/env'
@@ -445,13 +450,17 @@ export class PipelineService {
       // RSS-acquired tasks are already bound to an anime and episode. Trust
       // that binding instead of re-running heuristic identification, which
       // could silently move the download to a different title.
-      if (task.matchSource === 'RSS_BOUND' && task.animeId && task.episodeId) {
+      if (
+        (task.matchSource === 'RSS_BOUND' || task.matchSource === 'MANUAL') &&
+        task.animeId &&
+        task.episodeId
+      ) {
         const episode = await this.prisma.episode.findUnique({
           where: { id: task.episodeId },
           select: { id: true, animeId: true, number: true },
         })
         if (!episode || episode.animeId !== task.animeId) {
-          await this.failTask(task.id, 'The RSS binding points to a missing episode')
+          await this.failTask(task.id, 'The task binding points to a missing episode')
           return
         }
         await this.prisma.downloadTask.update({
@@ -470,6 +479,7 @@ export class PipelineService {
       }
 
       const fallbackTitle = task.title.startsWith('Magnet ') ? undefined : task.title
+      const parsedFileName = parseRelease(path.basename(video.name), fallbackTitle)
       const match = await this.identify.identify(video.name, {
         // A review retry must re-identify without biasing the search toward
         // the tentative match that a human has not confirmed yet.
@@ -481,28 +491,13 @@ export class PipelineService {
       let episodeNumber = match.episodeNumber
       let confidence = match.confidence
       let matchNeedsReview = match.needsReview
-      let episodeId: string | null = null
       let importedFromBangumi = false
-
-      if (animeId && episodeNumber != null) {
-        const existing = await this.prisma.episode.findUnique({
-          where: {
-            animeId_number: { animeId, number: episodeNumber },
-          },
-          select: { id: true },
-        })
-        if (existing) {
-          episodeId = existing.id
-        } else {
-          const ensured = await this.catalog.ensureEpisode(animeId, episodeNumber)
-          episodeId = ensured.id
-        }
-      }
+      let matchMismatch = false
 
       // Manual magnets have no RSS pre-binding. Fall back to the same
       // structured parser, policy, and resolve/import path used by feeds.
-      if (!episodeId) {
-        const parsed = parseRelease(path.basename(video.name), fallbackTitle)
+      if (animeId == null || episodeNumber == null) {
+        const parsed = parsedFileName
         const admission = parsed ? admitRelease(parsed) : null
         if (parsed && admission?.action === 'import') {
           try {
@@ -513,19 +508,16 @@ export class PipelineService {
                 allowImport: true,
                 year: parsed.year,
                 season: parsed.season,
+                episode: admission.episode,
               },
             )
             if (resolved) {
-              const ensured = await this.catalog.ensureEpisode(
-                resolved.animeId,
-                admission.episode,
-              )
               animeId = resolved.animeId
               episodeNumber = admission.episode
               confidence = resolved.confidence
               matchNeedsReview = false
-              episodeId = ensured.id
               importedFromBangumi = true
+              matchMismatch = Boolean(resolved.episodeMismatch)
             }
           } catch (error) {
             this.logger.warn(
@@ -535,7 +527,62 @@ export class PipelineService {
         }
       }
 
-      if (animeId && episodeId && episodeNumber != null) {
+      if (animeId && episodeNumber != null) {
+        const anime = await this.prisma.anime.findUnique({
+          where: { id: animeId },
+          select: {
+            titleCn: true,
+            titleJa: true,
+            titleRomaji: true,
+            episodeOffset: true,
+            totalEpisodes: true,
+          },
+        })
+        if (anime) {
+          episodeNumber = resolveEpisodeNumber(
+            episodeNumber,
+            parsedFileName?.season ?? null,
+            animeSeason([anime.titleCn, anime.titleJa, anime.titleRomaji]),
+            anime.totalEpisodes,
+            0,
+            anime.episodeOffset,
+          )
+          const rangeReason = episodeRangeReviewReason(
+            anime.titleCn,
+            episodeNumber,
+            anime.totalEpisodes,
+          )
+          if (rangeReason || matchMismatch) {
+            await this.prisma.downloadTask.update({
+              where: { id: task.id },
+              data: {
+                fileName: video.name,
+                savePath: sourcePath,
+                animeId,
+                matchedEpisode: episodeNumber,
+                matchConfidence: confidence,
+                matchSource: 'HEURISTIC',
+                needsReview: true,
+                state: TaskState.NEEDS_REVIEW,
+                error: matchMismatch
+                  ? `Could not choose a local season for episode ${episodeNumber}; bind it manually or set an episode offset`
+                  : rangeReason,
+              },
+            })
+            return
+          }
+        }
+
+        const existing = await this.prisma.episode.findUnique({
+          where: {
+            animeId_number: { animeId, number: episodeNumber },
+          },
+          select: { id: true },
+        })
+        const episodeId =
+          existing?.id ??
+          (await this.catalog.ensureEpisode(animeId, episodeNumber)).id
+
         const auto =
           !matchNeedsReview &&
           confidence >= AUTO_MATCH_THRESHOLD &&

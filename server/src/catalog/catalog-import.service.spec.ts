@@ -18,6 +18,7 @@ const ANIME = {
 
 function makeService(options: {
   alias?: unknown
+  aliases?: unknown[]
   local?: unknown[]
   search?: unknown[]
   subject?: unknown
@@ -25,9 +26,12 @@ function makeService(options: {
   episode?: unknown
   anime?: unknown
 } = {}) {
+  const animeUpdates: unknown[] = []
   const prisma = {
     animeAlias: {
-      findMany: vi.fn(async () => (options.alias ? [options.alias] : [])),
+      findMany: vi.fn(async () =>
+        options.aliases ?? (options.alias ? [options.alias] : []),
+      ),
       createMany: vi.fn(async () => ({ count: 0 })),
     },
     anime: {
@@ -45,9 +49,18 @@ function makeService(options: {
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
       callback({
         episode: {
-          create: vi.fn(async () => ({ id: 'episode-2', number: 2, provisional: true })),
+          create: vi.fn(async (args: { data: { number: number } }) => ({
+            id: 'episode-2',
+            number: args.data.number,
+            provisional: true,
+          })),
         },
-        anime: { update: vi.fn(async () => ({})) },
+        anime: {
+          update: vi.fn(async (args: unknown) => {
+            animeUpdates.push(args)
+            return {}
+          }),
+        },
       }),
     ),
   }
@@ -72,6 +85,7 @@ function makeService(options: {
     prisma,
     bangumi,
     client,
+    animeUpdates,
   }
 }
 
@@ -163,6 +177,198 @@ describe('CatalogImportService', () => {
     expect(result).toMatchObject({ animeId: 'anime-2', source: 'alias' })
   })
 
+  it('prefers the sequel alias whose episode offset makes the absolute episode fit', async () => {
+    const { service, client } = makeService({
+      aliases: [
+        {
+          animeId: 'anime-s1',
+          anime: {
+            id: 'anime-s1',
+            slug: 'koori-s1',
+            titleCn: '冰之城墙',
+            titleJa: '氷の城壁',
+            titleRomaji: 'Koori no Jouheki',
+            episodeOffset: 0,
+            totalEpisodes: 14,
+          },
+        },
+        {
+          animeId: 'anime-s2',
+          anime: {
+            id: 'anime-s2',
+            slug: 'koori-s2',
+            titleCn: '冰之城墙 第二季',
+            titleJa: '氷の城壁 第2期',
+            titleRomaji: 'Koori no Jouheki 2nd Season',
+            episodeOffset: -14,
+            totalEpisodes: 13,
+          },
+        },
+      ],
+    })
+
+    const result = await service.resolveByTitle('Koori no Jouheki', {
+      allowImport: true,
+      episode: 24,
+    })
+
+    expect(result).toMatchObject({
+      animeId: 'anime-s2',
+      source: 'alias',
+      episodeOffset: -14,
+      totalEpisodes: 13,
+    })
+    expect(result?.episodeMismatch).toBeUndefined()
+    expect(client.searchSubjects).not.toHaveBeenCalled()
+  })
+
+  it('flags an out-of-range alias match instead of importing a duplicate', async () => {
+    const { service, client } = makeService({
+      alias: {
+        animeId: 'anime-s2',
+        anime: {
+          id: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          titleJa: '氷の城壁 第2期',
+          titleRomaji: 'Koori no Jouheki 2nd Season',
+          episodeOffset: -14,
+          totalEpisodes: 13,
+        },
+      },
+    })
+
+    const result = await service.resolveByTitle('Koori no Jouheki', {
+      allowImport: true,
+      episode: 40,
+    })
+
+    expect(result).toMatchObject({
+      animeId: 'anime-s2',
+      source: 'alias',
+      episodeMismatch: true,
+    })
+    expect(client.searchSubjects).not.toHaveBeenCalled()
+  })
+
+  it('does not subtract the offset from a season-marked relative episode', async () => {
+    const { service } = makeService({
+      alias: {
+        animeId: 'anime-s2',
+        anime: {
+          id: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          titleJa: '氷の城壁 第2期',
+          titleRomaji: 'Koori no Jouheki 2nd Season',
+          episodeOffset: -14,
+          totalEpisodes: 13,
+        },
+      },
+    })
+
+    const result = await service.resolveByTitle('冰之城墙 第二季', {
+      allowImport: false,
+      season: 2,
+      episode: 1,
+    })
+
+    expect(result).toMatchObject({ animeId: 'anime-s2', source: 'alias' })
+    expect(result?.episodeMismatch).toBeUndefined()
+  })
+
+  it('does not let the offset hide an out-of-range season-marked episode', async () => {
+    const { service } = makeService({
+      alias: {
+        animeId: 'anime-s2',
+        anime: {
+          id: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          titleJa: '氷の城壁 第2期',
+          titleRomaji: 'Koori no Jouheki 2nd Season',
+          episodeOffset: -14,
+          totalEpisodes: 13,
+        },
+      },
+    })
+
+    const result = await service.resolveByTitle('冰之城墙 第二季', {
+      allowImport: false,
+      season: 2,
+      episode: 20,
+    })
+
+    expect(result).toMatchObject({
+      animeId: 'anime-s2',
+      episodeMismatch: true,
+    })
+  })
+
+  it('uses a feed offset while selecting the season', async () => {
+    const { service } = makeService({
+      alias: {
+        animeId: 'anime-s2',
+        anime: {
+          id: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          titleJa: '氷の城壁 第2期',
+          titleRomaji: 'Koori no Jouheki 2nd Season',
+          episodeOffset: 0,
+          totalEpisodes: 13,
+        },
+      },
+    })
+
+    const result = await service.resolveByTitle('Koori no Jouheki', {
+      allowImport: false,
+      episode: 24,
+      episodeOffset: -14,
+    })
+
+    expect(result).toMatchObject({ animeId: 'anime-s2' })
+    expect(result?.episodeMismatch).toBeUndefined()
+  })
+
+  it('flags mixed known and unknown season totals instead of guessing', async () => {
+    const { service } = makeService({
+      aliases: [
+        {
+          animeId: 'anime-s1',
+          anime: {
+            id: 'anime-s1',
+            slug: 'koori-s1',
+            titleCn: '冰之城墙',
+            titleJa: '氷の城壁',
+            titleRomaji: 'Koori no Jouheki',
+            episodeOffset: 0,
+            totalEpisodes: null,
+          },
+        },
+        {
+          animeId: 'anime-s2',
+          anime: {
+            id: 'anime-s2',
+            slug: 'koori-s2',
+            titleCn: '冰之城墙 第二季',
+            titleJa: '氷の城壁 第2期',
+            titleRomaji: 'Koori no Jouheki 2nd Season',
+            episodeOffset: 0,
+            totalEpisodes: 13,
+          },
+        },
+      ],
+    })
+
+    const result = await service.resolveByTitle('Koori no Jouheki', {
+      allowImport: false,
+      episode: 10,
+    })
+
+    expect(result?.episodeMismatch).toBe(true)
+  })
+
   it('does not flip a finished anime to airing when the episode already exists', async () => {
     const { service, prisma } = makeService()
     prisma.anime.findUnique.mockReset().mockResolvedValue({
@@ -179,6 +385,26 @@ describe('CatalogImportService', () => {
     await service.ensureEpisode('anime-1', 12)
 
     expect(prisma.anime.update).not.toHaveBeenCalled()
+  })
+
+  it('keeps aired episodes unchanged for an out-of-range provisional episode', async () => {
+    const { service, prisma, animeUpdates } = makeService()
+    prisma.anime.findUnique.mockReset().mockResolvedValue({
+      airedEpisodes: 14,
+      status: 'FINISHED',
+      totalEpisodes: 14,
+    })
+    prisma.episode.findUnique.mockResolvedValue(null)
+
+    const result = await service.ensureEpisode('anime-1', 24)
+
+    expect(result).toMatchObject({ number: 24, provisional: true })
+    expect(animeUpdates).toEqual([
+      {
+        where: { id: 'anime-1' },
+        data: { airedEpisodes: 14, status: 'FINISHED' },
+      },
+    ])
   })
 
   it('auto-imports a high-confidence Bangumi search match', async () => {

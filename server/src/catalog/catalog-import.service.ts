@@ -3,7 +3,8 @@ import type { AnimeStatus } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { BangumiClient, type BangumiSubject, type BangumiSubjectSearchResult } from './bangumi.client'
 import { BangumiService } from './bangumi.service'
-import { normalizeTitle, seasonFromTitle, titleSimilarity } from '../acquisitions/title-similarity'
+import { normalizeTitle, titleSimilarity } from '../acquisitions/title-similarity'
+import { applyEpisodeOffset, episodeFitsAnime, animeSeason, shouldApplyEpisodeOffset } from '../acquisitions/release/episode'
 
 const AUTO_IMPORT_THRESHOLD = 0.8
 const AUTO_IMPORT_FIRST_RESULT_THRESHOLD = 0.7
@@ -48,6 +49,9 @@ export interface ResolvedAnime {
   confidence: number
   imported: boolean
   source: 'alias' | 'local' | 'bangumi'
+  episodeOffset?: number
+  totalEpisodes?: number | null
+  episodeMismatch?: boolean
 }
 
 export interface EnsureEpisodeResult {
@@ -60,6 +64,8 @@ interface ResolveOptions {
   allowImport: boolean
   year?: number | null
   season?: number | null
+  episode?: number | null
+  episodeOffset?: number
 }
 
 interface ScoredAnime {
@@ -68,6 +74,10 @@ interface ScoredAnime {
   titleCn: string
   confidence: number
   source: 'alias' | 'local'
+  season: number
+  episodeOffset: number
+  totalEpisodes: number | null
+  episodeMismatch?: boolean
 }
 
 function searchResultImage(result: BangumiSubjectSearchResult): string | null {
@@ -86,12 +96,7 @@ function searchResultYear(result: BangumiSubjectSearchResult): number | null {
 }
 
 function candidateSeason(titles: Array<string | null | undefined>): number {
-  for (const title of titles) {
-    if (!title?.trim()) continue
-    const season = seasonFromTitle(title)
-    if (season != null) return season
-  }
-  return 1
+  return animeSeason(titles)
 }
 
 function seasonMatches(
@@ -99,6 +104,60 @@ function seasonMatches(
   titles: Array<string | null | undefined>,
 ): boolean {
   return parsedSeason == null || candidateSeason(titles) === parsedSeason
+}
+
+interface EpisodeMappedCandidate {
+  season: number
+  episodeOffset: number
+  totalEpisodes: number | null
+}
+
+/**
+ * Prefers a catalog entry whose offset makes the release episode fit its
+ * season. When no entry fits, the first candidate is returned with a mismatch
+ * flag so the caller can route the release to review without importing a
+ * duplicate subject or creating an out-of-range provisional episode.
+ */
+function pickByEpisode<T extends EpisodeMappedCandidate>(
+  candidates: T[],
+  episode: number | null | undefined,
+  parsedSeason: number | null | undefined,
+  feedOffset = 0,
+): { candidate: T; mismatch: boolean } | null {
+  if (candidates.length === 0) return null
+  if (episode == null) return { candidate: candidates[0], mismatch: false }
+  const fittingCandidates = candidates.filter((candidate) => {
+    const offset =
+      feedOffset !== 0
+        ? feedOffset
+        : shouldApplyEpisodeOffset(
+            parsedSeason,
+            candidate.season,
+            episode,
+            candidate.totalEpisodes,
+            candidate.episodeOffset,
+          )
+          ? candidate.episodeOffset
+          : 0
+    return episodeFitsAnime(
+      applyEpisodeOffset(episode, offset),
+      candidate.totalEpisodes,
+    )
+  })
+  const fitting = fittingCandidates[0]
+  if (fitting) {
+    const hasUnknownTotal = fittingCandidates.some(
+      (candidate) => candidate.totalEpisodes == null,
+    )
+    const hasKnownTotal = fittingCandidates.some(
+      (candidate) => candidate.totalEpisodes != null,
+    )
+    if (hasUnknownTotal && hasKnownTotal) {
+      return { candidate: fitting, mismatch: true }
+    }
+    return { candidate: fitting, mismatch: false }
+  }
+  return { candidate: candidates[0], mismatch: true }
 }
 
 function scoreTitles(
@@ -266,27 +325,52 @@ export class CatalogImportService {
             titleCn: true,
             titleJa: true,
             titleRomaji: true,
+            episodeOffset: true,
+            totalEpisodes: true,
           },
         },
       },
       orderBy: { createdAt: 'asc' },
       take: 10,
     })
-    const alias = aliases.find((entry) =>
-      seasonMatches(options.season, [
-        entry.anime.titleCn,
-        entry.anime.titleJa,
-        entry.anime.titleRomaji,
-      ]),
+    const aliasCandidates = aliases
+      .filter((entry) =>
+        seasonMatches(options.season, [
+          entry.anime.titleCn,
+          entry.anime.titleJa,
+          entry.anime.titleRomaji,
+        ]),
+      )
+      .map((entry) => ({
+        animeId: entry.anime.id,
+        slug: entry.anime.slug,
+        titleCn: entry.anime.titleCn,
+        season: animeSeason([
+          entry.anime.titleCn,
+          entry.anime.titleJa,
+          entry.anime.titleRomaji,
+        ]),
+        episodeOffset: entry.anime.episodeOffset,
+        totalEpisodes: entry.anime.totalEpisodes,
+      }))
+    const pickedAlias = pickByEpisode(
+      aliasCandidates,
+      options.episode,
+      options.season,
+      options.episodeOffset ?? 0,
     )
-    if (alias) {
+    if (pickedAlias) {
+      const { candidate, mismatch } = pickedAlias
       return {
-        animeId: alias.anime.id,
-        slug: alias.anime.slug,
-        titleCn: alias.anime.titleCn,
+        animeId: candidate.animeId,
+        slug: candidate.slug,
+        titleCn: candidate.titleCn,
         confidence: 1,
         imported: false,
         source: 'alias',
+        episodeOffset: candidate.episodeOffset,
+        totalEpisodes: candidate.totalEpisodes,
+        ...(mismatch ? { episodeMismatch: true } : {}),
       }
     }
 
@@ -295,7 +379,12 @@ export class CatalogImportService {
       options.year ?? null,
       options.season ?? null,
     )
-    const localBest = this.pickBest(local)
+    const localBest = this.pickBest(
+      local,
+      options.episode,
+      options.season,
+      options.episodeOffset ?? 0,
+    )
     if (localBest) {
       await this.addAliases(localBest.animeId, [title], 'RSS')
       return { ...localBest, imported: false }
@@ -381,7 +470,10 @@ export class CatalogImportService {
     })
     if (!anime) throw new NotFoundException('Anime not found')
 
-    const nextAired = Math.max(anime.airedEpisodes, Math.ceil(number))
+    const outOfRange = anime.totalEpisodes != null && number > anime.totalEpisodes
+    const nextAired = outOfRange
+      ? anime.airedEpisodes
+      : Math.max(anime.airedEpisodes, Math.ceil(number))
 
     const existing = await this.prisma.episode.findUnique({
       where: { animeId_number: { animeId, number } },
@@ -478,6 +570,8 @@ export class CatalogImportService {
         titleJa: true,
         titleRomaji: true,
         year: true,
+        episodeOffset: true,
+        totalEpisodes: true,
       },
     })
 
@@ -497,13 +591,61 @@ export class CatalogImportService {
           anime.year,
         ),
         source: 'local' as const,
+        season: animeSeason([anime.titleCn, anime.titleJa, anime.titleRomaji]),
+        episodeOffset: anime.episodeOffset,
+        totalEpisodes: anime.totalEpisodes,
       }))
       .filter((entry) => entry.confidence >= AUTO_IMPORT_THRESHOLD)
       .sort((left, right) => right.confidence - left.confidence)
   }
 
-  private pickBest(candidates: ScoredAnime[]): ScoredAnime | null {
+  private pickBest(
+    candidates: ScoredAnime[],
+    episode?: number | null,
+    parsedSeason?: number | null,
+    feedOffset = 0,
+  ): ScoredAnime | null {
     if (candidates.length === 0) return null
+    if (episode != null) {
+      const fitting = candidates.filter((candidate) => {
+        const offset =
+          feedOffset !== 0
+            ? feedOffset
+            : shouldApplyEpisodeOffset(
+                parsedSeason,
+                candidate.season,
+                episode,
+                candidate.totalEpisodes,
+                candidate.episodeOffset,
+              )
+              ? candidate.episodeOffset
+              : 0
+        return episodeFitsAnime(
+          applyEpisodeOffset(episode, offset),
+          candidate.totalEpisodes,
+        )
+      })
+      if (fitting.length > 0) {
+        const hasUnknownTotal = fitting.some((candidate) => candidate.totalEpisodes == null)
+        const hasKnownTotal = fitting.some((candidate) => candidate.totalEpisodes != null)
+        if (hasUnknownTotal && hasKnownTotal) {
+          return { ...fitting[0], episodeMismatch: true }
+        }
+        const best = fitting[0]
+        if (
+          fitting.length > 1 &&
+          best.confidence - fitting[1].confidence < AMBIGUITY_MARGIN
+        ) {
+          // Ambiguous local matches must be reviewed, not allowed to fall
+          // through to a Bangumi import that could create a duplicate.
+          return { ...best, episodeMismatch: true }
+        }
+        return best
+      }
+      // No season range contains this number. Return the best title match so
+      // the caller can review it instead of importing a duplicate subject.
+      return { ...candidates[0], episodeMismatch: true }
+    }
     const best = candidates[0]
     if (
       candidates.length > 1 &&

@@ -353,15 +353,54 @@ matchRelease(parsed: ParsedRelease, options: MatchOptions): Promise<MatchedAnime
 2. 只有显式分隔符或混合文字边界才生成片段；`Fate/Zero` 保持整体。
 3. 每个候选继承 `season` / `mediaType` / `releaseKind`。
 4. 候选命中后仍要求季数一致；中文“第二季”不能被英文标题候选绕过。
-5. 低置信度、多候选、季数不一致 → `null`，调用方转 `NEEDS_REVIEW`。
+5. 低置信度、多候选 → `null`；有本地候选但集数不匹配该季范围时，返回
+   `episodeMismatch` 标记，调用方转 `NEEDS_REVIEW`，不回退到 Bangumi 导入新条目。
 6. 复用 `CatalogImportService.resolveByTitle()` 的别名、本地目录、Bangumi
    搜索与阈值，不重复实现匹配算法。
 
 兼容：
 
-- `resolveByTitle(title: string)` 保持不变。
-- `matchRelease()` 内部循环候选并调用它，返回最佳结果。
-- 手动磁力与 RSS 共用 `matchRelease()`，消除两条链路的差异。
+- `resolveByTitle(title, options)` 保留标题参数，并新增可选的
+  `season` / `episode` / `episodeOffset` 用于季集匹配。
+- `matchRelease()` 内部循环候选并调用它，跳过 mismatch 候选继续尝试其他标题
+  槽；全部不匹配时返回第一个 mismatch 供调用方审核。
+- 手动磁力与 RSS 共用 `matchRelease()`，消除两条链路的差异；RSS 的
+  `RssFeed.episodeOffset` 同时参与季选择和最终集数换算。
+
+### 8.1 绝对集数与季内集数偏移
+
+发布名常用绝对集数（`Koori no Jouheki - 24`），目录则按季保存相对集数
+（第二季第 10 话）。新增 `Anime.episodeOffset` 作为每部番的显式映射：
+
+```text
+catalogEpisode = releaseEpisode + Anime.episodeOffset
+```
+
+规则：
+
+1. `episodeOffset` 默认为 0，只支持 0 或负数；冰之城墙第二季为 `-14`，药屋少女
+   第三季为 `-48`。正数映射与“已经是目录集数”的资源有歧义，数据库检查约束和
+   审核绑定都会拒绝正数。
+2. 同一条目有多个别名时，优先选择“加上自身偏移后落在该季
+   `1..totalEpisodes` 内”的条目；因此基础标题同时挂在两季时，24 会选第二季，
+   10 会选第一季。
+3. 发布名已带目标季标记（如 `S02E01`）时视为相对集数，不应用偏移；未带季
+   标记但原始集数已经落在该季范围内时，也按相对集数处理。只有“未标记且超出
+   该季范围”的集数才按绝对集数换算，避免重复相减。
+4. `RssFeed.episodeOffset` 是单番订阅的显式覆盖；非 0 时优先于
+   `Anime.episodeOffset`，两者不相加。匹配季选择和最终集数换算使用同一个
+   feed override。
+5. 换算后仍超出 `totalEpisodes` 的自动资源进入 `NEEDS_REVIEW`，不创建
+   provisional 集；`ensureEpisode` 也不会用越界集数抬高 `airedEpisodes`。
+6. 人工在 RSS 待审核条目里绑定“目标番剧 + 目标集数”时，可勾选“记住偏移”；
+   服务端会写入 `Anime.episodeOffset = 目标集数 - 源集数`（只接受 0 或负数，
+   支持半集小数），并把该标题的中/英/日候选加入目标番剧别名。后续同标题资源
+   自动换算。
+7. 任务待确认面板可以修改目标番剧和目标集数；目标在季内但缺集时，人工确认会
+   创建 provisional 集。超出季范围的确认请求返回 400，避免再次制造死条目。
+8. 已知限制：当某季总集数很大、绝对集数与相对集数范围重叠时，缺少季标记的
+   资源本质上有歧义；此时保守选择较早季或进入待审核，不靠猜测。没有引入
+   TMDB 自动检测或 TheXEM 式外部映射表。
 
 ## 9. 准入策略
 

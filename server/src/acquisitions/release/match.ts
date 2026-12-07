@@ -9,6 +9,8 @@ export interface ReleaseMatchOptions {
   allowImport: boolean
   year: number | null
   season: number | null
+  episode?: number | null
+  episodeOffset?: number
 }
 
 export interface ReleaseMatchResult {
@@ -18,6 +20,9 @@ export interface ReleaseMatchResult {
   confidence: number
   imported: boolean
   source: string
+  episodeOffset?: number
+  totalEpisodes?: number | null
+  episodeMismatch?: boolean
 }
 
 export type ReleaseResolver = (
@@ -69,11 +74,13 @@ export async function matchRelease(
   resolve: ReleaseResolver,
   options: ReleaseMatchOptions,
 ): Promise<ReleaseMatchResult | null> {
+  let mismatch: ReleaseMatchResult | null = null
   for (const candidate of releaseTitleCandidates(parsed)) {
     const matched = await resolve(candidate.title, options)
-    if (matched) return matched
+    if (matched && !matched.episodeMismatch) return matched
+    if (matched?.episodeMismatch && !mismatch) mismatch = matched
   }
-  return null
+  return mismatch
 }
 
 /**

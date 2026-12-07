@@ -233,10 +233,18 @@ Implemented:
   capped) and uploaded to qBittorrent, so the downloader does not need access
   to Mikan.
 - `GET /api/admin/rss/items` exposes per-item parse/match state; the manage page
-  shows a review list with anime selection, episode override, bind, and ignore.
+  shows a review list with anime selection, episode override, a “remember
+  offset” checkbox, bind, and ignore. Out-of-range automatic releases stop here
+  instead of creating a provisional episode.
 - `POST /api/admin/rss/items/:id/bind` creates or updates the download task and
-  marks the item `TASK_CREATED`; `DELETE /api/admin/rss/items/:id` ignores an
-  item that has no task yet.
+  marks the item `TASK_CREATED`; the optional `rememberOffset` flag stores
+  `targetEpisode - sourceEpisode` on the selected anime and adds the release
+  title aliases, so later releases use the same mapping. The offset must be
+  zero or negative and may be fractional. `DELETE /api/admin/rss/items/:id`
+  ignores an item that has no task yet.
+- Task review (`POST /api/admin/tasks/:id/confirm`) now exposes editable target
+  anime and episode fields in the manage page and creates a missing episode when
+  the target is inside the season range.
 - Review rows can search Bangumi and import a missing subject inline. The
   import calls `POST /api/admin/catalog/bangumi/import`, refreshes the catalog,
   and preselects the imported anime for binding.

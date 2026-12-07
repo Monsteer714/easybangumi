@@ -256,6 +256,9 @@ export function ManagePage() {
     Record<string, { animeId: string; episode: string }>
   >({})
   const [reviewBusy, setReviewBusy] = useState<string | null>(null)
+  const [reviewRememberOffsets, setReviewRememberOffsets] = useState<
+    Record<string, boolean>
+  >({})
   const [source, setSource] = useState<'demo' | 'api' | 'loading' | 'unavailable'>(
     DEMO_MODE ? 'demo' : 'loading',
   )
@@ -293,6 +296,8 @@ export function ManagePage() {
   const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
     DEMO_MODE ? (scrapeCandidates[0] ?? null) : null,
   )
+  const [taskReviewAnimeId, setTaskReviewAnimeId] = useState('')
+  const [taskReviewEpisode, setTaskReviewEpisode] = useState('')
   const counter = useRef(0)
   const requestRef = useRef<AbortController | null>(null)
   const requestId = useRef(0)
@@ -480,6 +485,18 @@ export function ManagePage() {
   const candidateAnime = candidate?.animeSlug
     ? items.find((anime) => anime.slug === candidate.animeSlug)
     : undefined
+
+  useEffect(() => {
+    if (!candidateTask) {
+      setTaskReviewAnimeId('')
+      setTaskReviewEpisode('')
+      return
+    }
+    setTaskReviewAnimeId(candidateTask.animeId ?? '')
+    setTaskReviewEpisode(
+      candidateTask.matchedEpisode != null ? String(candidateTask.matchedEpisode) : '',
+    )
+  }, [candidateTask?.id, candidateTask?.animeId, candidateTask?.matchedEpisode])
 
   const apiErrorMessage = (error: unknown) =>
     error instanceof ApiError ? error.message : 'API 请求失败'
@@ -830,8 +847,17 @@ export function ManagePage() {
     }
     setReviewBusy(item.id)
     try {
-      await bindRssItem(item.id, { animeId, episodeNumber })
+      await bindRssItem(item.id, {
+        animeId,
+        episodeNumber,
+        rememberOffset: Boolean(reviewRememberOffsets[item.id]),
+      })
       setBangumiSearchFor(null)
+      setReviewRememberOffsets((prev) => {
+        const next = { ...prev }
+        delete next[item.id]
+        return next
+      })
       toast('已绑定并加入下载队列')
       void refresh()
     } catch (error) {
@@ -875,14 +901,20 @@ export function ManagePage() {
       return
     }
     if (!candidateTask) return
-    if (!candidateTask.animeId || !candidateTask.matchedEpisode) {
-      toast('该任务缺少番剧或集数信息，需要重新识别', 'info')
+    const animeId = taskReviewAnimeId || candidateTask.animeId
+    const episodeNumber = Number(taskReviewEpisode || candidateTask.matchedEpisode)
+    if (!animeId) {
+      toast('请选择目标番剧', 'info')
+      return
+    }
+    if (!Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+      toast('请填写正确的目标集数', 'info')
       return
     }
     try {
       await confirmMatch(candidateTask.id, {
-        animeId: candidateTask.animeId,
-        episodeNumber: candidateTask.matchedEpisode,
+        animeId,
+        episodeNumber,
       })
       toast('已确认匹配，开始生成 HLS')
       void refresh()
@@ -1276,6 +1308,47 @@ export function ManagePage() {
                   <small>置信度</small>
                 </div>
               </div>
+              {source === 'api' && (
+                <div className="scrape-review-fields">
+                  <label>
+                    <span>目标番剧</span>
+                    <select
+                      className="input"
+                      value={taskReviewAnimeId}
+                      onChange={(event) => setTaskReviewAnimeId(event.target.value)}
+                      aria-label="选择目标番剧"
+                    >
+                      <option value="">选择番剧</option>
+                      {taskReviewAnimeId &&
+                        !items.some(
+                          (anime) => apiIdFor(anime.slug) === taskReviewAnimeId,
+                        ) && (
+                          <option value={taskReviewAnimeId}>已导入条目</option>
+                        )}
+                      {items.map((anime) => {
+                        const id = apiIdFor(anime.slug)
+                        return id ? (
+                          <option key={anime.slug} value={id}>
+                            {anime.title}
+                          </option>
+                        ) : null
+                      })}
+                    </select>
+                  </label>
+                  <label>
+                    <span>目标集数</span>
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      value={taskReviewEpisode}
+                      onChange={(event) => setTaskReviewEpisode(event.target.value)}
+                      aria-label="填写目标集数"
+                    />
+                  </label>
+                </div>
+              )}
               <div className="scrape-actions">
                 <button
                   type="button"
@@ -1621,6 +1694,14 @@ export function ManagePage() {
                 const bindingMissing =
                   Boolean(binding.animeId) &&
                   !items.some((anime) => apiIdFor(anime.slug) === binding.animeId)
+                const offsetPreview =
+                  item.episode != null &&
+                  binding.episode.trim() !== '' &&
+                  Number.isFinite(Number(binding.episode))
+                    ? Number(binding.episode) - item.episode
+                    : null
+                const canRememberOffset =
+                  offsetPreview != null && offsetPreview < 0
                 return (
                   <div className="rss-review__item" key={item.id}>
                     <div className="rss-review__row">
@@ -1686,6 +1767,28 @@ export function ManagePage() {
                     </div>
 
                     <div className="rss-review__tools">
+                      <label
+                        className="rss-review__remember"
+                        title="把源集数到目标集数的偏移保存到所选番剧，后续同标题资源会自动换算"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(reviewRememberOffsets[item.id])}
+                          onChange={(event) =>
+                            setReviewRememberOffsets((prev) => ({
+                              ...prev,
+                              [item.id]: event.target.checked,
+                            }))
+                          }
+                          disabled={!canRememberOffset}
+                        />
+                        记住偏移
+                        {canRememberOffset
+                          ? `（${item.episode} → ${binding.episode}）`
+                          : item.episode == null
+                            ? '（缺少源集数）'
+                            : '（目标集数需小于源集数）'}
+                      </label>
                       <button
                         type="button"
                         className="rss-review__search-toggle"

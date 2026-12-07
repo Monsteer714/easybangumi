@@ -363,6 +363,7 @@ export interface ApiRssItemList {
 export interface ApiBindRssItemInput {
   animeId: string
   episodeNumber?: number
+  rememberOffset?: boolean
 }
 
 export interface ApiBangumiSearchItem {

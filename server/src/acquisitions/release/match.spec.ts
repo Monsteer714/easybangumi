@@ -172,6 +172,55 @@ describe('matchRelease', () => {
       season: null,
     })
   })
+
+  it('tries the next title candidate after an out-of-range mismatch', async () => {
+    const mismatch = { ...RESULT, animeId: 'anime-s1', episodeMismatch: true }
+    const fitting = { ...RESULT, animeId: 'anime-s2' }
+    const resolve = vi
+      .fn()
+      .mockResolvedValueOnce(mismatch)
+      .mockResolvedValueOnce(fitting)
+
+    const result = await matchRelease(
+      makeParsed({ titleZh: '中文名', titleEn: 'English Name' }),
+      resolve,
+      { allowImport: true, year: null, season: null, episode: 24 },
+    )
+
+    expect(result).toEqual(fitting)
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the first mismatch when no title candidate fits the episode', async () => {
+    const mismatch = { ...RESULT, animeId: 'anime-s1', episodeMismatch: true }
+    const resolve = vi.fn().mockResolvedValue(mismatch)
+
+    const result = await matchRelease(
+      makeParsed({ titleZh: '中文名', titleEn: 'English Name' }),
+      resolve,
+      { allowImport: true, year: null, season: null, episode: 40 },
+    )
+
+    expect(result).toEqual(mismatch)
+  })
+
+  it('does not import a new subject when a local alias mismatches the range', async () => {
+    const mismatch = { ...RESULT, episodeMismatch: true }
+    const resolve = vi.fn().mockResolvedValue(mismatch)
+
+    const result = await matchReleaseWithFallback(
+      makeParsed({ titleEn: 'Koori no Jouheki' }),
+      resolve,
+      { allowImport: true, year: null, season: null, episode: 40 },
+    )
+
+    expect(result).toEqual(mismatch)
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(resolve).toHaveBeenCalledWith(
+      'Koori no Jouheki',
+      expect.objectContaining({ allowImport: false }),
+    )
+  })
 })
 
 describe('releaseDisplayTitle', () => {

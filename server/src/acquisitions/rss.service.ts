@@ -20,6 +20,11 @@ import { PrismaService } from '../prisma/prisma.service'
 import { matchReleaseWithFallback, releaseDisplayTitle } from './release/match'
 import { parseRelease } from './release/parser'
 import { admitRelease } from './release/policy'
+import {
+  animeSeason,
+  episodeRangeReviewReason,
+  resolveEpisodeNumber,
+} from './release/episode'
 import { parseMagnet } from './magnet'
 import { proxyAuthorization, proxyResponse, proxyUrlFor } from './rss-proxy'
 
@@ -844,6 +849,7 @@ export class RssService {
 
     try {
       let animeId = feed.animeId
+      let episodeMismatch = false
       if (animeId) {
         const bound = await this.prisma.anime.findUnique({
           where: { id: animeId },
@@ -858,6 +864,8 @@ export class RssService {
             allowImport: feed.autoImport,
             year: parsed.year,
             season: parsed.season,
+            episode: admission.episode,
+            episodeOffset: feed.episodeOffset,
           },
         )
         if (!resolved) {
@@ -872,6 +880,7 @@ export class RssService {
           return 'review'
         }
         animeId = resolved.animeId
+        episodeMismatch = Boolean(resolved.episodeMismatch)
         if (feed.kind === 'SINGLE' && !feed.animeId) {
           feed.animeId = animeId
           await this.prisma.rssFeed.update({
@@ -881,14 +890,42 @@ export class RssService {
         }
       }
 
-      const episodeNumber = admission.episode + feed.episodeOffset
-      if (!Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+      const anime = await this.prisma.anime.findUnique({
+        where: { id: animeId },
+        select: {
+          titleCn: true,
+          titleJa: true,
+          titleRomaji: true,
+          episodeOffset: true,
+          totalEpisodes: true,
+        },
+      })
+      if (!anime) throw new Error('The matched anime no longer exists')
+
+      // A per-feed offset is an explicit single-feed override. Otherwise use
+      // the reusable per-anime mapping that was saved from a review bind.
+      const episodeNumber = resolveEpisodeNumber(
+        admission.episode,
+        parsed.season,
+        animeSeason([anime.titleCn, anime.titleJa, anime.titleRomaji]),
+        anime.totalEpisodes,
+        feed.episodeOffset,
+        anime.episodeOffset,
+      )
+      const rangeReason = episodeRangeReviewReason(
+        anime.titleCn,
+        episodeNumber,
+        anime.totalEpisodes,
+      )
+      if (rangeReason || episodeMismatch) {
         await this.prisma.rssItem.update({
           where: { id: rssItem.id },
           data: {
             ...baseData,
             state: 'NEEDS_REVIEW',
-            error: 'Could not determine a positive episode number',
+            error: episodeMismatch
+              ? `Could not choose a local season for episode ${admission.episode}; bind it manually or set an episode offset`
+              : rangeReason,
           },
         })
         return 'review'

@@ -63,6 +63,14 @@ for filename candidate search in the download pipeline. See
 order, policy, and known limits. Releases that are not single episodes go to
 `NEEDS_REVIEW` instead of creating a download task.
 
+Absolute episode numbering is mapped per anime with `Anime.episodeOffset`
+(for example `-14` for a sequel whose releases continue from season one).
+The offset is zero or negative; positive mappings are rejected.
+`RssFeed.episodeOffset` overrides it for a single-feed subscription. An
+automatic release whose adjusted episode falls outside the season's
+`totalEpisodes` goes to `NEEDS_REVIEW` instead of creating a provisional
+episode; the review UI can save the mapping for future releases.
+
 ## Download pipeline
 
 Acquisition is split into two phases:

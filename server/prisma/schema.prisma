@@ -138,6 +138,7 @@ model Anime {
   airTime        String?
   totalEpisodes  Int?
   airedEpisodes  Int            @default(0)
+  episodeOffset  Float          @default(0)
   studio         String?
   source         String?
   rating         Float?

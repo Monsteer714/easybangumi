@@ -32,6 +32,13 @@ import {
   type QbittorrentTorrent,
 } from './qbittorrent.client'
 import { assertPublicHttpUrl } from './rss.service'
+import { parseRelease } from './release/parser'
+import { releaseTitleCandidates } from './release/match'
+import {
+  animeSeason,
+  episodeRangeReviewReason,
+  resolveEpisodeNumber,
+} from './release/episode'
 
 export interface TaskItem extends DownloadTask {
   paused: boolean
@@ -268,11 +275,18 @@ export class AcquisitionsService {
 
     const anime = await this.prisma.anime.findUnique({
       where: { id: input.animeId },
-      select: { id: true, titleCn: true },
+      select: { id: true, titleCn: true, totalEpisodes: true },
     })
     if (!anime) throw new NotFoundException('Anime not found')
 
-    const episode = await this.prisma.episode.findUnique({
+    const rangeReason = episodeRangeReviewReason(
+      anime.titleCn,
+      input.episodeNumber,
+      anime.totalEpisodes,
+    )
+    if (rangeReason) throw new BadRequestException(rangeReason)
+
+    const existing = await this.prisma.episode.findUnique({
       where: {
         animeId_number: {
           animeId: anime.id,
@@ -281,11 +295,8 @@ export class AcquisitionsService {
       },
       select: { id: true, number: true },
     })
-    if (!episode) {
-      throw new BadRequestException(
-        `Episode ${input.episodeNumber} does not exist for anime ${anime.titleCn}`,
-      )
-    }
+    const episode =
+      existing ?? (await this.catalog.ensureEpisode(anime.id, input.episodeNumber))
 
     const state: TaskState =
       task.fileName !== null || task.progress >= 100 || task.state === 'NEEDS_REVIEW'
@@ -465,30 +476,75 @@ export class AcquisitionsService {
     const item = await this.prisma.rssItem.findUnique({ where: { id } })
     if (!item) throw new NotFoundException('RSS item not found')
 
-    const episodeNumber = input.episodeNumber ?? item.episode
-    if (episodeNumber == null || !Number.isFinite(episodeNumber) || episodeNumber <= 0) {
-      throw new BadRequestException('A positive episode number is required')
-    }
-
     const anime = await this.prisma.anime.findUnique({
       where: { id: input.animeId },
-      select: { id: true, titleCn: true },
+      select: {
+        id: true,
+        titleCn: true,
+        titleJa: true,
+        titleRomaji: true,
+        episodeOffset: true,
+        totalEpisodes: true,
+      },
     })
     if (!anime) throw new NotFoundException('Anime not found')
 
-    const episode = await this.catalog.ensureEpisode(input.animeId, episodeNumber)
+    const explicitEpisode = input.episodeNumber != null
+    const feed =
+      !explicitEpisode && item.episode != null
+        ? await this.prisma.rssFeed.findUnique({
+            where: { id: item.feedId },
+            select: { episodeOffset: true },
+          })
+        : null
+    const episodeNumber = explicitEpisode
+      ? input.episodeNumber
+      : item.episode != null
+        ? resolveEpisodeNumber(
+            item.episode,
+            item.season,
+            animeSeason([anime.titleCn, anime.titleJa, anime.titleRomaji]),
+            anime.totalEpisodes,
+            feed?.episodeOffset ?? 0,
+            anime.episodeOffset,
+          )
+        : null
+    if (episodeNumber == null || !Number.isFinite(episodeNumber) || episodeNumber <= 0) {
+      throw new BadRequestException('A positive episode number is required')
+    }
+    const rememberedOffset =
+      input.rememberOffset && explicitEpisode && item.episode != null
+        ? episodeNumber - item.episode
+        : null
+    if (rememberedOffset != null && rememberedOffset > 0) {
+      throw new BadRequestException(
+        'A positive episode offset is not supported; bind the episode without remembering it',
+      )
+    }
+
     const magnet = parseMagnet(item.enclosureUrl)
     const existing = magnet
       ? await this.prisma.downloadTask.findUnique({ where: { infohash: magnet.infohash } })
       : await this.prisma.downloadTask.findUnique({
           where: { sourceUrl: item.enclosureUrl },
         })
+    if (existing?.animeId && existing.animeId !== input.animeId) {
+      throw new ConflictException('This torrent is already bound to another anime')
+    }
+
+    const episode = await this.catalog.ensureEpisode(input.animeId, episodeNumber)
+    if (input.rememberOffset && explicitEpisode && item.episode != null) {
+      await this.rememberEpisodeOffset(
+        input.animeId,
+        item.episode,
+        episodeNumber,
+        item.title,
+        item.parsedTitle,
+      )
+    }
 
     let task: DownloadTask
     if (existing) {
-      if (existing.animeId && existing.animeId !== input.animeId) {
-        throw new ConflictException('This torrent is already bound to another anime')
-      }
       task = await this.prisma.downloadTask.update({
         where: { id: existing.id },
         data: {
@@ -548,6 +604,29 @@ export class AcquisitionsService {
       },
     })
     return { item: updated, task }
+  }
+
+  private async rememberEpisodeOffset(
+    animeId: string,
+    sourceEpisode: number,
+    targetEpisode: number,
+    releaseTitle: string,
+    parsedTitle: string | null,
+  ): Promise<void> {
+    const offset = targetEpisode - sourceEpisode
+    if (offset > 0) {
+      throw new BadRequestException(
+        'A positive episode offset is not supported; bind the episode without remembering it',
+      )
+    }
+    const parsed = parseRelease(releaseTitle)
+    const aliases = parsed ? releaseTitleCandidates(parsed).map((entry) => entry.title) : []
+    if (parsedTitle) aliases.push(parsedTitle)
+    await this.catalog.addAliases(animeId, aliases, 'RSS')
+    await this.prisma.anime.update({
+      where: { id: animeId },
+      data: { episodeOffset: offset },
+    })
   }
 
   async ignoreRssItem(id: string): Promise<DeleteResult> {

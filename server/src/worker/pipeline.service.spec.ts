@@ -30,6 +30,13 @@ function makePrisma() {
     episode: {
       findUnique: vi.fn(),
     },
+    anime: {
+      findUnique: vi.fn().mockResolvedValue({
+        titleCn: 'Release',
+        episodeOffset: 0,
+        totalEpisodes: null,
+      }),
+    },
   }
 }
 
@@ -669,6 +676,134 @@ describe('PipelineService', () => {
     }
   })
 
+  it('applies the anime episode offset to a manual match', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-offset-'))
+    const previousRoot = process.env.DOWNLOAD_ROOT
+    process.env.DOWNLOAD_ROOT = dir
+    try {
+      await writeFile(path.join(dir, 'video.mkv'), 'x')
+      const media = torrent({
+        state: 'uploading',
+        progress: 1,
+        completion_on: 1,
+        eta: 0,
+        save_path: dir,
+      })
+      const { pipeline, prisma, tasks, qbittorrent, identify, catalog, jobs } =
+        makeStatefulPipeline([
+          queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+        ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'video.mkv',
+          size: 1,
+          progress: 1,
+          priority: 1,
+          is_seed: true,
+          piece_range: [0, 0],
+          availability: 1,
+        },
+      ])
+      identify.identify.mockResolvedValue({
+        animeId: 'anime-1',
+        episodeNumber: 24,
+        confidence: 0.85,
+        needsReview: false,
+      })
+      prisma.anime.findUnique.mockResolvedValue({
+        titleCn: '冰之城墙 第二季',
+        episodeOffset: -14,
+        totalEpisodes: 13,
+      })
+      prisma.episode.findUnique.mockResolvedValue(null)
+      catalog.ensureEpisode.mockResolvedValue({
+        id: 'episode-10',
+        number: 10,
+        provisional: false,
+      })
+
+      await pipeline.monitorDownloads()
+
+      expect(catalog.ensureEpisode).toHaveBeenCalledWith('anime-1', 10)
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.TRANSCODING,
+        episodeId: 'episode-10',
+        matchedEpisode: 10,
+      })
+      expect(jobs.enqueueTranscode).toHaveBeenCalledWith(
+        'task-1',
+        'episode-10',
+        path.join(dir, 'video.mkv'),
+      )
+    } finally {
+      if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT
+      else process.env.DOWNLOAD_ROOT = previousRoot
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('routes an out-of-range manual match to review without creating an episode', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-range-'))
+    const previousRoot = process.env.DOWNLOAD_ROOT
+    process.env.DOWNLOAD_ROOT = dir
+    try {
+      await writeFile(path.join(dir, 'video.mkv'), 'x')
+      const media = torrent({
+        state: 'uploading',
+        progress: 1,
+        completion_on: 1,
+        eta: 0,
+        save_path: dir,
+      })
+      const { pipeline, prisma, tasks, qbittorrent, identify, catalog, jobs } =
+        makeStatefulPipeline([
+          queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+        ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'video.mkv',
+          size: 1,
+          progress: 1,
+          priority: 1,
+          is_seed: true,
+          piece_range: [0, 0],
+          availability: 1,
+        },
+      ])
+      identify.identify.mockResolvedValue({
+        animeId: 'anime-1',
+        episodeNumber: 24,
+        confidence: 0.85,
+        needsReview: false,
+      })
+      prisma.anime.findUnique.mockResolvedValue({
+        titleCn: '冰之城墙 第二季',
+        episodeOffset: 0,
+        totalEpisodes: 13,
+      })
+
+      await pipeline.monitorDownloads()
+
+      expect(catalog.ensureEpisode).not.toHaveBeenCalled()
+      expect(jobs.enqueueTranscode).not.toHaveBeenCalled()
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.NEEDS_REVIEW,
+        needsReview: true,
+      })
+      expect(tasks.get('task-1')?.error).toContain(
+        'Episode 24 is outside 冰之城墙 第二季',
+      )
+    } finally {
+      if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT
+      else process.env.DOWNLOAD_ROOT = previousRoot
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('auto-imports a manual magnet through the Bangumi fallback', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-bangumi-'))
     const previousRoot = process.env.DOWNLOAD_ROOT
@@ -767,6 +902,68 @@ describe('PipelineService', () => {
             state: TaskState.DOWNLOADING,
             infohash: media.hash,
             matchSource: 'RSS_BOUND',
+            animeId: 'anime-1',
+            episodeId: 'episode-2',
+          }),
+        ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'video.mkv',
+          size: 1,
+          progress: 1,
+          priority: 1,
+          is_seed: true,
+          piece_range: [0, 0],
+          availability: 1,
+        },
+      ])
+      prisma.episode.findUnique.mockResolvedValue({
+        id: 'episode-2',
+        animeId: 'anime-1',
+        number: 2,
+      })
+
+      await pipeline.monitorDownloads()
+
+      expect(identify.identify).not.toHaveBeenCalled()
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.TRANSCODING,
+        matchedEpisode: 2,
+        matchConfidence: 1,
+      })
+      expect(jobs.enqueueTranscode).toHaveBeenCalledWith(
+        'task-1',
+        'episode-2',
+        path.join(dir, 'video.mkv'),
+      )
+    } finally {
+      if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT
+      else process.env.DOWNLOAD_ROOT = previousRoot
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('trusts a manual confirmation instead of re-identifying the file', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-manual-'))
+    const previousRoot = process.env.DOWNLOAD_ROOT
+    process.env.DOWNLOAD_ROOT = dir
+    try {
+      await writeFile(path.join(dir, 'video.mkv'), 'x')
+      const media = torrent({
+        state: 'uploading',
+        progress: 1,
+        completion_on: 1,
+        eta: 0,
+        save_path: dir,
+      })
+      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } =
+        makeStatefulPipeline([
+          queuedTask({
+            state: TaskState.DOWNLOADING,
+            infohash: media.hash,
+            matchSource: 'MANUAL',
             animeId: 'anime-1',
             episodeId: 'episode-2',
           }),

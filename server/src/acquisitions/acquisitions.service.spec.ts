@@ -138,10 +138,20 @@ function createHarness(initialTasks: DownloadTask[] = []) {
       groupBy,
     },
     anime: {
-      findUnique: vi.fn(async (): Promise<{ id: string; titleCn: string } | null> => ({
-        id: 'anime-1',
-        titleCn: 'Test Anime',
-      })),
+      findUnique: vi.fn(
+        async (): Promise<{
+          id: string
+          titleCn: string
+          episodeOffset: number
+          totalEpisodes: number | null
+        } | null> => ({
+          id: 'anime-1',
+          titleCn: 'Test Anime',
+          episodeOffset: 0,
+          totalEpisodes: null,
+        }),
+      ),
+      update: vi.fn(async () => ({})),
     },
     episode: {
       findUnique: vi.fn(async (): Promise<{ id: string; number: number } | null> => ({
@@ -159,7 +169,7 @@ function createHarness(initialTasks: DownloadTask[] = []) {
     },
     rssFeed: {
       findMany: vi.fn(async () => []),
-      findUnique: vi.fn(async (): Promise<{ id: string } | null> => null),
+      findUnique: vi.fn(async (): Promise<Record<string, unknown> | null> => null),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -190,6 +200,7 @@ function createHarness(initialTasks: DownloadTask[] = []) {
       number: 1,
       provisional: false,
     })),
+    addAliases: vi.fn(async () => undefined),
   } as unknown as CatalogImportService
 
   const qbittorrent = {
@@ -715,14 +726,44 @@ describe('AcquisitionsService', () => {
       expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
     })
 
-    it('rejects an episode that does not exist', async () => {
+    it('creates a missing episode for a manual confirmation', async () => {
       const review = makeTask({ state: 'NEEDS_REVIEW' })
-      const { service, prisma } = createHarness([review])
+      const { service, prisma, catalog } = createHarness([review])
       prisma.episode.findUnique.mockResolvedValueOnce(null)
+      vi.mocked(catalog.ensureEpisode).mockResolvedValueOnce({
+        id: 'episode-99',
+        number: 99,
+        provisional: true,
+      })
+
+      const updated = await service.confirmMatch('task-1', {
+        animeId: 'anime-1',
+        episodeNumber: 99,
+      })
+
+      expect(catalog.ensureEpisode).toHaveBeenCalledWith('anime-1', 99)
+      expect(updated).toMatchObject({
+        animeId: 'anime-1',
+        episodeId: 'episode-99',
+        matchedEpisode: 99,
+        state: 'IDENTIFYING',
+      })
+    })
+
+    it('rejects a manual confirmation outside the season range', async () => {
+      const review = makeTask({ state: 'NEEDS_REVIEW' })
+      const { service, prisma, catalog } = createHarness([review])
+      prisma.anime.findUnique.mockResolvedValueOnce({
+        id: 'anime-1',
+        titleCn: '冰之城墙 第二季',
+        episodeOffset: -14,
+        totalEpisodes: 13,
+      })
 
       await expect(
-        service.confirmMatch('task-1', { animeId: 'anime-1', episodeNumber: 99 }),
-      ).rejects.toBeInstanceOf(BadRequestException)
+        service.confirmMatch('task-1', { animeId: 'anime-1', episodeNumber: 24 }),
+      ).rejects.toThrow(/Episode 24 is outside 冰之城墙 第二季/)
+      expect(catalog.ensureEpisode).not.toHaveBeenCalled()
     })
   })
 
@@ -811,6 +852,121 @@ describe('AcquisitionsService', () => {
           }),
         }),
       )
+    })
+
+    it('remembers the episode offset when binding an absolute-numbered review item', async () => {
+      const { service, prisma, catalog } = createHarness()
+      prisma.rssItem.findUnique.mockResolvedValueOnce({
+        id: 'rss-1',
+        title: '[Test] Koori no Jouheki - 24 [1080p].mkv',
+        enclosureUrl: 'https://example.com/koori-24.torrent',
+        episode: 24,
+        parsedTitle: 'Koori no Jouheki',
+        state: 'NEEDS_REVIEW',
+      })
+      prisma.rssItem.update.mockResolvedValueOnce({ id: 'rss-1' })
+
+      await service.bindRssItem('rss-1', {
+        animeId: 'anime-1',
+        episodeNumber: 10,
+        rememberOffset: true,
+      })
+
+      expect(prisma.anime.update).toHaveBeenCalledWith({
+        where: { id: 'anime-1' },
+        data: { episodeOffset: -14 },
+      })
+      expect(catalog.addAliases).toHaveBeenCalledWith(
+        'anime-1',
+        expect.arrayContaining(['Koori no Jouheki']),
+        'RSS',
+      )
+      expect(catalog.ensureEpisode).toHaveBeenCalledWith('anime-1', 10)
+    })
+
+    it('applies the remembered anime offset when the bind omits the episode', async () => {
+      const { service, prisma, catalog } = createHarness()
+      prisma.anime.findUnique.mockResolvedValueOnce({
+        id: 'anime-1',
+        titleCn: '冰之城墙 第二季',
+        episodeOffset: -14,
+        totalEpisodes: 13,
+      })
+      prisma.rssItem.findUnique.mockResolvedValueOnce({
+        id: 'rss-1',
+        title: 'Release',
+        enclosureUrl: 'https://example.com/release.torrent',
+        episode: 24,
+        state: 'NEEDS_REVIEW',
+      })
+      prisma.rssItem.update.mockResolvedValueOnce({ id: 'rss-1' })
+
+      await service.bindRssItem('rss-1', { animeId: 'anime-1' })
+
+      expect(catalog.ensureEpisode).toHaveBeenCalledWith('anime-1', 10)
+    })
+
+    it('stores a fractional offset without truncating it', async () => {
+      const { service, prisma } = createHarness()
+      prisma.rssItem.findUnique.mockResolvedValueOnce({
+        id: 'rss-1',
+        title: '[Test] Koori no Jouheki - 24.5 [1080p].mkv',
+        enclosureUrl: 'https://example.com/koori-24-5.torrent',
+        episode: 24.5,
+        state: 'NEEDS_REVIEW',
+      })
+      prisma.rssItem.update.mockResolvedValueOnce({ id: 'rss-1' })
+
+      await service.bindRssItem('rss-1', {
+        animeId: 'anime-1',
+        episodeNumber: 12,
+        rememberOffset: true,
+      })
+
+      expect(prisma.anime.update).toHaveBeenCalledWith({
+        where: { id: 'anime-1' },
+        data: { episodeOffset: -12.5 },
+      })
+    })
+
+    it('rejects remembering a positive offset', async () => {
+      const { service, prisma, catalog } = createHarness()
+      prisma.rssItem.findUnique.mockResolvedValueOnce({
+        id: 'rss-1',
+        title: 'Release',
+        enclosureUrl: 'https://example.com/release.torrent',
+        episode: 10,
+        state: 'NEEDS_REVIEW',
+      })
+
+      await expect(
+        service.bindRssItem('rss-1', {
+          animeId: 'anime-1',
+          episodeNumber: 24,
+          rememberOffset: true,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException)
+
+      expect(prisma.anime.update).not.toHaveBeenCalled()
+      expect(catalog.ensureEpisode).not.toHaveBeenCalled()
+    })
+
+    it('honours the feed offset when the bind omits the episode', async () => {
+      const { service, prisma, catalog } = createHarness()
+      prisma.rssFeed.findUnique.mockResolvedValueOnce({ episodeOffset: -48 })
+      prisma.rssItem.findUnique.mockResolvedValueOnce({
+        id: 'rss-1',
+        feedId: 'feed-1',
+        title: 'Release',
+        enclosureUrl: 'https://example.com/release.torrent',
+        episode: 56,
+        state: 'NEEDS_REVIEW',
+      })
+      prisma.rssItem.update.mockResolvedValueOnce({ id: 'rss-1' })
+
+      await service.bindRssItem('rss-1', { animeId: 'anime-1' })
+
+      expect(catalog.ensureEpisode).toHaveBeenCalledWith('anime-1', 8)
     })
 
     it('reports a completed job as a fresh queued sync', async () => {
@@ -1135,6 +1291,7 @@ function makeRssService(
     resolve?: unknown
     existingItem?: unknown
     existingTask?: DownloadTask | null
+    anime?: { titleCn: string; episodeOffset: number; totalEpisodes: number | null }
   } = {},
 ) {
   const createdTasks: DownloadTask[] = []
@@ -1155,6 +1312,15 @@ function makeRssService(
       findUnique: vi.fn(async () => options.existingItem ?? null),
       create: rssItemCreate,
       update: rssItemUpdate,
+    },
+    anime: {
+      findUnique: vi.fn(async () =>
+        options.anime ?? {
+          titleCn: 'Test Anime',
+          episodeOffset: 0,
+          totalEpisodes: null,
+        },
+      ),
     },
     downloadTask: {
       findUnique: vi.fn(async () => options.existingTask ?? null),
@@ -1257,6 +1423,164 @@ describe('RssService.syncFeed', () => {
       }),
     )
     expect(enqueueAcquire).toHaveBeenCalledWith('task-1')
+  })
+
+  it('applies the per-anime episode offset before creating a task', async () => {
+    const feed = makeFeed()
+    const { service, createdTasks } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Koori no Jouheki - 24 [1080p].mkv',
+          enclosureUrl: 'https://example.com/koori-24.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: () => ({
+          animeId: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          confidence: 1,
+          imported: false,
+          source: 'alias',
+        }),
+        anime: {
+          titleCn: '冰之城墙 第二季',
+          episodeOffset: -14,
+          totalEpisodes: 13,
+        },
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1', 10)
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(createdTasks[0]).toMatchObject({
+      animeId: 'anime-s2',
+      matchedEpisode: 10,
+      matchSource: 'RSS_BOUND',
+    })
+  })
+
+  it('does not subtract the offset from a season-marked relative episode', async () => {
+    const feed = makeFeed()
+    const { service, createdTasks } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Koori no Jouheki S02E01 [1080p].mkv',
+          enclosureUrl: 'https://example.com/koori-s2e01.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: () => ({
+          animeId: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          confidence: 1,
+          imported: false,
+          source: 'alias',
+        }),
+        anime: {
+          titleCn: '冰之城墙 第二季',
+          episodeOffset: -14,
+          totalEpisodes: 13,
+        },
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1', 10)
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(createdTasks[0]).toMatchObject({
+      animeId: 'anime-s2',
+      matchedEpisode: 1,
+    })
+  })
+
+  it('lets a non-zero feed offset override the anime offset', async () => {
+    const feed = makeFeed({ episodeOffset: -48 })
+    const { service, createdTasks } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Kusuriya no Hitorigoto - 56 [1080p].mkv',
+          enclosureUrl: 'https://example.com/kusuriya-56.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: () => ({
+          animeId: 'anime-s3',
+          slug: 'kusuriya-s3',
+          titleCn: '药屋少女的呢喃 第三季',
+          confidence: 1,
+          imported: false,
+          source: 'alias',
+        }),
+        anime: {
+          titleCn: '药屋少女的呢喃 第三季',
+          episodeOffset: -14,
+          totalEpisodes: 12,
+        },
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1', 10)
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(createdTasks[0]).toMatchObject({ animeId: 'anime-s3', matchedEpisode: 8 })
+  })
+
+  it('routes an out-of-range episode to review without creating a provisional episode', async () => {
+    const feed = makeFeed()
+    const { service, prisma, catalog } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Koori no Jouheki - 24 [1080p].mkv',
+          enclosureUrl: 'https://example.com/koori-24.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: () => ({
+          animeId: 'anime-s2',
+          slug: 'koori-s2',
+          titleCn: '冰之城墙 第二季',
+          confidence: 1,
+          imported: false,
+          source: 'alias',
+        }),
+        anime: {
+          titleCn: '冰之城墙 第二季',
+          episodeOffset: 0,
+          totalEpisodes: 13,
+        },
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1', 10)
+
+    expect(summary).toMatchObject({ created: 0, review: 1, failed: 0 })
+    expect(catalog.ensureEpisode).not.toHaveBeenCalled()
+    expect(prisma.downloadTask.create).not.toHaveBeenCalled()
+    expect(prisma.rssItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          state: 'NEEDS_REVIEW',
+          error: expect.stringContaining(
+            'Episode 24 is outside 冰之城墙 第二季 (13 episodes)',
+          ),
+        }),
+      }),
+    )
   })
 
   it('routes an unmatched item to review without creating a task', async () => {

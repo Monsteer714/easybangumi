@@ -327,6 +327,33 @@
   font-size: 6.5px;
 }
 
+.scrape-review-fields {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.scrape-review-fields label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted-dim);
+  font-size: 7.5px;
+}
+
+.scrape-review-fields .input {
+  height: 30px;
+  font-size: 8.5px;
+}
+
+@media (max-width: 760px) {
+  .scrape-review-fields {
+    flex-direction: column;
+  }
+}
+
 .scrape-actions {
   display: flex;
   justify-content: flex-end;
@@ -721,8 +748,28 @@
 
 .rss-review__tools {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 12px;
   padding: 2px 0 4px;
+}
+
+.rss-review__remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-dim);
+  font-size: 7.5px;
+  cursor: pointer;
+}
+
+.rss-review__remember input {
+  accent-color: var(--pink);
+}
+
+.rss-review__remember:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .rss-review__search-toggle {

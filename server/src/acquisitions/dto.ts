@@ -165,6 +165,7 @@ export const BindRssItemSchema = z.object({
     .max(128)
     .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid anime id'),
   episodeNumber: z.coerce.number().finite().positive().max(100_000).optional(),
+  rememberOffset: z.boolean().optional(),
 })
 
 export type BindRssItemInput = z.infer<typeof BindRssItemSchema>

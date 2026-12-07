@@ -1,0 +1,801 @@
+/*
+ * Typography roles.
+ *
+ * Loaded after the page modules so every screen follows the same hierarchy:
+ * caption < meta < body < card title < section title < page title.
+ * Most UI copy stays in a 10.5px-15px range; compact badges may use 9.5-10px
+ * and display titles scale separately with the viewport.
+ */
+:root {
+  --type-caption: 10.5px;
+  --type-meta: 11.5px;
+  --type-small: 12.5px;
+  --type-body: 14px;
+  --type-base: 15px;
+  --type-title-sm: 15px;
+  --type-title: 17px;
+  --type-title-lg: 20px;
+  --type-heading: 24px;
+}
+
+body {
+  font-size: var(--type-base);
+  line-height: 1.6;
+}
+
+/* ---------- Global chrome ---------- */
+
+.catalog-banner {
+  font-size: var(--type-small);
+}
+
+.back-link {
+  font-size: var(--type-small);
+}
+
+.btn {
+  font-size: var(--type-body);
+}
+
+.btn--sm {
+  font-size: var(--type-small);
+}
+
+.chip {
+  font-size: var(--type-small);
+}
+
+.tag {
+  height: 25px;
+  font-size: var(--type-meta);
+}
+
+.section-head__eyebrow,
+.eyebrow {
+  font-size: var(--type-caption);
+  letter-spacing: 0.18em;
+}
+
+.section-head__title {
+  font-size: var(--type-heading);
+}
+
+.section-head__sub {
+  font-size: var(--type-body);
+}
+
+.section-link {
+  font-size: 13px;
+}
+
+.page-hero__index {
+  font-size: var(--type-caption);
+  letter-spacing: 0.18em;
+}
+
+.page-hero__desc {
+  font-size: var(--type-body);
+}
+
+.page-hero__stats span {
+  font-size: var(--type-meta);
+}
+
+.data-source {
+  font-size: var(--type-caption);
+  letter-spacing: 0.08em;
+}
+
+.result-bar {
+  font-size: 12px;
+}
+
+.result-bar__reset {
+  font-size: var(--type-meta);
+}
+
+.field__label {
+  font-size: 13px;
+}
+
+.field__hint {
+  font-size: 12px;
+}
+
+.input,
+.select,
+.textarea {
+  font-size: var(--type-body);
+}
+
+.modal__title {
+  font-size: 21px;
+}
+
+.modal__sub {
+  font-size: 13.5px;
+}
+
+.segmented button {
+  font-size: var(--type-small);
+}
+
+/* ---------- Sidebar ---------- */
+
+.brand__name {
+  font-size: 16px;
+}
+
+.nav-group__label {
+  font-size: var(--type-caption);
+  letter-spacing: 0.18em;
+}
+
+.nav-link {
+  font-size: 14px;
+}
+
+.nav-link__badge {
+  font-size: var(--type-meta);
+}
+
+.side-watching__title {
+  font-size: 13px;
+}
+
+.side-watching__meta {
+  font-size: var(--type-caption);
+}
+
+.sidebar__promo strong {
+  font-size: var(--type-small);
+}
+
+.sidebar__promo small {
+  font-size: var(--type-meta);
+}
+
+.side-watching__empty {
+  font-size: var(--type-meta);
+}
+
+.storage-card__row {
+  font-size: var(--type-meta);
+}
+
+.storage-card__row strong {
+  font-size: var(--type-meta);
+}
+
+.profile-row__name {
+  font-size: 13px;
+}
+
+.profile-row__meta {
+  font-size: var(--type-caption);
+}
+
+/* ---------- Topbar and search ---------- */
+
+.topbar__live {
+  font-size: 13px;
+}
+
+.search__input {
+  font-size: var(--type-body);
+}
+
+.search__item-title {
+  font-size: 13px;
+}
+
+.search__item-meta {
+  font-size: var(--type-meta);
+}
+
+.search__hint {
+  font-size: var(--type-caption);
+}
+
+.search__all,
+.search__empty {
+  font-size: var(--type-small);
+}
+
+.search__item-rating {
+  font-size: var(--type-meta);
+}
+
+/* ---------- Home cards ---------- */
+
+.resume-card__kicker {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+.resume-card__content h3 {
+  font-size: var(--type-title);
+}
+
+.resume-card__content p {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--type-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.resume-card__cta {
+  font-size: var(--type-meta);
+}
+
+.anime-card__title {
+  font-size: var(--type-body);
+}
+
+.anime-card__sub {
+  font-size: var(--type-meta);
+}
+
+.anime-card__meta {
+  font-size: 11px;
+}
+
+.anime-card__badge {
+  font-size: 10px;
+}
+
+.anime-card__rating {
+  font-size: var(--type-caption);
+}
+
+.anime-card__rank {
+  font-size: 9.5px;
+}
+
+/* ---------- Browse ---------- */
+
+.browse-search input {
+  font-size: var(--type-body);
+}
+
+.browse-sort select {
+  font-size: var(--type-small);
+}
+
+/* ---------- Anime detail ---------- */
+
+.detail-info__top {
+  font-size: var(--type-meta);
+}
+
+.detail-source {
+  font-size: var(--type-caption);
+}
+
+.detail-title {
+  font-size: clamp(32px, 3.4vw, 46px);
+}
+
+.detail-jp {
+  font-size: 14px;
+}
+
+.detail-romaji {
+  font-size: var(--type-caption);
+}
+
+.detail-score strong {
+  font-size: 26px;
+}
+
+.detail-score small {
+  font-size: var(--type-meta);
+}
+
+.detail-rank,
+.detail-collect {
+  font-size: var(--type-small);
+}
+
+.detail-rank small {
+  font-size: var(--type-caption);
+}
+
+.detail-synopsis {
+  font-size: var(--type-body);
+  line-height: 1.85;
+}
+
+.detail-expand {
+  font-size: 12px;
+}
+
+.detail-meta-grid span {
+  font-size: var(--type-caption);
+  letter-spacing: 0.08em;
+}
+
+.detail-meta-grid strong {
+  font-size: var(--type-small);
+}
+
+.episode-panel__head h2,
+.comments__head h2 {
+  font-size: 21px;
+}
+
+.episode-panel__meta,
+.episode-progress {
+  font-size: var(--type-meta);
+}
+
+.episode-tile {
+  min-height: 78px;
+  padding: 9px 10px;
+}
+
+.episode-tile__num {
+  font-size: 16px;
+}
+
+.episode-tile__title {
+  font-size: var(--type-meta);
+  line-height: 1.5;
+}
+
+.episode-tile__date {
+  font-size: var(--type-caption);
+}
+
+.episode-tile__latest {
+  font-size: 9.5px;
+}
+
+.comments__head > span {
+  font-size: var(--type-meta);
+}
+
+.comment-form input {
+  font-size: var(--type-small);
+}
+
+.room-chat__form input,
+.rooms-join input,
+.danmaku-bar input {
+  font-size: var(--type-body);
+}
+
+.comment__top strong {
+  font-size: 12.5px;
+}
+
+.comment__top span {
+  font-size: var(--type-caption);
+}
+
+.comment__body p {
+  font-size: 12.5px;
+}
+
+.comment__like {
+  font-size: var(--type-meta);
+}
+
+.aside-card__head {
+  font-size: 13px;
+}
+
+.aside-card__badge {
+  font-size: 10px;
+}
+
+.aside-progress__ring span {
+  font-size: var(--type-meta);
+}
+
+.aside-progress strong {
+  font-size: 12.5px;
+}
+
+.aside-progress p,
+.aside-empty {
+  font-size: var(--type-meta);
+}
+
+.aside-stats span {
+  font-size: 10px;
+}
+
+.aside-stats strong {
+  font-size: 14px;
+}
+
+.info-list dt {
+  font-size: 11px;
+}
+
+.info-list dd {
+  font-size: 12px;
+}
+
+.share-row {
+  font-size: var(--type-meta);
+}
+
+.related-item strong {
+  font-size: 12px;
+}
+
+.related-item small {
+  font-size: var(--type-caption);
+}
+
+/* ---------- Watch ---------- */
+
+.watch-topbar__tag {
+  font-size: var(--type-meta);
+}
+
+.watch-topbar__date {
+  font-size: 11px;
+}
+
+.media-notice {
+  font-size: 12px;
+}
+
+.player-gate h3 {
+  font-size: var(--type-title-lg);
+}
+
+.player-gate p {
+  font-size: var(--type-small);
+}
+
+.watch-head__eyebrow {
+  font-size: var(--type-caption);
+}
+
+.watch-head h1 {
+  font-size: clamp(24px, 2.4vw, 31px);
+}
+
+.watch-head__jp {
+  font-size: var(--type-small);
+}
+
+.watch-head__meta {
+  font-size: var(--type-meta);
+}
+
+.watch-info__score {
+  font-size: var(--type-title-sm);
+}
+
+.watch-info__stat strong {
+  font-size: var(--type-body);
+}
+
+.watch-info__stat > div span {
+  font-size: 11px;
+}
+
+.watch-info__detail {
+  font-size: var(--type-meta);
+}
+
+.watch-info__text {
+  font-size: var(--type-body);
+  line-height: 1.85;
+}
+
+.watch-info__hint {
+  font-size: 11px;
+}
+
+.watch-eps__head h3 {
+  font-size: var(--type-title);
+}
+
+.watch-eps__head > span {
+  font-size: var(--type-meta);
+}
+
+.watch-eps__list {
+  max-height: min(58vh, 560px);
+}
+
+.watch-ep {
+  padding: 8px 9px;
+}
+
+.watch-ep__num {
+  font-size: 11px;
+}
+
+.watch-ep__body strong {
+  font-size: 13px;
+}
+
+.watch-ep__body small {
+  font-size: var(--type-caption);
+}
+
+.watch-party-mini__live {
+  font-size: 10px;
+}
+
+.watch-party-mini h3 {
+  font-size: var(--type-title);
+}
+
+.watch-party-mini__copy {
+  font-size: 11px;
+}
+
+.watch-tip {
+  font-size: var(--type-caption);
+}
+
+.watch-tip__key {
+  font-size: 9.5px;
+}
+
+.locked-state h3 {
+  font-size: 24px;
+}
+
+.locked-state p {
+  font-size: 13px;
+}
+
+/* ---------- Rooms ---------- */
+
+.room-title-row__main h1 {
+  font-size: clamp(24px, 2.6vw, 32px);
+}
+
+.room-title-row__main p {
+  font-size: var(--type-small);
+}
+
+.room-sync-chip,
+.room-topbar__link,
+.room-topbar__code {
+  font-size: var(--type-meta);
+}
+
+.room-sync-chip em,
+.room-underbar__people span,
+.room-underbar__invite {
+  font-size: var(--type-caption);
+}
+
+.room-underbar__people strong {
+  font-size: var(--type-meta);
+}
+
+.room-underbar__now {
+  font-size: var(--type-meta);
+}
+
+.room-notice {
+  font-size: var(--type-meta);
+}
+
+.player-sync-badge {
+  font-size: var(--type-caption);
+}
+
+.room-chat__head h2 {
+  font-size: var(--type-title);
+}
+
+.room-chat__online,
+.room-chat__pinned {
+  font-size: var(--type-meta);
+}
+
+.chat-message__top strong {
+  font-size: var(--type-meta);
+}
+
+.chat-message__top span {
+  font-size: 10px;
+}
+
+.chat-message__body p {
+  font-size: var(--type-small);
+}
+
+.chat-message.is-system .chat-message__body p {
+  font-size: var(--type-meta);
+}
+
+.room-member strong {
+  font-size: var(--type-meta);
+}
+
+.room-member span {
+  font-size: var(--type-caption);
+}
+
+.sync-metrics span,
+.sync-explainer,
+.sync-role-row {
+  font-size: var(--type-meta);
+}
+
+.room-info-card__head h3 {
+  font-size: var(--type-title-sm);
+}
+
+/* ---------- Calendar / library ---------- */
+
+.week-day__name {
+  font-size: var(--type-meta);
+}
+
+.week-day__count {
+  font-size: var(--type-caption);
+}
+
+.calendar-detail__title small,
+.calendar-detail__title span {
+  font-size: var(--type-meta);
+}
+
+.calendar-item__body strong {
+  font-size: var(--type-small);
+}
+
+.calendar-item__body small,
+.calendar-item__progress,
+.calendar-item__following {
+  font-size: var(--type-caption);
+}
+
+.calendar-empty {
+  font-size: var(--type-meta);
+}
+
+.library-tab span {
+  font-size: var(--type-caption);
+}
+
+/* ---------- Manage ---------- */
+
+.manage-hero__status,
+.manage-hero__pulse,
+.manage-stat > div span,
+.manage-stat strong small {
+  font-size: var(--type-caption);
+}
+
+.magnet-card__engine,
+.magnet-card__hint,
+.magnet-card__foot {
+  font-size: var(--type-meta);
+}
+
+.manage-page .magnet-input input {
+  font-size: var(--type-body);
+}
+
+.scrape-file,
+.scrape-match span,
+.scrape-match small,
+.scrape-confidence small,
+.scrape-empty span {
+  font-size: var(--type-caption);
+}
+
+.task-panel__meta,
+.task-row__top strong,
+.task-row__meta,
+.task-row__percent {
+  font-size: var(--type-meta);
+}
+
+.task-state {
+  font-size: 10px;
+}
+
+.rss-panel__head .btn,
+.rss-panel__review {
+  font-size: var(--type-meta);
+}
+
+.rss-add__row .input,
+.rss-add__options,
+.rss-add__bind .input,
+.rss-review__head,
+.rss-review__search-toggle,
+.rss-review__search-form .input,
+.rss-review__error {
+  font-size: var(--type-meta);
+}
+
+.bangumi-result__body strong,
+.bangumi-result__body span,
+.bangumi-result__rating {
+  font-size: var(--type-meta);
+}
+
+.rss-review__meta strong,
+.rss-review__meta span,
+.rss-review__meta small,
+.rss-review__row .input {
+  font-size: var(--type-meta);
+}
+
+.rss-row__body strong {
+  font-size: var(--type-small);
+}
+
+.rss-row__body span,
+.rss-row__meta,
+.rss-row__meta small,
+.rss-row__status,
+.rss-row__toggle,
+.rss-empty {
+  font-size: var(--type-caption);
+}
+
+.feed-editor__options,
+.feed-delete-text {
+  font-size: var(--type-meta);
+}
+
+.pipeline-step__index {
+  font-size: 10px;
+}
+
+.pipeline-step strong {
+  font-size: var(--type-small);
+}
+
+.pipeline-step p,
+.pipeline-panel__link {
+  font-size: var(--type-meta);
+}
+
+.site-footer__brand span,
+.site-footer__meta {
+  font-size: var(--type-caption);
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 560px) {
+  .section-head__title {
+    font-size: 20px;
+  }
+
+  .resume-card__content h3 {
+    font-size: 15px;
+  }
+
+  .watch-head h1 {
+    font-size: 24px;
+  }
+
+  .detail-title {
+    font-size: 30px;
+  }
+
+  .episode-panel__head h2,
+  .comments__head h2 {
+    font-size: 19px;
+  }
+
+  .detail-synopsis,
+  .watch-info__text {
+    font-size: 13px;
+  }
+
+  .watch-eps__list {
+    max-height: 420px;
+  }
+}

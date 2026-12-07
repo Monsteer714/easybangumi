@@ -7,6 +7,7 @@ import './styles/pages-core.css'
 import './styles/pages-watch.css'
 import './styles/pages-rooms.css'
 import './styles/pages-manage.css'
+import './styles/typography.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

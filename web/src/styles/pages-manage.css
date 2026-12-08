@@ -1686,6 +1686,20 @@
     grid-template-columns: 1fr;
   }
 
+  .library-list__head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .library-tabs {
+    width: 100%;
+  }
+
+  .library-tab {
+    flex: 1;
+    justify-content: center;
+  }
+
   .manage-stats {
     grid-template-columns: 1fr 1fr;
   }

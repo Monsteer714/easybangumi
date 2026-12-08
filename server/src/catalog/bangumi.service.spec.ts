@@ -66,12 +66,17 @@ describe('BangumiService', () => {
     await rm(mediaRoot, { recursive: true, force: true })
   })
 
-  function createService(options?: { existingSlug?: string; coverProcessor?: CoverProcessor }) {
+  function createService(options?: {
+    existingSlug?: string
+    coverProcessor?: CoverProcessor
+    subject?: unknown
+  }) {
+    const subject = options?.subject ?? subjectFixture
     const fetchImpl = vi.fn(
       async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
         const url = requestUrl(input)
         if (url.includes(`/v0/subjects/${SUBJECT_ID}`)) {
-          return jsonResponse(subjectFixture)
+          return jsonResponse(subject)
         }
         if (url.includes('/v0/episodes')) {
           return jsonResponse({
@@ -181,6 +186,18 @@ describe('BangumiService', () => {
 
     const cover = await readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`))
     expect(cover).toEqual(Buffer.from(COVER_BYTES))
+  })
+
+  it('sizes a season from eps instead of a cross-cour total_episodes', async () => {
+    const { service, animeUpsert } = createService({
+      subject: { ...subjectFixture, eps: 13, total_episodes: 27 },
+    })
+
+    await service.syncSubject(SUBJECT_ID)
+
+    expect(animeUpsert.mock.calls[0]?.[0].create).toMatchObject({
+      totalEpisodes: 13,
+    })
   })
 
   it('preserves an existing custom slug across repeated syncs', async () => {

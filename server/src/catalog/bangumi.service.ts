@@ -300,8 +300,11 @@ function mapSubject(
   const airedFromDates = datedEpisodes.filter((episode) => episode.airDate <= today).length
   const hasFutureEpisode = datedEpisodes.some((episode) => episode.airDate > today)
 
+  // `eps` is the episode count of this subject (season/cour). Bangumi's
+  // `total_episodes` can count the whole franchise (for example 27 for a
+  // 13-episode first cour), so it must not size a season-scoped catalog row.
   const declaredTotal =
-    toPositiveInt(subject.total_episodes) ?? toPositiveInt(subject.eps) ?? null
+    toPositiveInt(subject.eps) ?? toPositiveInt(subject.total_episodes) ?? null
   const totalEpisodes =
     declaredTotal === null
       ? mappedEpisodes.length > 0

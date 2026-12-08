@@ -522,6 +522,7 @@ flowchart TD
 
 - 请求必须带可识别的 User-Agent，控制 **≤1 req/s**；所有元数据落库并本地缓存封面，避免每次打开页面回源。
 - 分集数据按 `subject_id + type=0` 拉取，保留 `airdate`；未播出的集数显示“未播出”。
+- `Anime.totalEpisodes` 取 Bangumi `eps`（当前 subject/季的集数），不取 `total_episodes`（可能是跨季/系列总数，例如 `eps=13` 而 `total_episodes=27`）。否则会把第一季的绝对集数误判为“仍在第一季范围内”，重新产生越界 provisional。
 - 排期每天同步一次；追番更新提醒可以在放送日 20:00 检查一次。
 - 封面下载到 `/srv/media/covers/bgm-{bangumiId}.jpg`，下载后立即用 ffmpeg 缩放填充并居中裁剪为 `565×800` JPEG，再写临时文件原子替换；缩放失败只跳过封面，不阻断条目落库。`565` 不能被 JPEG 默认的 4:2:0 色度采样整除，输出显式使用 `-pix_fmt yuvj444p`，否则会得到 `564×800`。历史封面用 `node scripts/normalize-covers.mjs` 回填。
 

@@ -817,14 +817,6 @@
   font-size: 7.5px;
 }
 
-.calendar-item__following {
-  padding: 2px 5px;
-  border-radius: 4px;
-  color: var(--pink-bright);
-  background: rgba(255, 107, 157, 0.08);
-  font-size: 7px;
-}
-
 .calendar-empty {
   grid-column: 1 / -1;
   display: flex;

@@ -26,7 +26,7 @@ function weekDates() {
 }
 
 export function LibraryPage() {
-  const { entries, latestProgress, isFollowed } = useLibrary()
+  const { entries, latestProgress } = useLibrary()
   const { items } = useCatalog()
   const [tab, setTab] = useState<LibraryStatus>('watching')
   const [day, setDay] = useState(todayWeekday())
@@ -37,8 +37,22 @@ export function LibraryPage() {
     () => new Map(items.map((anime) => [anime.slug, anime])),
     [items],
   )
-  const showsForDay = (weekday: number) =>
-    items.filter((anime) => anime.weekday === weekday && anime.status === 'airing')
+  const followedSlugs = useMemo(
+    () =>
+      new Set(
+        entries
+          .filter((entry) => entry.status === 'watching')
+          .map((entry) => entry.slug),
+      ),
+    [entries],
+  )
+  const followedShowsForDay = (weekday: number) =>
+    items.filter(
+      (anime) =>
+        followedSlugs.has(anime.slug) &&
+        anime.weekday === weekday &&
+        anime.status === 'airing',
+    )
 
   useEffect(() => {
     const container = weekRef.current
@@ -62,7 +76,7 @@ export function LibraryPage() {
       return pb - pa
     })
 
-  const todayShows = showsForDay(day)
+  const todayShows = followedShowsForDay(day)
 
   return (
     <div className="page library-page">
@@ -86,7 +100,7 @@ export function LibraryPage() {
         <div className="week-strip" ref={weekRef}>
           {WEEKDAYS.map((label, index) => {
             const weekday = index + 1
-            const shows = showsForDay(weekday)
+            const shows = followedShowsForDay(weekday)
             const active = weekday === day
             return (
               <button
@@ -107,7 +121,7 @@ export function LibraryPage() {
                 </span>
                 <span className="week-day__dots">
                   {shows.slice(0, 4).map((anime) => (
-                    <i key={anime.slug} className={cx(isFollowed(anime.slug) && 'is-followed')} />
+                    <i key={anime.slug} className="is-followed" />
                   ))}
                 </span>
               </button>
@@ -143,7 +157,6 @@ export function LibraryPage() {
                         <Play size={10} fill="currentColor" /> 看到 {episodeLabel(progress.episode)}
                       </span>
                     )}
-                    {isFollowed(anime.slug) && <span className="calendar-item__following">在追</span>}
                   </Link>
                 )
               })

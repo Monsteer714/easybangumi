@@ -669,10 +669,6 @@ body {
   font-size: var(--type-meta);
 }
 
-.library-tab span {
-  font-size: var(--type-caption);
-}
-
 /* ---------- Room cards ---------- */
 
 .room-card__live,

@@ -138,6 +138,10 @@ Implemented:
   sends follow/unfollow/status changes through the API with optimistic updates
   and a reload rollback. Logout restores the untouched pre-login local demo
   cache; anonymous/offline sessions keep using it.
+- `/library` only renders the weekly calendar for `WATCHING` entries. The
+  former collection list and its 在看/想看/已看完 tabs were removed; `WISH` and
+  `DONE` remain writable from anime detail and through `/api/library`, but have
+  no dedicated list view.
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured

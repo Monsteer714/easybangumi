@@ -1,18 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarDays, CheckCircle2, Compass, Heart, Play, Sparkles } from 'lucide-react'
-import { AnimeCard } from '../components/AnimeCard'
+import { CalendarDays, Compass, Play, Sparkles } from 'lucide-react'
 import { Footer } from '../components/Footer'
 import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
-import type { LibraryStatus } from '../types'
 import { cx, episodeLabel, todayWeekday, WEEKDAYS, weekdayLabel } from '../lib/format'
-
-const TABS: Array<{ key: LibraryStatus; label: string }> = [
-  { key: 'watching', label: '追番中' },
-  { key: 'wish', label: '想看' },
-  { key: 'done', label: '已看完' },
-]
 
 function weekDates() {
   const now = new Date()
@@ -28,15 +20,10 @@ function weekDates() {
 export function LibraryPage() {
   const { entries, latestProgress } = useLibrary()
   const { items } = useCatalog()
-  const [tab, setTab] = useState<LibraryStatus>('watching')
   const [day, setDay] = useState(todayWeekday())
   const dates = weekDates()
   const weekRef = useRef<HTMLDivElement>(null)
   const activeDayRef = useRef<HTMLButtonElement>(null)
-  const animeBySlug = useMemo(
-    () => new Map(items.map((anime) => [anime.slug, anime])),
-    [items],
-  )
   const followedSlugs = useMemo(
     () =>
       new Set(
@@ -63,18 +50,6 @@ export function LibraryPage() {
       behavior: 'smooth',
     })
   }, [day])
-
-  const list = entries
-    .filter((entry) => entry.status === tab)
-    .flatMap((entry) => {
-      const anime = animeBySlug.get(entry.slug)
-      return anime ? [{ anime, entry }] : []
-    })
-    .sort((a, b) => {
-      const pa = latestProgress(a.anime.slug)?.updatedAt ?? a.entry.addedAt
-      const pb = latestProgress(b.anime.slug)?.updatedAt ?? b.entry.addedAt
-      return pb - pa
-    })
 
   const todayShows = followedShowsForDay(day)
 
@@ -171,47 +146,6 @@ export function LibraryPage() {
             )}
           </div>
         </div>
-      </section>
-
-      <section className="library-list">
-        <div className="library-list__head">
-          <div>
-            <h2 className="section-head__title">我的收藏</h2>
-          </div>
-          <div className="library-tabs">
-            {TABS.map((item) => {
-              const count = entries.filter((entry) => entry.status === item.key).length
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  className={cx('library-tab', tab === item.key && 'is-active')}
-                  onClick={() => setTab(item.key)}
-                >
-                  {item.label}
-                  <span>{count}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {list.length > 0 ? (
-          <div className="anime-grid anime-grid--library">
-            {list.map(({ anime }) => (
-              <AnimeCard key={anime.slug} anime={anime} />
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state">
-            {tab === 'watching' ? <Play size={24} /> : tab === 'done' ? <CheckCircle2 size={24} /> : <Heart size={24} />}
-            <h3>{tab === 'watching' ? '还没有在追的番' : tab === 'done' ? '还没有看完的番' : '想看清单空空的'}</h3>
-            <p>去番剧库挑一部，从第一话开始。</p>
-            <Link to="/browse" className="btn btn--primary btn--sm">
-              逛番剧库
-            </Link>
-          </div>
-        )}
       </section>
 
       <Footer />

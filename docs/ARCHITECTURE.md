@@ -185,7 +185,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 | `/watch/:slug/:ep` | 播放页 | 自定义播放器、HLS、字幕、选集、断点续播、评论 |
 | `/rooms` | 放映室列表 | 创建房间、邀请码加入、说明 |
 | `/rooms/:id` | 放映室 | 真实播放源、聊天、成员、Socket.IO 同步指标 |
-| `/library` | 我的追番 | 统计、追番日历、在看/想看/已看完 |
+| `/library` | 我的追番 | 追番日历（仅 WATCHING 连载），自动定位到今天 |
 | `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
 
 - **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 仅在 `VITE_DEMO_MODE=true` 时作为演示数据启用。

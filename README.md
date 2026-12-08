@@ -262,7 +262,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 
 ## 架构摘要
 
-完整设计、数据模型、API、同步协议与部署方案见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。核心决策：
+完整设计、数据模型、API、同步协议与部署方案见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。工程现状、成熟度与缺口矩阵见 **[docs/engineering-gaps.md](docs/engineering-gaps.md)**。核心决策：
 
 - **模块化单体 + 独立 Worker**：10 个用户不需要微服务；转码/下载不阻塞 API。
 - **React SPA + NestJS(Fastify) + Prisma + PostgreSQL + Redis/BullMQ**。

@@ -3174,13 +3174,6 @@ export interface components {
         RoomStatus: "OPEN" | "CLOSED";
         /** @enum {string} */
         RoomRole: "HOST" | "CO_HOST" | "GUEST";
-        AuthUser: {
-            id: string;
-            username: string;
-            name: string;
-            /** @enum {string} */
-            role: "ADMIN" | "MEMBER";
-        };
         OkResponse: {
             /** @enum {boolean} */
             ok: true;
@@ -3236,6 +3229,13 @@ export interface components {
                 delayed: number;
                 paused: number;
             };
+        };
+        AuthUser: {
+            id: string;
+            username: string;
+            name: string;
+            /** @enum {string} */
+            role: "ADMIN" | "MEMBER";
         };
         LoginInput: {
             username: string;

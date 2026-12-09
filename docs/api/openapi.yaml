@@ -89,25 +89,6 @@ components:
         - HOST
         - CO_HOST
         - GUEST
-    AuthUser:
-      type: object
-      properties:
-        id:
-          type: string
-        username:
-          type: string
-        name:
-          type: string
-        role:
-          type: string
-          enum:
-            - ADMIN
-            - MEMBER
-      required:
-        - id
-        - username
-        - name
-        - role
     OkResponse:
       type: object
       properties:
@@ -264,6 +245,25 @@ components:
         - acquisition
         - transcode
         - maintenance
+    AuthUser:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          enum:
+            - ADMIN
+            - MEMBER
+      required:
+        - id
+        - username
+        - name
+        - role
     LoginInput:
       type: object
       properties:

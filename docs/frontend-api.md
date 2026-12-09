@@ -40,10 +40,11 @@ registry in `server/contract/`. The flow is:
 
 ```text
 NestJS service return types
-  → server/contract/schemas.ts  (compile-time Wire<T> assertions)
-  → docs/api/openapi.yaml           (server/contract/openapi.ts)
-  → web/src/api/schema.d.ts         (openapi-typescript)
-  → web/src/api/types.ts            (Api* aliases)
+  → server/contract/schemas/<domain>.ts  (compile-time Wire<T> assertions)
+  → server/contract/routes/<domain>.ts   (path registration)
+  → docs/api/openapi.yaml                (server/contract/openapi.ts)
+  → web/src/api/schema.d.ts              (openapi-typescript)
+  → web/src/api/types.ts                 (Api* aliases)
 ```
 
 Commands:

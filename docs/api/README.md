@@ -12,12 +12,17 @@ npm run api:types          # regenerate web/src/api/schema.d.ts
 npm run api:check          # fail when the committed schema is stale
 ```
 
-Source files:
+Source files, split by domain:
 
-- `server/contract/schemas.ts` — Zod response/request schemas. Each response
-  schema is checked against the serialized service return type at compile time.
-- `server/contract/openapi.ts` — path registry, auth scheme, and document
-  metadata.
+- `server/contract/context.ts` — schema registration, `$ref` helpers, auth/error
+  response constants.
+- `server/contract/openapi.ts` — assembles the domain registrars into a document.
+- `server/contract/schemas/common.ts` — `Wire<T>`, `responseSchema<T>()`, enums,
+  error/queue/heartbeat schemas.
+- `server/contract/schemas/<domain>.ts` — response/request schemas for auth,
+  catalog, catalog-admin, library, playback, observability, acquisitions-tasks,
+  acquisitions-rss, rooms, and health.
+- `server/contract/routes/<domain>.ts` — path registration for the same domains.
 - `server/contract/openapi.spec.ts` — controller-route coverage, `$ref`
   resolution, and representative payload parsing.
 - `web/src/api/types.ts` — `Api*` aliases over the generated components plus

@@ -1,13 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  CatalogAnimeSchema,
-  DownloadTaskSchema,
-  LibraryEntrySchema,
-  PlaybackReadySchema,
-  SystemStatusSchema,
-} from './schemas'
+import { CatalogAnimeSchema } from './schemas/catalog'
+import { DownloadTaskSchema } from './schemas/acquisitions-tasks'
+import { LibraryEntrySchema } from './schemas/library'
+import { PlaybackReadySchema } from './schemas/playback'
+import { SystemStatusSchema } from './schemas/observability'
 import { buildOpenApiDocument } from './openapi'
 
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const

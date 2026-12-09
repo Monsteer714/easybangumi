@@ -67,6 +67,8 @@ interface VideoPlayerProps {
 }
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
+const RATE_BOOST = 2
+const RATE_BOOST_HOLD_MS = 350
 const EMPTY_SUBTITLES: ApiSubtitleTrack[] = []
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
@@ -104,6 +106,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const lastEmitRef = useRef(0)
   const hoverRef = useRef(false)
   const lastActivityRef = useRef(0)
+  const rateBoostTimerRef = useRef<number | null>(null)
+  const rateBoostPreviousRef = useRef<number | null>(null)
   const playbackLockedRef = useRef(playbackLocked)
   playbackLockedRef.current = playbackLocked
 
@@ -409,7 +413,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [])
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
+    const resetRateBoost = () => {
+      if (rateBoostTimerRef.current !== null) {
+        window.clearTimeout(rateBoostTimerRef.current)
+        rateBoostTimerRef.current = null
+      }
+      if (rateBoostPreviousRef.current !== null) {
+        const previous = rateBoostPreviousRef.current
+        rateBoostPreviousRef.current = null
+        const currentVideo = videoRef.current
+        if (currentVideo) currentVideo.playbackRate = previous
+      }
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       if (
         target?.tagName === 'INPUT' ||
@@ -432,8 +449,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         else video.pause()
       } else if (event.key === 'ArrowRight') {
         event.preventDefault()
-        if (playbackLockedRef.current) return
-        video.currentTime = clamp(video.currentTime + 5, 0, video.duration || 0)
+        if (playbackLockedRef.current || event.repeat) return
+        if (rateBoostTimerRef.current !== null || rateBoostPreviousRef.current !== null) {
+          return
+        }
+        rateBoostTimerRef.current = window.setTimeout(() => {
+          rateBoostTimerRef.current = null
+          const currentVideo = videoRef.current
+          if (!currentVideo || playbackLockedRef.current) return
+          rateBoostPreviousRef.current = currentVideo.playbackRate
+          currentVideo.playbackRate = RATE_BOOST
+        }, RATE_BOOST_HOLD_MS)
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
         if (playbackLockedRef.current) return
@@ -450,8 +476,45 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         void toggleFullscreen()
       }
     }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowRight') return
+      const timer = rateBoostTimerRef.current
+      if (timer === null && rateBoostPreviousRef.current === null) return
+      event.preventDefault()
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        rateBoostTimerRef.current = null
+        if (!playbackLockedRef.current) {
+          const video = videoRef.current
+          if (video) {
+            video.currentTime = clamp(video.currentTime + 5, 0, video.duration || 0)
+          }
+        }
+        return
+      }
+      const previous = rateBoostPreviousRef.current
+      if (previous === null) return
+      rateBoostPreviousRef.current = null
+      const video = videoRef.current
+      if (video) video.playbackRate = previous
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) resetRateBoost()
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', resetRateBoost)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', resetRateBoost)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      resetRateBoost()
+    }
     // toggleFullscreen 读取的都是 ref，不需要额外依赖。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

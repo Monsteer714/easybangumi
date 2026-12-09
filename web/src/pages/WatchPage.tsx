@@ -37,6 +37,7 @@ import {
   cx,
   episodeLabel,
   formatDate,
+  formatMinutes,
   ratingLabel,
   shortDate,
   weekdayLabel,
@@ -447,7 +448,7 @@ function WatchContent({
               <div className="watch-head__meta">
                 <span>{formatDate(episode.airDate)}</span>
                 <span>·</span>
-                <span>{episode.duration / 60} 分钟</span>
+                <span>{formatMinutes(episode.duration)}</span>
                 <span>·</span>
                 <Link to={`/browse?genre=${encodeURIComponent(anime.genres[0] ?? '')}`}>
                   {anime.genres.slice(0, 2).join(' / ')}

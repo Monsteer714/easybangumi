@@ -119,6 +119,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [volume, setVolume] = useState(0.9)
   const [muted, setMuted] = useState(false)
   const [rate, setRate] = useState(1)
+  const [rateBoostActive, setRateBoostActive] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [focusWithin, setFocusWithin] = useState(false)
   const [activity, setActivity] = useState(0)
@@ -423,6 +424,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         rateBoostPreviousRef.current = null
         const currentVideo = videoRef.current
         if (currentVideo) currentVideo.playbackRate = previous
+        setRateBoostActive(false)
       }
     }
 
@@ -459,6 +461,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           if (!currentVideo || playbackLockedRef.current) return
           rateBoostPreviousRef.current = currentVideo.playbackRate
           currentVideo.playbackRate = RATE_BOOST
+          setRateBoostActive(true)
         }, RATE_BOOST_HOLD_MS)
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
@@ -498,6 +501,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       rateBoostPreviousRef.current = null
       const video = videoRef.current
       if (video) video.playbackRate = previous
+      setRateBoostActive(false)
     }
 
     const onVisibilityChange = () => {
@@ -684,6 +688,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         <div className={cx('player__top', !showControls && 'is-faded')}>
           <div className="player__top-left">{syncBadge}</div>
           {sourceLabel && <span className="player__source">{sourceLabel}</span>}
+        </div>
+      )}
+
+      {rateBoostActive && (
+        <div className="player__rate-boost" role="status" aria-live="polite">
+          2x 倍速
         </div>
       )}
 

@@ -20,6 +20,6 @@
     "noFallthroughCasesInSwitch": true,
     "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "prisma/**/*.ts", "vitest.config.mts"],
+  "include": ["src/**/*.ts", "contract/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "prisma/**/*.ts", "vitest.config.mts"],
   "exclude": ["node_modules", "dist"]
 }

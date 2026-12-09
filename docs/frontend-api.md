@@ -18,7 +18,10 @@ document records the incremental integration plan and the phase contracts.
 - `web/src/api/client.ts` — one fetch wrapper with same-origin credentials,
   JSON encoding, query serialization, normalized `ApiError`, and empty-body
   handling.
-- `web/src/api/types.ts` — response types matching the NestJS controllers.
+- `web/src/api/schema.d.ts` — generated from `docs/api/openapi.yaml`; do not edit.
+- `web/src/api/types.ts` — re-exports the generated schema components under the
+  existing `Api*` names and keeps Socket.IO event payloads that are not part of
+  the HTTP contract.
 - `web/src/api/catalog.ts` — public catalog reads.
 - `web/src/api/auth.ts` — login, logout, register, and current user.
 - `web/src/api/library.ts` — library entries, continue watching, stats, and
@@ -29,6 +32,49 @@ document records the incremental integration plan and the phase contracts.
 
 Phase 0 does not change a page, route, or data shape. The modules are the
 surface that phase 1 imports.
+
+## OpenAPI contract and generated types
+
+The HTTP contract has one source of truth: the Zod response schemas and route
+registry in `server/contract/`. The flow is:
+
+```text
+NestJS service return types
+  → server/contract/schemas.ts  (compile-time Wire<T> assertions)
+  → docs/api/openapi.yaml           (server/contract/openapi.ts)
+  → web/src/api/schema.d.ts         (openapi-typescript)
+  → web/src/api/types.ts            (Api* aliases)
+```
+
+Commands:
+
+```sh
+# server/
+npm run openapi:generate   # write docs/api/openapi.yaml
+npm run openapi:check      # fail if the committed YAML is stale
+
+# web/
+npm run api:types         # regenerate web/src/api/schema.d.ts
+npm run api:check         # fail if the committed schema is stale
+```
+
+`openapi.spec.ts` parses the controller decorators and asserts that every HTTP
+route is registered in the OpenAPI document, and that every `$ref` resolves.
+`responseSchema<T>()` makes each response schema assignable to the serialized
+service return type (`Date`/`BigInt` become strings on the wire), so a service
+field rename fails `npm run typecheck` before the spec can drift.
+
+Limits:
+
+- The document covers HTTP only. Socket.IO room events stay hand-written in
+  `types.ts`.
+- The compile-time link covers controller return shapes, not runtime
+  serialization. Real Postgres/Redis request/response contract tests are still
+  pending.
+- `types.ts` is a compile-time boundary. `apiFetch<T>` still casts parsed JSON;
+  it does not validate every response at runtime.
+- CI must run `openapi:check`, `api:check`, `typecheck`, and tests; until then
+  the drift check is manual.
 
 ## Base URL and auth
 
@@ -266,8 +312,9 @@ Remaining:
 
 ## Non-goals and limits
 
-- No generated OpenAPI client; the controllers are the source of truth and the
-  types are maintained beside the frontend modules.
+- No generated fetch client; the thin `apiFetch` wrapper remains. Types are
+  generated from OpenAPI, but request/response bodies are not validated at
+  runtime.
 - No offline cache or background sync in these phases.
 - No CSRF token: the session cookie is HttpOnly and SameSite=Lax, and mutating
   requests are same-origin JSON. A future cross-site deployment must revisit

@@ -8,13 +8,13 @@ import type {
   ApiCreateFeedInput,
   ApiCreateMagnetInput,
   ApiDeleteTaskResult,
-  ApiDownloadTask,
   ApiRssFeed,
-  ApiRssItem,
+  ApiRssItemBindResult,
   ApiRssItemList,
   ApiRssSyncJob,
   ApiRssSyncQueued,
   ApiSystemStatus,
+  ApiTask,
   ApiTaskControlResult,
   ApiTaskList,
   ApiTaskState,
@@ -37,16 +37,16 @@ export function listTasks(
 export function createMagnet(
   input: ApiCreateMagnetInput,
   signal?: AbortSignal,
-): Promise<ApiDownloadTask> {
-  return apiFetch<ApiDownloadTask>('/admin/acquisitions', {
+): Promise<ApiTask> {
+  return apiFetch<ApiTask>('/admin/acquisitions', {
     method: 'POST',
     json: input,
     signal,
   })
 }
 
-export function retryTask(id: string, signal?: AbortSignal): Promise<ApiDownloadTask> {
-  return apiFetch<ApiDownloadTask>(`/admin/tasks/${encodeURIComponent(id)}/retry`, {
+export function retryTask(id: string, signal?: AbortSignal): Promise<ApiTask> {
+  return apiFetch<ApiTask>(`/admin/tasks/${encodeURIComponent(id)}/retry`, {
     method: 'POST',
     signal,
   })
@@ -83,8 +83,8 @@ export function confirmMatch(
   id: string,
   input: ApiConfirmMatchInput,
   signal?: AbortSignal,
-): Promise<ApiDownloadTask> {
-  return apiFetch<ApiDownloadTask>(
+): Promise<ApiTask> {
+  return apiFetch<ApiTask>(
     `/admin/tasks/${encodeURIComponent(id)}/confirm`,
     { method: 'POST', json: input, signal },
   )
@@ -153,8 +153,8 @@ export function bindRssItem(
   id: string,
   input: ApiBindRssItemInput,
   signal?: AbortSignal,
-): Promise<{ item: ApiRssItem; task: ApiDownloadTask }> {
-  return apiFetch<{ item: ApiRssItem; task: ApiDownloadTask }>(
+): Promise<ApiRssItemBindResult> {
+  return apiFetch<ApiRssItemBindResult>(
     `/admin/rss/items/${encodeURIComponent(id)}/bind`,
     { method: 'POST', json: input, signal },
   )
@@ -163,8 +163,8 @@ export function bindRssItem(
 export function ignoreRssItem(
   id: string,
   signal?: AbortSignal,
-): Promise<{ id: string; deleted: true }> {
-  return apiFetch<{ id: string; deleted: true }>(
+): Promise<ApiDeleteTaskResult> {
+  return apiFetch<ApiDeleteTaskResult>(
     `/admin/rss/items/${encodeURIComponent(id)}`,
     { method: 'DELETE', signal },
   )

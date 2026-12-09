@@ -464,6 +464,13 @@ model RoomMessage {
 | POST | `/api/admin/feeds/sync` | 手动同步 RSS |
 | GET | `/api/admin/stats` | 任务/订阅统计 |
 
+HTTP 契约由 `server/contract/` 生成到 `docs/api/openapi.yaml`，前端类型由
+`web/src/api/schema.d.ts` 生成并经 `web/src/api/types.ts` 复用。`server/` 的
+`openapi:check` 和 `web/` 的 `api:check` 用于检测生成物是否过期；契约测试会
+解析 controller 装饰器，确保每个 HTTP 路由都注册在 OpenAPI 文档中。Socket.IO
+事件不在 OpenAPI 范围内，仍由 `web/src/api/types.ts` 手写。当前尚未把这些
+检查接入 CI，也尚未用真实 Postgres/Redis 请求校验每个响应的运行时形状。
+
 媒体路径：
 
 - `/media/hls/{animeId}/{episodeId}/master.m3u8`

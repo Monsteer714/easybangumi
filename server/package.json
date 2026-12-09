@@ -16,6 +16,8 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:push": "prisma db push",
     "prisma:seed": "tsx prisma/seed.ts",
+    "openapi:generate": "tsx scripts/generate-openapi.ts",
+    "openapi:check": "tsx scripts/generate-openapi.ts --check",
     "setup": "npm run prisma:generate && npm run prisma:deploy && npm run prisma:seed"
   },
   "engines": {
@@ -45,6 +47,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@asteasolutions/zod-to-openapi": "^7.3.4",
     "@nestjs/cli": "^12.0.0",
     "@nestjs/testing": "^12.6.3",
     "@types/node": "^24.10.1",
@@ -52,6 +55,7 @@
     "socket.io-client": "^4.8.4",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }

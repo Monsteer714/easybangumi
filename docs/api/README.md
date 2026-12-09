@@ -29,6 +29,6 @@ Source files, split by domain:
   Socket.IO event payloads.
 
 Limits: HTTP only (Socket.IO is hand-written), and the generated shapes are not
-yet validated against a live Postgres/Redis API. Run `openapi:check` and
-`api:check` after changing any controller, DTO, service return shape, or contract
-schema.
+yet validated against a live Postgres/Redis API. CI runs `openapi:check` and
+`api:check` in `.github/workflows/ci.yml`; run the same commands locally after
+changing any controller, DTO, service return shape, or contract schema.

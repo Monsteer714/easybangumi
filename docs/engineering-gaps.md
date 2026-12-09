@@ -23,7 +23,7 @@
 | 播放回归 | 冰之城墙 S2E10、药屋少女 S3E8/E9：`200`，Range `206` |
 | 数据库不变量 | `airedEpisodes > totalEpisodes` 为 0；越界 provisional 为 0 |
 | `npm audit --omit=dev`（server） | 当时未报告生产依赖漏洞 |
-| 仓库结构检查 | 无 `.github/workflows`；web 无 test script；无 ESLint/Prettier 配置；无 LICENSE/CHANGELOG/CONTRIBUTING/SECURITY；已有 OpenAPI 生成契约和前端生成类型 |
+| 仓库结构检查 | 已有 `.github/workflows/ci.yml`（server openapi:check/typecheck/test/build，web api:check/typecheck/build）；web 无 test script；无 ESLint/Prettier 配置；无 LICENSE/CHANGELOG/CONTRIBUTING/SECURITY；已有 OpenAPI 生成契约和前端生成类型 |
 
 未执行，不能视为已验证：
 
@@ -55,7 +55,7 @@
 | 后端代码质量 | L2 | L3 | strict TS、491 测试；缺少 lint/coverage/真实依赖集成测试 |
 | 前端代码质量 | L1 | L3 | 只有 typecheck/build；无组件测试、无 Error Boundary |
 | 测试体系 | L1–L2 | L3 | 单元测试强，E2E/集成/前端/可访问性缺失 |
-| CI/CD | L0 | L3 | 无远端流水线，全部依赖本地执行 |
+| CI/CD | L1 | L3 | 有 PR/push 的 contract/typecheck/test/build；无集成/E2E/发布流水线 |
 | 部署 | L1 | L3 | Compose/Caddy 配置存在，完整运行和 TLS 未验证 |
 | 可观测性 | L1 | L3 | health、status、heartbeat 有；无 metrics/日志聚合/追踪 |
 | 告警与守护 | L0 | L3 | 无 uptime 告警、无进程守护；已有 API 挂起事件 |
@@ -75,6 +75,7 @@
 - **提交审查**：独立 `commit-reviewer` + Git hooks，findings 阻断提交；比一般个人项目严格。
 - **基础安全**：Session/Admin Guard、SSRF 防护、Helmet、SameSite Cookie、Secure Cookie 生产校验、非 root 容器。
 - **基础运维接口**：`/api/health`、`/api/admin/system/status`、worker heartbeat、队列计数、任务停滞/超时计数。
+- **基础 CI**：PR/push 自动执行 OpenAPI 生成物校验、前后端 typecheck、后端测试和 build；集成/E2E/nightly 尚未加入。
 - **部署骨架**：多阶段 Dockerfile、Postgres/Redis healthcheck、API healthcheck、Caddy 配置、Prisma migrations。
 
 ## 4. 缺口矩阵
@@ -111,7 +112,7 @@
 
 | ID | 现状（证据） | 缺口/风险 | 影响 | 优先级 | 下一步与验收 |
 | --- | --- | --- | --- | --- | --- |
-| CI-01 | 无 `.github/workflows` | push/PR 不自动执行 typecheck、test、build、迁移检查 | 坏提交可直接进入 main；“测试通过”只代表本机 | P0 | GitHub Actions：install → typecheck → test → build → prisma validate → Docker build |
+| CI-01 | 有 `.github/workflows/ci.yml`：server `openapi:check → prisma generate → typecheck → test → build`，web `api:check → typecheck → build` | 无 Postgres/Redis 集成测试、Docker build、夜间 external/E2E；无 required check 配置记录 | 代码和契约回归已自动阻断；环境/真实链路回归仍靠人工 | P1 | 增加集成测试、Docker build、nightly；把 job 设为 required checks |
 | CI-02 | 只有本地 compose 配置 | 无 staging 环境 | 无法在接近生产的环境做发布前验证 | P0 | 建 staging compose/Caddy，跑完整 smoke 后再发布 |
 | CI-03 | 无镜像构建/扫描流水线 | 镜像是否可复现、是否有漏洞未自动检查 | 供应链风险 | P1 | CI 构建镜像、tag、可选 Trivy/Grype 扫描 |
 | CI-04 | commit 审查是本地 gate | 只覆盖 OpenCode shell 提交，可被 `--no-verify` 或未安装 hooks 的 checkout 绕过 | 不能当作组织级强制审查 | P1 | CI 上补 required checks；理解并记录 gate 边界 |
@@ -195,7 +196,7 @@ P1（上线后 1–2 个迭代）：
 - PostgreSQL/Redis 集成测试
 - coverage 基线 + 阈值
 - ESLint/Prettier
-- OpenAPI 生成物 CI 校验 + 运行时契约测试
+- 运行时 API 契约测试（OpenAPI 生成物校验已进 CI）
 - 登录限流、审计日志
 - 依赖/secret 扫描、SBOM
 - staging 真实 qBittorrent/Bangumi 闭环

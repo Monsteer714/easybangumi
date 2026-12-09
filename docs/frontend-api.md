@@ -74,8 +74,8 @@ Limits:
   pending.
 - `types.ts` is a compile-time boundary. `apiFetch<T>` still casts parsed JSON;
   it does not validate every response at runtime.
-- CI must run `openapi:check`, `api:check`, `typecheck`, and tests; until then
-  the drift check is manual.
+- CI runs `openapi:check` and `api:check` in `.github/workflows/ci.yml`.
+  Integration tests against a live Postgres/Redis API are still pending.
 
 ## Base URL and auth
 

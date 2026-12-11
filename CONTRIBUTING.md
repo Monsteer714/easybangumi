@@ -10,17 +10,6 @@ EasyBangumi 是一个私人自托管的追番、下载、转码和同步放映�
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — API、Worker、数据模型和部署
 - [AGENTS.md](./AGENTS.md) — 自动化 agent 的仓库规则
 
-## 项目边界
-
-除非维护者明确同意，以下内容不在范围内：
-
-- 单档 HLS；不做多码率、ABR、质量切换或按会话转码
-- 文本字幕转 WebVTT；ASS/SSA 特效简化为纯文本，不做 JASSUB/libass 渲染
-- 忽略 PGS/VobSub 等图形字幕；不做 OCR 或烧录
-- 不做弹幕后端
-
-提交前请确认改动没有顺带引入相邻重构、无关格式化或新的生产依赖。
-
 ## 本地开发
 
 要求 Node.js 20.19+（推荐 22 LTS）和 npm。

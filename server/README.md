@@ -100,7 +100,7 @@ these values from `.env`:
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Seeded admin account. |
 | `MEDIA_ROOT` | Media root; defaults to `./storage` relative to the process working directory. Compose uses `/srv/media`. |
 | `DOWNLOAD_ROOT` | Completed download root for the worker. Compose uses the shared `/downloads` volume. |
-| `WEB_ORIGIN` | Allowed browser origin; set this to the URL users open. |
+| `WEB_ORIGIN` | Allowed browser origins; comma-separated when more than one origin is used (for example a local dev URL and a tunnel URL). |
 | `TRUST_PROXY` | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers. |
 | `COOKIE_SECURE` | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`. |
 | `QBITTORRENT_*` | qBittorrent WebAPI URL and credentials. |

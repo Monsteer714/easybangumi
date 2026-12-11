@@ -75,7 +75,9 @@ function readSessionToken(cookieHeader: string | string[] | undefined): string |
 @WebSocketGateway({
   namespace: '/rooms',
   cors: {
-    origin: env.WEB_ORIGIN,
+    origin: env.WEB_ORIGIN.split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0),
     credentials: true,
   },
 })

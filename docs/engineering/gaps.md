@@ -24,7 +24,7 @@
 | 播放回归 | 冰之城墙 S2E10、药屋少女 S3E8/E9：`200`，Range `206` |
 | 数据库不变量 | `airedEpisodes > totalEpisodes` 为 0；越界 provisional 为 0 |
 | `npm audit --omit=dev`（server） | 当时未报告生产依赖漏洞 |
-| 仓库结构检查 | 已有 `.github/workflows/ci.yml`（server openapi:check/typecheck/test/build，web api:check/typecheck/build）；web 无 test script；无 ESLint/Prettier 配置；无 LICENSE/CHANGELOG/CONTRIBUTING/SECURITY；已有 OpenAPI 生成契约和前端生成类型 |
+| 仓库结构检查 | 已有 `.github/workflows/ci.yml`（server openapi:check/typecheck/test/build，web api:check/typecheck/build）和 `CONTRIBUTING.md`/PR 模板；`main` 已启用 branch protection；web 无 test script；无 ESLint/Prettier 配置；无 LICENSE/CHANGELOG/SECURITY；已有 OpenAPI 生成契约和前端生成类型 |
 
 未执行，不能视为已验证：
 
@@ -63,7 +63,7 @@
 | 安全 | L1–L2 | L3 | 认证/守卫/SSRF/Helmet 有；无限流、审计、依赖/secret 扫描 |
 | 数据与备份 | L0–L1 | L3 | Prisma migrations 有；无备份恢复、无保留/清理策略 |
 | 发布与版本 | L1 | L3 | commit 审查有；无 semver/CHANGELOG/回滚/发布清单 |
-| 文档与协作 | L2 | L3 | 技术文档强；缺 LICENSE/CONTRIBUTING/SECURITY/issue 模板/ADR |
+| 文档与协作 | L2 | L3 | 技术文档和贡献指南强；缺 LICENSE/SECURITY/issue 模板/ADR |
 | 可访问性与兼容性 | L1 | L3 | 手工看过 390/1440；无自动化 a11y、无跨浏览器矩阵 |
 | 性能与容量 | L0–L1 | L3 | 有带宽估算；无压测、无队列/转码容量基准 |
 
@@ -76,7 +76,7 @@
 - **提交审查**：独立 `commit-reviewer` + Git hooks，findings 阻断提交；比一般个人项目严格。
 - **基础安全**：Session/Admin Guard、SSRF 防护、Helmet、SameSite Cookie、Secure Cookie 生产校验、非 root 容器。
 - **基础运维接口**：`/api/health`、`/api/admin/system/status`、worker heartbeat、队列计数、任务停滞/超时计数。
-- **基础 CI**：PR/push 自动执行 OpenAPI 生成物校验、前后端 typecheck、后端测试和 build；集成/E2E/nightly 尚未加入。
+- **基础 CI**：PR/push 自动执行 OpenAPI 生成物校验、前后端 typecheck、后端测试和 build；`main` 已要求 PR、required checks 和 squash-only 合并；集成/E2E/nightly 尚未加入。
 - **部署骨架**：多阶段 Dockerfile、Postgres/Redis healthcheck、API healthcheck、Caddy 配置、Prisma migrations。
 
 ## 4. 缺口矩阵
@@ -93,7 +93,7 @@
 | --- | --- | --- | --- | --- | --- |
 | DOC-01 | 需求边界、架构、解析器、API 文档齐全 | 无 ADR，关键决策只存在于长文档和提交历史 | 后续变更难以追溯“为什么这样设计” | P2 | 新增 `docs/adr/`，每个高风险决策一篇 ADR |
 | DOC-02 | OpenAPI 由 `server/contract/` 生成，前端类型由 `web/src/api/schema.d.ts` 生成 | 生成物未接入 CI；未用真实 API 响应做运行时契约校验；Socket.IO 事件仍手写 | 后端字段改名会在 typecheck/生成阶段暴露，但运行时序列化和异步事件仍可能漂移 | P1 | CI 执行 `openapi:check`/`api:check`；增加 Postgres/Redis API 契约测试 |
-| DOC-03 | 无 LICENSE、CHANGELOG、CONTRIBUTING、SECURITY | 协作、发布、漏洞报告没有标准入口 | 外部贡献/审计/发布不可复用 | P2 | 补齐这些根文件；发布流程写入 CONTRIBUTING |
+| DOC-03 | `CONTRIBUTING.md` 和 PR 模板已加入；仍无 LICENSE、CHANGELOG、SECURITY | 发布、许可和漏洞报告没有标准入口 | 外部贡献/审计/发布仍不可复用 | P2 | 补 LICENSE/CHANGELOG/SECURITY；issue 模板和发布流程后续补齐 |
 | DOC-04 | 需求文档有边界，但没有需求 ID 到测试的映射 | 无法证明每条需求被覆盖 | 回归时不知道哪些测试对应哪些需求 | P2 | 在需求文档加 ID，测试标题/文件引用需求 ID |
 | DOC-05 | 有安全实现，但无威胁模型 | 媒体鉴权、管理员权限、RSS/磁力输入的信任边界未成文 | 安全评审依赖个人经验 | P2 | 新增 threat model：资产、入口、信任边界、缓解措施 |
 
@@ -113,7 +113,7 @@
 
 | ID | 现状（证据） | 缺口/风险 | 影响 | 优先级 | 下一步与验收 |
 | --- | --- | --- | --- | --- | --- |
-| CI-01 | 有 `.github/workflows/ci.yml`：server `openapi:check → prisma generate → typecheck → test → build`，web `api:check → typecheck → build` | 无 Postgres/Redis 集成测试、Docker build、夜间 external/E2E；无 required check 配置记录 | 代码和契约回归已自动阻断；环境/真实链路回归仍靠人工 | P1 | 增加集成测试、Docker build、nightly；把 job 设为 required checks |
+| CI-01 | 有 `.github/workflows/ci.yml`：server `openapi:check → prisma generate → typecheck → test → build`，web `api:check → typecheck → build`；`main` 已启用 branch protection、required checks 和 squash-only 合并 | 无 Postgres/Redis 集成测试、Docker build、夜间 external/E2E | 代码和契约回归已自动阻断；环境/真实链路回归仍靠人工 | P1 | 增加集成测试、Docker build、nightly；继续补前端测试和覆盖率 |
 | CI-02 | 只有本地 compose 配置 | 无 staging 环境 | 无法在接近生产的环境做发布前验证 | P0 | 建 staging compose/Caddy，跑完整 smoke 后再发布 |
 | CI-03 | 无镜像构建/扫描流水线 | 镜像是否可复现、是否有漏洞未自动检查 | 供应链风险 | P1 | CI 构建镜像、tag、可选 Trivy/Grype 扫描 |
 | CI-04 | commit 审查是本地 gate | 只覆盖 OpenCode shell 提交，可被 `--no-verify` 或未安装 hooks 的 checkout 绕过 | 不能当作组织级强制审查 | P1 | CI 上补 required checks；理解并记录 gate 边界 |
@@ -208,7 +208,7 @@ P1（上线后 1–2 个迭代）：
 
 P2（成熟度提升）：
 
-- ADR、威胁模型、LICENSE/CONTRIBUTING/SECURITY
+- ADR、威胁模型、LICENSE/SECURITY
 - axe/跨浏览器/视觉回归
 - 压测与容量基线
 - 多 worker 外部锁

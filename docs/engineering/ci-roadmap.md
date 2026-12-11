@@ -38,10 +38,10 @@ Web
 - OpenAPI 生成物和前端生成类型的漂移检查
 - controller 路由覆盖、`$ref` 解析、代表性 payload 解析
 - 后端单测和前后端构建
+- `main` 的 branch protection、required checks、squash-only 合并
 
 关键限制：
 
-- `main` 当前没有 branch protection，CI 不是强制合并门槛。
 - 测试以 mock Prisma/Redis/网络为主，没有真实数据库和队列。
 - 没有前端测试、lint、coverage、E2E、Docker、安全扫描和发布流水线。
 
@@ -49,7 +49,7 @@ Web
 
 | ID | 内容 | 验收标准 | 状态 |
 | --- | --- | --- | --- |
-| P0-1 | 开启 branch protection | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main` | Planned |
+| P0-1 | 开启 branch protection | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main`；只允许 Squash and merge | Done |
 | P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库；覆盖 health、auth、catalog、library、playback、admin 关键路径；测试间隔离或回滚 | Planned |
 | P0-3 | 前端测试 | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务映射；`web` 有 `npm test` 并进入 CI | Planned |
 | P0-4 | ESLint / Prettier | 前后端有 lint/format 配置；CI 执行 `lint` 和 `format:check`；失败阻断 | Planned |
@@ -57,17 +57,16 @@ Web
 
 ### P0-1 补充
 
-需要同时完成：
+已启用：
 
-- 在 GitHub 仓库设置中启用 branch protection / ruleset。
-- 如果用 merge queue，启用 `merge_group` 并确认 required checks 在 merge group 中生效。
-- 直接 push `main` 的权限收紧到管理员或关闭。
+- 要求 PR；单人项目 required approvals 为 0
+- required checks：`Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`
+- 分支必须基于最新 `main`
+- 禁止 force push 和删除 `main`
+- 管理员也不能绕过
+- 仓库只允许 Squash and merge；合并后删除分支
 
-验收命令：
-
-```sh
-gh api repos/<owner>/<repo>/branches/main/protection
-```
+如果以后接入 merge queue，需要同时启用 `merge_group` 并确认 required checks 在 merge group 中生效。
 
 ### P0-2 补充
 

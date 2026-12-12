@@ -186,7 +186,8 @@ Implemented:
   and a reload rollback. Logout restores the untouched pre-login local demo
   cache; anonymous/offline sessions keep using it.
 - `/library` keeps the 在看/想看/已看完 list and its tabs, but no longer renders
-  the “我的收藏” heading.
+  the “我的收藏” heading. An unfollowed card stays in the current tab until a tab
+  switch, navigation away, or page reload; a local/server source change clears it.
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured

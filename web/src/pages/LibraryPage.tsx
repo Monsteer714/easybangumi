@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, CheckCircle2, Compass, Heart, Play, Sparkles } from 'lucide-react'
 import { AnimeCard } from '../components/AnimeCard'
 import { Footer } from '../components/Footer'
 import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
-import type { LibraryStatus } from '../types'
+import type { LibraryEntry, LibraryStatus } from '../types'
 import { cx, episodeLabel, todayWeekday, WEEKDAYS, weekdayLabel } from '../lib/format'
 
 const TABS: Array<{ key: LibraryStatus; label: string }> = [
@@ -26,9 +26,12 @@ function weekDates() {
 }
 
 export function LibraryPage() {
-  const { entries, latestProgress } = useLibrary()
+  const { entries, entriesSource, latestProgress } = useLibrary()
   const { items } = useCatalog()
   const [tab, setTab] = useState<LibraryStatus>('watching')
+  const [lingeringEntries, setLingeringEntries] = useState<LibraryEntry[]>([])
+  const previousEntriesRef = useRef(entries)
+  const previousSourceRef = useRef(entriesSource)
   const [day, setDay] = useState(todayWeekday())
   const dates = weekDates()
   const weekRef = useRef<HTMLDivElement>(null)
@@ -54,6 +57,43 @@ export function LibraryPage() {
         anime.status === 'airing',
     )
 
+  // Unfollowing removes the entry from the shared library immediately. Keep
+  // only the removed cards in the current tab until the user switches tabs or
+  // reloads. A snapshot of all entries would keep a previous session's covers
+  // visible after logout, so track removed entries separately.
+  useLayoutEffect(() => {
+    const previous = previousEntriesRef.current
+    const sourceChanged = previousSourceRef.current !== entriesSource
+    previousSourceRef.current = entriesSource
+    previousEntriesRef.current = entries
+    if (sourceChanged) {
+      // A local/server switch replaces the whole library; do not treat that
+      // replacement, or a logout, as a user unfollow.
+      setLingeringEntries([])
+      return
+    }
+    const current = new Set(entries.map((entry) => entry.slug))
+    const removed = previous.filter((entry) => !current.has(entry.slug))
+    if (removed.length === 0) return
+    setLingeringEntries((existing) => {
+      const merged = new Map(existing.map((entry) => [entry.slug, entry]))
+      for (const entry of removed) merged.set(entry.slug, entry)
+      return [...merged.values()]
+    })
+  }, [entries, entriesSource])
+
+  useLayoutEffect(() => {
+    setLingeringEntries([])
+  }, [tab])
+
+  const visibleEntries = useMemo(() => {
+    const merged = new Map(entries.map((entry) => [entry.slug, entry]))
+    for (const entry of lingeringEntries) {
+      if (!merged.has(entry.slug)) merged.set(entry.slug, entry)
+    }
+    return [...merged.values()]
+  }, [entries, lingeringEntries])
+
   useEffect(() => {
     const container = weekRef.current
     const active = activeDayRef.current
@@ -64,7 +104,7 @@ export function LibraryPage() {
     })
   }, [day])
 
-  const list = entries
+  const list = visibleEntries
     .filter((entry) => entry.status === tab)
     .flatMap((entry) => {
       const anime = animeBySlug.get(entry.slug)
@@ -177,7 +217,7 @@ export function LibraryPage() {
         <div className="library-list__head">
           <div className="library-tabs">
             {TABS.map((item) => {
-              const count = entries.filter((entry) => entry.status === item.key).length
+              const count = visibleEntries.filter((entry) => entry.status === item.key).length
               return (
                 <button
                   key={item.key}

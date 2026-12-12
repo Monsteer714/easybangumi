@@ -248,6 +248,7 @@
 }
 
 .anime-card__follow {
+  position: relative;
   display: grid;
   place-items: center;
   width: 34px;
@@ -273,6 +274,22 @@
 
 .anime-card__follow.is-followed {
   color: var(--pink-bright);
+}
+
+.anime-card__follow-plus {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border: 1px solid rgba(12, 14, 20, 0.8);
+  border-radius: 50%;
+  color: #240b14;
+  background: var(--pink-bright);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 .anime-card__progress {

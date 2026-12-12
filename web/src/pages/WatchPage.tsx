@@ -450,9 +450,11 @@ function WatchContent({
                 <span>·</span>
                 <span>{formatMinutes(episode.duration)}</span>
                 <span>·</span>
-                <Link to={`/browse?genre=${encodeURIComponent(anime.genres[0] ?? '')}`}>
-                  {anime.genres.slice(0, 2).join(' / ')}
-                </Link>
+                {anime.genres[0] && (
+                  <Link to={`/browse?q=${encodeURIComponent(anime.genres[0])}`}>
+                    {anime.genres.slice(0, 2).join(' / ')}
+                  </Link>
+                )}
               </div>
             </div>
             <div className="watch-head__actions">

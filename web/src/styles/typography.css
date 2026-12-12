@@ -259,10 +259,6 @@ body {
   font-size: var(--type-body);
 }
 
-.browse-sort select {
-  font-size: var(--type-small);
-}
-
 /* ---------- Anime detail ---------- */
 
 .detail-info__top {

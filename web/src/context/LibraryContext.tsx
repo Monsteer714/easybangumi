@@ -118,6 +118,7 @@ interface LibraryStats {
 
 interface LibraryContextValue {
   entries: LibraryEntry[]
+  entriesSource: 'local' | 'server'
   progress: ProgressEntry[]
   stats: LibraryStats
   entryFor: (slug: string) => LibraryEntry | undefined
@@ -416,6 +417,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const value = useMemo<LibraryContextValue>(
     () => ({
       entries,
+      entriesSource,
       progress,
       stats,
       entryFor,
@@ -429,6 +431,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     }),
     [
       entries,
+      entriesSource,
       progress,
       stats,
       entryFor,

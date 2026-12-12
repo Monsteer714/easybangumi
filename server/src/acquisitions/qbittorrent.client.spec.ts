@@ -107,6 +107,21 @@ describe('QbittorrentService torrent sources', () => {
     expect(form.get('torrents')).toBeInstanceOf(Blob)
   })
 
+  it('treats a missing torrent as already deleted', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('', { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      new QbittorrentService().deleteTorrent('a'.repeat(40)),
+    ).resolves.toBeUndefined()
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      'http://qb.local:8080/api/v2/torrents/delete',
+    )
+  })
+
   it('rejects an HTML response instead of uploading it', async () => {
     fetchPublicHttpBufferMock.mockResolvedValue({
       url: 'https://mikanani.me/Download/test.torrent',

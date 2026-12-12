@@ -43,6 +43,10 @@ export interface JobsPort {
   enqueueTranscode(taskId: string, episodeId: string, sourcePath: string): Promise<void>
   enqueueRssSync(feedId?: string, limit?: number): Promise<string>
   getRssSyncJob(jobId: string): Promise<RssSyncJobInfo | null>
+  cancelTask(taskId: string): Promise<void>
+  clearTaskCancellation(taskId: string): Promise<void>
+  isTaskCancelled(taskId: string): Promise<boolean>
+  getCancelledTaskIds(taskIds: string[]): Promise<Set<string>>
 }
 
 export function rssSyncJobId(feedId?: string, limit?: number): string {

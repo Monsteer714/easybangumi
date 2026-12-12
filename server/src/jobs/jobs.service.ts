@@ -35,6 +35,13 @@ function transcodeJobId(taskId: string): string {
   return `transcode-${taskId}`
 }
 
+const TASK_CANCEL_KEY_PREFIX = 'easybangumi:cancel:'
+const TASK_CANCEL_TTL_MS = 10 * 60_000
+
+function taskCancelKey(taskId: string): string {
+  return `${TASK_CANCEL_KEY_PREFIX}${taskId}`
+}
+
 export interface StableJob {
   getState(): Promise<string>
   remove(): Promise<void>
@@ -185,6 +192,67 @@ export class JobsService implements JobsPort, OnModuleDestroy {
       ...(state === 'completed' ? { result: job.returnvalue } : {}),
       ...(state === 'failed' ? { error: job.failedReason } : {}),
     }
+  }
+
+  /**
+   * Marks a task as cancelled in Redis and removes queued work for it. Active
+   * jobs cannot be removed by BullMQ; the worker checks this key between
+   * external steps so a deletion cannot re-add a torrent or recreate a row.
+   */
+  async cancelTask(taskId: string): Promise<void> {
+    try {
+      await this.connection.set(taskCancelKey(taskId), '1', 'PX', TASK_CANCEL_TTL_MS)
+      await Promise.allSettled([
+        this.removeInactiveJob(this.acquisition, acquireJobId(taskId)),
+        this.removeInactiveJob(this.transcode, transcodeJobId(taskId)),
+      ])
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Could not cancel task ${taskId}: ${message}`)
+    }
+  }
+
+  async clearTaskCancellation(taskId: string): Promise<void> {
+    try {
+      await this.connection.del(taskCancelKey(taskId))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Could not clear cancellation for task ${taskId}: ${message}`)
+    }
+  }
+
+  async isTaskCancelled(taskId: string): Promise<boolean> {
+    try {
+      return (await this.connection.get(taskCancelKey(taskId))) === '1'
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Could not read cancellation for task ${taskId}: ${message}`)
+      return false
+    }
+  }
+
+  async getCancelledTaskIds(taskIds: string[]): Promise<Set<string>> {
+    if (taskIds.length === 0) return new Set()
+    try {
+      const values = await this.connection.mget(taskIds.map(taskCancelKey))
+      return new Set(
+        taskIds.filter((_taskId, index) => values[index] === '1'),
+      )
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.logger.warn(`Could not read task cancellations: ${message}`)
+      return new Set()
+    }
+  }
+
+  private async removeInactiveJob(
+    queue: Queue<AcquireJobData, void, 'acquire'> | Queue<TranscodeJobData, void, 'transcode'>,
+    jobId: string,
+  ): Promise<void> {
+    const job = await queue.getJob(jobId)
+    if (!job) return
+    if ((await job.getState()) === 'active') return
+    await job.remove()
   }
 
   /**

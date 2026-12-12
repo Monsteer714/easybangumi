@@ -204,6 +204,7 @@ fanyu/
 │   ├── ARCHITECTURE.md          # 完整架构方案
 │   ├── REQUIREMENTS.md          # 明确的需求边界
 │   ├── parser-engine.md         # 解析引擎架构与迁移路线
+│   ├── architecture/download-lifecycle.md # qB 下载快照/删除/状态契约
 │   ├── commit-review.md         # 独立提交审查门禁
 │   └── preview-*.jpg
 ├── scripts/

@@ -138,6 +138,7 @@ flowchart LR
 5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
 
 Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；monitor 循环每 5 秒扫描在途任务，低于 5% 进度连续 30 分钟无种子或 60 分钟无进度会标记为 `STALLED` 并保留 qBittorrent 种子；5% 以上不因停滞自动失败，仅受 24 小时硬上限约束。即使没有活动的 acquisition job，monitor 也会把符合条件的死种标记为 `STALLED: ...`，不再自动删除，便于用户重试或手动清理。暂停时间不计入停滞窗口和硬上限。停滞种仍会留在 qBittorrent，可能占用活动下载槽；可在管理页删除，或启用 qBittorrent 的慢种排队阈值。monitor 的 30 分钟/60 分钟/24 小时计时保存在进程内，Worker 重启会重新计时。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
+- API 与管理页通过进程内 3 秒 TTL 的 `QbSnapshotService` 读取 qB 快照，任务列表补充 `downloadState/downloadProgress/downloadSpeedBps/downloadEtaSec/torrentState/downloadStale` 和 `downloads` 汇总；Worker monitor 使用同一快照服务做完成检测、hash/tag 认领、停滞/超时和转码交接，DB 进度只作为回退/统计。下载页的删除/暂停/继续以 qB 状态为准；删除先取消关联 job，再调用 qB `torrents/delete`，失败时保留任务。完整的冻结设计、时序图和测试矩阵见 [architecture/download-lifecycle.md](./architecture/download-lifecycle.md)。
 
 **放映室**：
 1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。
@@ -451,11 +452,11 @@ model RoomMessage {
 | GET | `/api/rooms/:id/messages` | 最近 50 条聊天 |
 | POST | `/api/rooms/:id/messages` | 发送聊天 |
 | POST | `/api/admin/acquisitions` | 磁力 / RSS 入库 |
-| GET | `/api/admin/tasks` | 任务列表（含 paused） |
-| POST | `/api/admin/tasks/:id/pause` | 暂停下载 |
-| POST | `/api/admin/tasks/:id/resume` | 继续下载 |
+| GET | `/api/admin/tasks` | 任务列表（DB 状态 + qB 下载快照/汇总） |
+| POST | `/api/admin/tasks/:id/pause` | 暂停 qBittorrent 任务 |
+| POST | `/api/admin/tasks/:id/resume` | 继续 qBittorrent 任务 |
 | POST | `/api/admin/tasks/:id/retry` | 重试 |
-| DELETE | `/api/admin/tasks/:id` | 删除失败/待审核任务 |
+| DELETE | `/api/admin/tasks/:id` | 删除任务并踢出 qBittorrent 队列 |
 | POST | `/api/admin/tasks/:id/confirm` | 人工确认匹配 |
 | GET | `/api/admin/feeds` | RSS 列表 |
 | POST | `/api/admin/feeds` | 添加订阅 |
@@ -649,7 +650,7 @@ RSS 条目
 - 该链路只处理单集资源；无法确定正集数的批量/合集条目会进入 `NEEDS_REVIEW`。
 - RSS 抓取使用 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY`）；Bangumi API 的 `fetch` 由启动脚本设置 `NODE_USE_ENV_PROXY=1` 以在代理环境下工作。
 - 管理 API：`POST /api/admin/feeds`、`POST /api/admin/feeds/sync`（202 + jobId）、`GET /api/admin/jobs/:id`、`GET /api/admin/rss/items`、`POST /api/admin/rss/items/:id/bind`、`DELETE /api/admin/rss/items/:id`、`GET /api/admin/catalog/bangumi/search`、`POST /api/admin/catalog/bangumi/import`。
-- 任务控制：`GET /api/admin/tasks` 返回 `paused`（由 qBittorrent stopped 状态计算）；`POST /api/admin/tasks/:id/pause|resume` 暂停/恢复下载；`POST /api/admin/tasks/:id/retry` 重试；`DELETE /api/admin/tasks/:id` 仅允许 `FAILED` / `NEEDS_REVIEW`，best-effort 移除 qBittorrent 条目但不删除已下载文件。
+- 任务控制：`GET /api/admin/tasks` 返回 DB 流水线状态、`paused`，以及 qB 快照派生的 `downloadState/downloadProgress/downloadSpeedBps/downloadEtaSec/torrentState/downloadStale` 和 `downloads` 汇总；下载阶段 UI 以 qB 状态为准。`POST /api/admin/tasks/:id/pause|resume` 按 qB 状态暂停/恢复，任意 DB 状态只要存在 torrent 即可操作；`POST /api/admin/tasks/:id/retry` 重试；`DELETE /api/admin/tasks/:id` 允许所有状态，qB 删除成功或 torrent 已不存在后删除 DB 行，并把关联 `RssItem` 标记为 `IGNORED`，避免下一轮 RSS 同步重新建任务；qB 删除失败保留任务并返回 502，best-effort 取消关联 job 但保留已下载文件。`DELETE /api/admin/rss/items/:id` 同样标记 `IGNORED` 而不是删除记录。详见 [download-lifecycle.md](./architecture/download-lifecycle.md)。
 - 手动同步只入队，不在 HTTP 请求里执行；稳定 job id 防止同一 feed 重复排队。RSS 维护队列并发为 1，保证同一进程内同步串行；acquisition 队列并发由 `ACQUISITION_CONCURRENCY` 控制（默认 3），但只限制“添加种子”阶段的并发，不限制实际下载数量。
 - `GET /api/admin/system/status`（管理员）返回数据库/Redis 延迟、worker 心跳、三个 BullMQ 队列计数，以及任务总数/超时/下载卡住计数。Worker 每 10 秒向 Redis 写入 `easybangumi:worker:heartbeat`（30 秒 TTL）；管理页每 10 秒轮询该接口。
 - 下载超时错误使用 `TIMEOUT: ` 前缀，停滞错误使用 `STALLED: ` 前缀；管理页分别显示“超时”和“停滞”徽标。阈值由 `DOWNLOAD_NO_SEED_MS`、`DOWNLOAD_STALL_MS`、`DOWNLOAD_STALL_MIN_PROGRESS`、`DOWNLOAD_MAX_MS` 配置。当前未引入 Prometheus/Grafana，后续可在同一服务上增加 `/metrics`。

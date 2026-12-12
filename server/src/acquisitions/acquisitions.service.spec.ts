@@ -13,9 +13,10 @@ import type { JobsPort, RssSyncJobInfo } from '../jobs/contracts'
 import type { PrismaService } from '../prisma/prisma.service'
 import type { CatalogImportService } from '../catalog/catalog-import.service'
 import { AcquisitionsController } from './acquisitions.controller'
-import { AcquisitionsService } from './acquisitions.service'
+import { AcquisitionsService, mapQbDownloadState } from './acquisitions.service'
 import { parseMagnet } from './magnet'
-import type { QbittorrentService } from './qbittorrent.client'
+import type { QbSnapshot, QbSnapshotService } from './qb-snapshot.service'
+import type { QbittorrentService, QbittorrentTorrent } from './qbittorrent.client'
 import {
   assertPublicHttpUrl,
   parseRssItems,
@@ -49,6 +50,29 @@ function makeTask(overrides: Partial<DownloadTask> = {}): DownloadTask {
     matchSource: null,
     createdAt: DATE,
     updatedAt: DATE,
+    ...overrides,
+  }
+}
+
+function makeTorrent(overrides: Partial<QbittorrentTorrent> = {}): QbittorrentTorrent {
+  return {
+    hash: 'a'.repeat(40),
+    name: 'Test torrent',
+    state: 'downloading',
+    category: '',
+    save_path: '/downloads',
+    progress: 0.5,
+    size: 1_000,
+    downloaded: 500,
+    uploaded: 0,
+    dlspeed: 1_024,
+    upspeed: 0,
+    eta: 60,
+    ratio: 0,
+    num_seeds: 1,
+    num_leechs: 1,
+    added_on: 0,
+    completion_on: 0,
     ...overrides,
   }
 }
@@ -165,6 +189,7 @@ function createHarness(initialTasks: DownloadTask[] = []) {
         id: 'rss-1',
         ...args.data,
       })),
+      updateMany: vi.fn(async () => ({ count: 0 })),
       delete: vi.fn(async () => ({ id: 'rss-1' })),
     },
     rssFeed: {
@@ -185,6 +210,10 @@ function createHarness(initialTasks: DownloadTask[] = []) {
   const getRssSyncJob = vi.fn(
     async (_jobId: string): Promise<RssSyncJobInfo | null> => null,
   )
+  const cancelTask = vi.fn(async (): Promise<void> => undefined)
+  const clearTaskCancellation = vi.fn(async (): Promise<void> => undefined)
+  const isTaskCancelled = vi.fn(async (): Promise<boolean> => false)
+  const getCancelledTaskIds = vi.fn(async (): Promise<Set<string>> => new Set())
   const jobs: JobsPort = {
     enqueueAcquire,
     enqueueTranscode: vi.fn(
@@ -192,6 +221,10 @@ function createHarness(initialTasks: DownloadTask[] = []) {
     ),
     enqueueRssSync,
     getRssSyncJob,
+    cancelTask,
+    clearTaskCancellation,
+    isTaskCancelled,
+    getCancelledTaskIds,
   }
 
   const catalog = {
@@ -209,7 +242,15 @@ function createHarness(initialTasks: DownloadTask[] = []) {
     getTorrent: vi.fn(),
     pauseTorrent: vi.fn(async (): Promise<void> => undefined),
     resumeTorrent: vi.fn(async (): Promise<void> => undefined),
-    deleteTorrent: vi.fn(async (): Promise<void> => undefined),
+    deleteTorrent: vi.fn(async (_hash: string): Promise<void> => undefined),
+  }
+  const qbSnapshot = {
+    getSnapshot: vi.fn(async (): Promise<QbSnapshot> => ({
+      torrents: [],
+      fetchedAt: Date.now(),
+      stale: false,
+      error: null,
+    })),
   }
 
   return {
@@ -218,14 +259,18 @@ function createHarness(initialTasks: DownloadTask[] = []) {
       jobs,
       catalog,
       qbittorrent as unknown as QbittorrentService,
+      qbSnapshot as unknown as QbSnapshotService,
     ),
     prisma,
     tasks,
     enqueueAcquire,
     enqueueRssSync,
     getRssSyncJob,
+    cancelTask,
+    clearTaskCancellation,
     catalog,
     qbittorrent,
+    qbSnapshot,
   }
 }
 
@@ -242,6 +287,37 @@ describe('magnet helpers', () => {
   it('rejects links without a v1 btih infohash', () => {
     expect(parseMagnet('magnet:?xt=urn:btmh:1220abcd')).toBeNull()
     expect(parseMagnet('https://example.com/file.torrent')).toBeNull()
+  })
+})
+
+describe('mapQbDownloadState', () => {
+  it.each([
+    ['downloading', 'downloading'],
+    ['forcedDL', 'downloading'],
+    ['queuedDL', 'queued'],
+    ['stalledDL', 'stalled'],
+    ['stoppedDL', 'paused'],
+    ['pausedDL', 'paused'],
+    ['stoppedUP', 'paused'],
+    ['pausedUP', 'paused'],
+    ['uploading', 'seeding'],
+    ['forcedUP', 'seeding'],
+    ['stalledUP', 'seeding'],
+    ['queuedUP', 'seeding'],
+    ['checkingDL', 'checking'],
+    ['checkingUP', 'checking'],
+    ['checkingResumeData', 'checking'],
+    ['allocating', 'checking'],
+    ['metaDL', 'checking'],
+    ['error', 'error'],
+    ['missingFiles', 'error'],
+    ['unexpected', 'unknown'],
+  ] as const)('maps %s to %s', (state, expected) => {
+    expect(mapQbDownloadState(state)).toBe(expected)
+  })
+
+  it('returns null for no torrent state', () => {
+    expect(mapQbDownloadState(null)).toBeNull()
   })
 })
 
@@ -394,7 +470,7 @@ describe('AcquisitionsService', () => {
     const activeHash = 'a'.repeat(40)
     const pausedHash = 'b'.repeat(40)
 
-    it('marks tasks whose qBittorrent torrent is stopped', async () => {
+    it('maps live qBittorrent states and progress for the task list', async () => {
       const active = makeTask({
         id: 'task-active',
         state: 'DOWNLOADING',
@@ -405,91 +481,133 @@ describe('AcquisitionsService', () => {
         state: 'DOWNLOADING',
         infohash: pausedHash,
       })
-      const { service, qbittorrent } = createHarness([active, paused])
-      qbittorrent.isEnabled.mockReturnValue(true)
-      qbittorrent.listTorrents.mockResolvedValue([
-        { hash: activeHash, state: 'downloading' },
-        { hash: pausedHash, state: 'stoppedDL' },
-      ])
+      const { service, qbSnapshot } = createHarness([active, paused])
+      qbSnapshot.getSnapshot.mockResolvedValue({
+        torrents: [
+          makeTorrent({ hash: activeHash, state: 'downloading', progress: 0.42 }),
+          makeTorrent({ hash: pausedHash, state: 'stoppedDL', progress: 0.73 }),
+        ],
+        fetchedAt: Date.now(),
+        stale: false,
+        error: null,
+      })
 
       const result = await service.listTasks({ page: 1, pageSize: 20 })
 
-      expect(result.items.map((item) => [item.id, item.paused])).toEqual([
-        ['task-active', false],
-        ['task-paused', true],
+      expect(result.items.map((item) => [item.id, item.paused, item.downloadState])).toEqual([
+        ['task-active', false, 'downloading'],
+        ['task-paused', true, 'paused'],
       ])
-      expect(qbittorrent.listTorrents).toHaveBeenCalledWith({
-        hashes: [activeHash, pausedHash],
+      expect(result.items[0]).toMatchObject({ downloadProgress: 42 })
+      expect(result.items[1]).toMatchObject({ downloadProgress: 73 })
+    })
+
+    it('aggregates the download summary across all tasks', async () => {
+      const tasks = [
+        makeTask({ id: 'down', state: 'DOWNLOADING', infohash: '1'.repeat(40) }),
+        makeTask({ id: 'queue', state: 'DOWNLOADING', infohash: '2'.repeat(40) }),
+        makeTask({ id: 'stall', state: 'DOWNLOADING', infohash: '3'.repeat(40) }),
+        makeTask({ id: 'pause', state: 'DOWNLOADING', infohash: '4'.repeat(40) }),
+        makeTask({ id: 'seed', state: 'SEEDING', infohash: '5'.repeat(40) }),
+      ]
+      const { service, qbSnapshot } = createHarness(tasks)
+      qbSnapshot.getSnapshot.mockResolvedValue({
+        torrents: [
+          makeTorrent({ hash: '1'.repeat(40), state: 'downloading', progress: 0.4, dlspeed: 2_048, eta: 90 }),
+          makeTorrent({ hash: '2'.repeat(40), state: 'queuedDL', progress: 0, dlspeed: 0, eta: 0 }),
+          makeTorrent({ hash: '3'.repeat(40), state: 'stalledDL', progress: 0.2, dlspeed: 0, eta: 0 }),
+          makeTorrent({ hash: '4'.repeat(40), state: 'stoppedDL', progress: 0.8, dlspeed: 0, eta: 0 }),
+          makeTorrent({ hash: '5'.repeat(40), state: 'uploading', progress: 1, dlspeed: 0, eta: 0 }),
+        ],
+        fetchedAt: Date.now(),
+        stale: false,
+        error: null,
+      })
+
+      const result = await service.listTasks({ page: 1, pageSize: 20 })
+
+      expect(result.downloads).toMatchObject({
+        total: 5,
+        downloading: 1,
+        queued: 1,
+        stalled: 1,
+        paused: 1,
+        seeding: 1,
+        stale: false,
+      })
+      expect(result.items[0]).toMatchObject({
+        downloadState: 'downloading',
+        downloadProgress: 40,
+        downloadSpeedBps: 2048,
+        downloadEtaSec: 90,
       })
     })
 
-    it('adds paused to a single task and accepts legacy paused states', async () => {
-      const task = makeTask({
-        id: 'task-1',
-        state: 'DOWNLOADING',
-        infohash: pausedHash,
-      })
-      const { service, qbittorrent } = createHarness([task])
-      qbittorrent.isEnabled.mockReturnValue(true)
-      qbittorrent.listTorrents.mockResolvedValue([
-        { hash: pausedHash, state: 'pausedUP' },
-      ])
-
-      await expect(service.getTask('task-1')).resolves.toMatchObject({
-        id: 'task-1',
-        paused: true,
-      })
-    })
-
-    it('does not report paused for a completed task with a stopped torrent', async () => {
+    it('accepts legacy paused states and maps seeding stops to paused', async () => {
       const task = makeTask({
         id: 'task-1',
         state: 'READY',
         infohash: pausedHash,
       })
-      const { service, qbittorrent } = createHarness([task])
-      qbittorrent.isEnabled.mockReturnValue(true)
-      qbittorrent.listTorrents.mockResolvedValue([
-        { hash: pausedHash, state: 'stoppedUP' },
-      ])
+      const { service, qbSnapshot } = createHarness([task])
+      qbSnapshot.getSnapshot.mockResolvedValue({
+        torrents: [makeTorrent({ hash: pausedHash, state: 'pausedUP', progress: 1 })],
+        fetchedAt: Date.now(),
+        stale: false,
+        error: null,
+      })
 
       await expect(service.getTask('task-1')).resolves.toMatchObject({
         id: 'task-1',
-        paused: false,
+        paused: true,
+        downloadState: 'paused',
+        downloadProgress: 100,
       })
     })
 
-    it('reports paused=false without querying a disabled integration', async () => {
+    it('reports stale download fields without qBittorrent', async () => {
       const task = makeTask({
         id: 'task-1',
         state: 'DOWNLOADING',
         infohash: pausedHash,
       })
-      const { service, qbittorrent } = createHarness([task])
-      qbittorrent.isEnabled.mockReturnValue(false)
+      const { service, qbSnapshot } = createHarness([task])
+      qbSnapshot.getSnapshot.mockResolvedValue({
+        torrents: [],
+        fetchedAt: Date.now(),
+        stale: true,
+        error: 'qBittorrent integration is disabled',
+      })
 
       const result = await service.listTasks({ page: 1, pageSize: 20 })
 
-      expect(result.items[0]?.paused).toBe(false)
-      expect(qbittorrent.listTorrents).not.toHaveBeenCalled()
+      expect(result.items[0]).toMatchObject({
+        paused: false,
+        downloadState: null,
+        downloadStale: true,
+      })
+      expect(result.downloads.stale).toBe(true)
     })
 
-    it('keeps the list working when the qBittorrent lookup fails', async () => {
+    it('keeps the list working when the qBittorrent snapshot fails', async () => {
       const task = makeTask({
         id: 'task-1',
         state: 'DOWNLOADING',
         infohash: pausedHash,
       })
-      const { service, qbittorrent } = createHarness([task])
-      qbittorrent.isEnabled.mockReturnValue(true)
-      qbittorrent.listTorrents.mockRejectedValue(
-        new BadGatewayException('qBittorrent request failed with status 500'),
-      )
+      const { service, qbSnapshot } = createHarness([task])
+      qbSnapshot.getSnapshot.mockResolvedValue({
+        torrents: [],
+        fetchedAt: Date.now(),
+        stale: true,
+        error: 'qBittorrent request failed with status 500',
+      })
 
       const result = await service.listTasks({ page: 1, pageSize: 20 })
 
       expect(result.items).toHaveLength(1)
-      expect(result.items[0]?.paused).toBe(false)
+      expect(result.items[0]?.downloadStale).toBe(true)
+      expect(result.downloads.stale).toBe(true)
     })
   })
 
@@ -523,15 +641,30 @@ describe('AcquisitionsService', () => {
       expect(qbittorrent.pauseTorrent).not.toHaveBeenCalled()
     })
 
-    it('rejects a task that is not downloading', async () => {
+    it('pauses a queued torrent without requiring the DB downloading state', async () => {
       const task = makeTask({ id: 'task-1', state: 'QUEUED', infohash: hash })
       const { service, qbittorrent } = createHarness([task])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.getTorrent.mockResolvedValue(makeTorrent({ hash, state: 'queuedDL' }))
 
-      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(
-        ConflictException,
-      )
-      expect(qbittorrent.getTorrent).not.toHaveBeenCalled()
-      expect(qbittorrent.pauseTorrent).not.toHaveBeenCalled()
+      await expect(service.pauseTask('task-1')).resolves.toEqual({
+        id: 'task-1',
+        paused: true,
+      })
+      expect(qbittorrent.pauseTorrent).toHaveBeenCalledWith(hash)
+    })
+
+    it('pauses a seeding torrent', async () => {
+      const task = makeTask({ id: 'task-1', state: 'SEEDING', infohash: hash })
+      const { service, qbittorrent } = createHarness([task])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.getTorrent.mockResolvedValue(makeTorrent({ hash, state: 'uploading' }))
+
+      await expect(service.pauseTask('task-1')).resolves.toEqual({
+        id: 'task-1',
+        paused: true,
+      })
+      expect(qbittorrent.pauseTorrent).toHaveBeenCalledWith(hash)
     })
 
     it('rejects a downloading task without an infohash', async () => {
@@ -601,14 +734,17 @@ describe('AcquisitionsService', () => {
       expect(qbittorrent.resumeTorrent).not.toHaveBeenCalled()
     })
 
-    it('rejects a task that is not downloading', async () => {
+    it('resumes a paused seeding torrent without a DB downloading state', async () => {
       const task = makeTask({ id: 'task-1', state: 'READY', infohash: hash })
       const { service, qbittorrent } = createHarness([task])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.getTorrent.mockResolvedValue(makeTorrent({ hash, state: 'stoppedUP' }))
 
-      await expect(service.resumeTask('task-1')).rejects.toBeInstanceOf(
-        ConflictException,
-      )
-      expect(qbittorrent.resumeTorrent).not.toHaveBeenCalled()
+      await expect(service.resumeTask('task-1')).resolves.toEqual({
+        id: 'task-1',
+        paused: false,
+      })
+      expect(qbittorrent.resumeTorrent).toHaveBeenCalledWith(hash)
     })
 
     it('returns a conflict when qBittorrent no longer knows the torrent', async () => {
@@ -629,24 +765,6 @@ describe('AcquisitionsService', () => {
   describe('deleteTask', () => {
     const hash = 'e'.repeat(40)
 
-    it.each(['FAILED', 'NEEDS_REVIEW'] as const)(
-      'deletes a %s task and removes its torrent',
-      async (state) => {
-        const task = makeTask({ id: 'task-1', state, infohash: hash })
-        const { service, prisma, qbittorrent } = createHarness([task])
-        qbittorrent.isEnabled.mockReturnValue(true)
-
-        await expect(service.deleteTask('task-1')).resolves.toEqual({
-          id: 'task-1',
-          deleted: true,
-        })
-        expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith(hash, false)
-        expect(prisma.downloadTask.delete).toHaveBeenCalledWith({
-          where: { id: 'task-1' },
-        })
-      },
-    )
-
     it.each([
       'QUEUED',
       'SCRAPING',
@@ -655,24 +773,110 @@ describe('AcquisitionsService', () => {
       'TRANSCODING',
       'SEEDING',
       'READY',
-    ] as const)('rejects deleting a %s task', async (state) => {
+      'FAILED',
+      'NEEDS_REVIEW',
+    ] as const)('deletes a %s task and removes its torrent', async (state) => {
       const task = makeTask({ id: 'task-1', state, infohash: hash })
+      const { service, prisma, qbittorrent, cancelTask } = createHarness([task])
+      qbittorrent.isEnabled.mockReturnValue(true)
+
+      await expect(service.deleteTask('task-1')).resolves.toEqual({
+        id: 'task-1',
+        deleted: true,
+      })
+      expect(cancelTask).toHaveBeenCalledWith('task-1')
+      expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith(hash, false)
+      expect(prisma.downloadTask.delete).toHaveBeenCalledWith({
+        where: { id: 'task-1' },
+      })
+    })
+
+    it('marks linked RSS items ignored so the next sync does not recreate the task', async () => {
+      const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: hash })
       const { service, prisma, qbittorrent } = createHarness([task])
       qbittorrent.isEnabled.mockReturnValue(true)
 
-      await expect(service.deleteTask('task-1')).rejects.toBeInstanceOf(
-        ConflictException,
-      )
-      expect(qbittorrent.deleteTorrent).not.toHaveBeenCalled()
-      expect(prisma.downloadTask.delete).not.toHaveBeenCalled()
+      await service.deleteTask('task-1')
+
+      expect(prisma.rssItem.updateMany).toHaveBeenCalledWith({
+        where: { taskId: 'task-1' },
+        data: {
+          state: 'IGNORED',
+          taskId: null,
+          error: 'Task deleted by admin',
+        },
+      })
     })
 
-    it('still deletes the row when qBittorrent removal fails', async () => {
-      const task = makeTask({ id: 'task-1', state: 'FAILED', infohash: hash })
-      const { service, prisma, qbittorrent } = createHarness([task])
+    it('shows the queued task promoted by qBittorrent after deleting the active task', async () => {
+      const active = makeTask({
+        id: 'active',
+        state: 'DOWNLOADING',
+        infohash: '1'.repeat(40),
+      })
+      const queued = makeTask({
+        id: 'queued',
+        state: 'DOWNLOADING',
+        infohash: '2'.repeat(40),
+      })
+      const torrents: QbittorrentTorrent[] = [
+        makeTorrent({ hash: '1'.repeat(40), state: 'downloading', progress: 0.4 }),
+        makeTorrent({ hash: '2'.repeat(40), state: 'queuedDL', progress: 0 }),
+      ]
+      const { service, qbSnapshot, qbittorrent } = createHarness([active, queued])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbSnapshot.getSnapshot.mockImplementation(async () => ({
+        torrents: torrents.map((torrent) => ({ ...torrent })),
+        fetchedAt: Date.now(),
+        stale: false,
+        error: null,
+      }))
+      qbittorrent.deleteTorrent.mockImplementation(async (hash: string) => {
+        const index = torrents.findIndex((torrent) => torrent.hash === hash)
+        if (index !== -1) torrents.splice(index, 1)
+        const promoted = torrents.find((torrent) => torrent.state === 'queuedDL')
+        if (promoted) promoted.state = 'downloading'
+      })
+
+      await service.deleteTask('active')
+      const result = await service.listTasks({ page: 1, pageSize: 20 })
+
+      expect(result.items).toHaveLength(1)
+      expect(result.items[0]).toMatchObject({
+        id: 'queued',
+        downloadState: 'downloading',
+        downloadStale: false,
+      })
+      expect(result.downloads).toMatchObject({
+        total: 1,
+        downloading: 1,
+        queued: 0,
+      })
+    })
+
+    it('keeps the task when qBittorrent removal fails', async () => {
+      const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: hash })
+      const { service, prisma, qbittorrent, cancelTask, clearTaskCancellation } =
+        createHarness([task])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.deleteTorrent.mockRejectedValue(
         new BadGatewayException('qBittorrent request failed with status 500'),
+      )
+
+      await expect(service.deleteTask('task-1')).rejects.toBeInstanceOf(
+        BadGatewayException,
+      )
+      expect(cancelTask).toHaveBeenCalledWith('task-1')
+      expect(clearTaskCancellation).toHaveBeenCalledWith('task-1')
+      expect(prisma.downloadTask.delete).not.toHaveBeenCalled()
+    })
+
+    it('deletes the task when qBittorrent no longer has the torrent', async () => {
+      const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: hash })
+      const { service, prisma, qbittorrent } = createHarness([task])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.deleteTorrent.mockRejectedValue(
+        new NotFoundException('Torrent eeeeeeee not found'),
       )
 
       await expect(service.deleteTask('task-1')).resolves.toEqual({
@@ -685,8 +889,8 @@ describe('AcquisitionsService', () => {
     })
 
     it('skips torrent removal when the integration is disabled', async () => {
-      const task = makeTask({ id: 'task-1', state: 'FAILED', infohash: hash })
-      const { service, qbittorrent } = createHarness([task])
+      const task = makeTask({ id: 'task-1', state: 'SEEDING', infohash: hash })
+      const { service, prisma, qbittorrent } = createHarness([task])
       qbittorrent.isEnabled.mockReturnValue(false)
 
       await expect(service.deleteTask('task-1')).resolves.toEqual({
@@ -694,6 +898,24 @@ describe('AcquisitionsService', () => {
         deleted: true,
       })
       expect(qbittorrent.deleteTorrent).not.toHaveBeenCalled()
+      expect(prisma.downloadTask.delete).toHaveBeenCalledWith({
+        where: { id: 'task-1' },
+      })
+    })
+
+    it('deletes a task without an infohash without calling qBittorrent', async () => {
+      const task = makeTask({ id: 'task-1', state: 'QUEUED', infohash: null })
+      const { service, prisma, qbittorrent } = createHarness([task])
+      qbittorrent.isEnabled.mockReturnValue(true)
+
+      await expect(service.deleteTask('task-1')).resolves.toEqual({
+        id: 'task-1',
+        deleted: true,
+      })
+      expect(qbittorrent.deleteTorrent).not.toHaveBeenCalled()
+      expect(prisma.downloadTask.delete).toHaveBeenCalledWith({
+        where: { id: 'task-1' },
+      })
     })
   })
 
@@ -1343,6 +1565,10 @@ function makeRssService(
     ),
     enqueueRssSync: vi.fn(async (_feedId?: string): Promise<string> => 'rss-sync-all-all'),
     getRssSyncJob: vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null),
+    cancelTask: vi.fn(async (): Promise<void> => undefined),
+    clearTaskCancellation: vi.fn(async (): Promise<void> => undefined),
+    isTaskCancelled: vi.fn(async (): Promise<boolean> => false),
+    getCancelledTaskIds: vi.fn(async (): Promise<Set<string>> => new Set()),
   }
   const catalog = {
     resolveByTitle: vi.fn(
@@ -1682,6 +1908,28 @@ describe('RssService.syncFeed', () => {
         },
       ],
       { existingItem: { id: 'rss-1', feedId: 'feed-1', state: 'TASK_CREATED', taskId: 'task-existing' }, existingTask: makeTask({ id: 'task-existing', state: 'READY' }) },
+    )
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 0, skipped: 1 })
+    expect(prisma.downloadTask.create).not.toHaveBeenCalled()
+    expect(catalog.resolveByTitle).not.toHaveBeenCalled()
+  })
+
+  it('skips an ignored RSS item instead of recreating its task', async () => {
+    const feed = makeFeed()
+    const { service, prisma, catalog } = makeRssService(
+      feed,
+      [
+        {
+          title: '[Test] Frieren - 02 [1080p].mkv',
+          enclosureUrl: 'https://example.com/frieren-02.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      { existingItem: { id: 'rss-1', feedId: 'feed-1', state: 'IGNORED', taskId: null } },
     )
 
     const summary = await service.syncFeed('feed-1')

@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Injectable, Logger } from '@nestjs/common'
 import { TaskState, type DownloadTask } from '@prisma/client'
+import { QbSnapshotService } from '../acquisitions/qb-snapshot.service'
 import { QbittorrentService, isTorrentStoppedState, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
 import { IdentifyService } from '../acquisitions/identify.service'
 import { matchReleaseWithFallback } from '../acquisitions/release/match'
@@ -167,6 +168,7 @@ export class PipelineService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly qbittorrent: QbittorrentService,
+    private readonly qbSnapshot: QbSnapshotService,
     private readonly identify: IdentifyService,
     private readonly catalog: CatalogImportService,
     private readonly transcode: TranscodeService,
@@ -177,6 +179,7 @@ export class PipelineService {
   async processAcquire(taskId: string): Promise<void> {
     const task = await this.prisma.downloadTask.findUnique({ where: { id: taskId } })
     if (!task || BLOCKED_ACQUIRE_STATES.has(task.state)) return
+    if (await this.jobs.isTaskCancelled(task.id)) return
 
     // A manual scrape confirmation can arrive before or after the download.
     if (!task.needsReview && task.animeId && task.episodeId && task.savePath) {
@@ -221,6 +224,12 @@ export class PipelineService {
         }
       }
 
+      if (await this.jobs.isTaskCancelled(task.id)) {
+        const owned = await this.findExistingTorrent(task.id, task.infohash)
+        if (owned) await this.qbittorrent.deleteTorrent(owned.hash, false)
+        return
+      }
+
       // The add phase only registers the torrent and returns. The monitor
       // loop owns progress, completion, stalls, and transcode hand-off.
       const torrent = await this.waitForTorrentRegistration(task.id, task.infohash)
@@ -253,17 +262,23 @@ export class PipelineService {
       }
       if (!this.qbittorrent.isEnabled()) return
 
-      let torrents: QbittorrentTorrent[]
-      try {
-        torrents = await this.qbittorrent.listTorrents()
-      } catch (error) {
-        this.logger.warn(`Download monitor could not list torrents: ${errorMessage(error)}`)
+      const snapshot = await this.qbSnapshot.getSnapshot({ force: true })
+      if (snapshot.stale) {
+        this.logger.warn(
+          `Download monitor skipped: qBittorrent snapshot unavailable (${snapshot.error ?? 'unknown error'})`,
+        )
         return
       }
+      const torrents = snapshot.torrents
+      const cancelled = await this.jobs.getCancelledTaskIds(tasks.map((task) => task.id))
 
       const seen = new Set<string>()
       for (const task of tasks) {
         seen.add(task.id)
+        if (cancelled.has(task.id)) {
+          this.monitorStates.delete(task.id)
+          continue
+        }
         try {
           await this.monitorTask(task, torrents, now)
         } catch (error) {
@@ -418,6 +433,7 @@ export class PipelineService {
   ): Promise<void> {
     const task = await this.prisma.downloadTask.findUnique({ where: { id: taskId } })
     if (!task) return
+    if (await this.jobs.isTaskCancelled(taskId)) return
     if (task.state !== TaskState.DOWNLOADING && task.state !== TaskState.SCRAPING) {
       return
     }
@@ -640,6 +656,7 @@ export class PipelineService {
       select: { state: true, episodeId: true },
     })
     if (!task) return
+    if (await this.jobs.isTaskCancelled(taskId)) return
     if (task.state !== TaskState.TRANSCODING && task.state !== TaskState.FAILED) {
       // A stale delivery must not run after a manual retry moved the task
       // back to QUEUED or after another attempt already published READY.
@@ -733,17 +750,19 @@ export class PipelineService {
     taskId: string,
     knownHash: string | null,
   ): Promise<QbittorrentTorrent | null> {
+    const snapshot = await this.qbSnapshot.getSnapshot({ force: true })
+    if (snapshot.stale) return null
     if (knownHash) {
-      const matches = await this.qbittorrent.listTorrents({ hashes: [knownHash] })
       const exact =
-        matches.find((item) => item.hash.toLowerCase() === knownHash.toLowerCase()) ??
-        null
+        snapshot.torrents.find(
+          (item) => item.hash.toLowerCase() === knownHash.toLowerCase(),
+        ) ?? null
       if (exact) return exact
     }
     // A retry may have re-added a torrent whose hash differs from the stored
     // one. The task tag is the durable identity, so prefer it over adding a
     // duplicate or waiting forever for the stale hash.
-    return selectTaskTorrent(await this.qbittorrent.listTorrents(), taskId)
+    return selectTaskTorrent(snapshot.torrents, taskId)
   }
 
   private async failStalledDownload(
@@ -769,6 +788,7 @@ export class PipelineService {
     episodeId: string,
     sourcePath: string,
   ): Promise<void> {
+    if (await this.jobs.isTaskCancelled(taskId)) return
     const claimed = await this.prisma.downloadTask.updateMany({
       where: { id: taskId, state: { in: STARTABLE_TRANSCODE_STATES } },
       data: { state: TaskState.TRANSCODING, error: null },
@@ -784,7 +804,7 @@ export class PipelineService {
   }
 
   private async failTask(taskId: string, message: string): Promise<void> {
-    await this.prisma.downloadTask.update({
+    await this.prisma.downloadTask.updateMany({
       where: { id: taskId },
       data: { state: TaskState.FAILED, error: truncate(message, 1_000) },
     })

@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskState } from '@prisma/client'
+import type { QbSnapshot, QbSnapshotService } from '../acquisitions/qb-snapshot.service'
 import type { QbittorrentService } from '../acquisitions/qbittorrent.client'
 import type { IdentifyService, ParsedRelease } from '../acquisitions/identify.service'
 import type { CatalogImportService } from '../catalog/catalog-import.service'
@@ -72,22 +73,68 @@ function makePipeline(prisma = makePrisma()) {
   }
   const transcode = { transcodeEpisode: vi.fn() }
   const rss = { syncFeed: vi.fn() }
+  const cancelledTaskIds = new Set<string>()
   const jobs = {
     enqueueTranscode: vi.fn(),
     enqueueAcquire: vi.fn(),
     enqueueRssSync: vi.fn(),
     getRssSyncJob: vi.fn(),
+    cancelTask: vi.fn(async (taskId: string) => {
+      cancelledTaskIds.add(taskId)
+    }),
+    clearTaskCancellation: vi.fn(async (taskId: string) => {
+      cancelledTaskIds.delete(taskId)
+    }),
+    isTaskCancelled: vi.fn(async (taskId: string) => cancelledTaskIds.has(taskId)),
+    getCancelledTaskIds: vi.fn(async (taskIds: string[]) =>
+      new Set(taskIds.filter((taskId) => cancelledTaskIds.has(taskId))),
+    ),
+  }
+  const qbSnapshot = {
+    getSnapshot: vi.fn(async (): Promise<QbSnapshot> => {
+      if (!qbittorrent.isEnabled()) {
+        return {
+          torrents: [],
+          fetchedAt: Date.now(),
+          stale: true,
+          error: 'qBittorrent integration is disabled',
+        }
+      }
+      try {
+        const torrents = await qbittorrent.listTorrents()
+        return { torrents, fetchedAt: Date.now(), stale: false, error: null }
+      } catch (error) {
+        return {
+          torrents: [],
+          fetchedAt: Date.now(),
+          stale: true,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      }
+    }),
   }
   const pipeline = new PipelineService(
     prisma as unknown as PrismaService,
     qbittorrent as unknown as QbittorrentService,
+    qbSnapshot as unknown as QbSnapshotService,
     identify as unknown as IdentifyService,
     catalog as unknown as CatalogImportService,
     transcode as unknown as TranscodeService,
     rss as unknown as RssService,
     jobs as unknown as JobsService,
   )
-  return { pipeline, prisma, qbittorrent, identify, catalog, transcode, rss, jobs }
+  return {
+    pipeline,
+    prisma,
+    qbittorrent,
+    qbSnapshot,
+    identify,
+    catalog,
+    transcode,
+    rss,
+    jobs,
+    cancelledTaskIds,
+  }
 }
 
 function queuedTask(overrides: Record<string, unknown> = {}) {
@@ -1076,7 +1123,7 @@ describe('PipelineService', () => {
 
     await pipeline.processAcquire('task-1')
 
-    expect(prisma.downloadTask.update).toHaveBeenCalledWith({
+    expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith({
       where: { id: 'task-1' },
       data: expect.objectContaining({
         state: TaskState.FAILED,
@@ -1282,5 +1329,58 @@ describe('PipelineService', () => {
 
     await expect(pipeline.processRss('feed-1', 5)).resolves.toBe(summary)
     expect(rss.syncFeed).toHaveBeenCalledWith('feed-1', 5)
+  })
+
+  it('does not add a torrent after the task was cancelled', async () => {
+    const { pipeline, prisma, qbittorrent, cancelledTaskIds } = makePipeline()
+    prisma.downloadTask.findUnique.mockResolvedValue(queuedTask())
+    qbittorrent.isEnabled.mockReturnValue(true)
+    cancelledTaskIds.add('task-1')
+
+    await pipeline.processAcquire('task-1')
+
+    expect(qbittorrent.addTorrent).not.toHaveBeenCalled()
+    expect(qbittorrent.deleteTorrent).not.toHaveBeenCalled()
+  })
+
+  it('does not finalize a cancelled download', async () => {
+    const { pipeline, qbittorrent, cancelledTaskIds, jobs } = makeStatefulPipeline([
+      queuedTask({
+        id: 'task-1',
+        state: TaskState.DOWNLOADING,
+        infohash: 'b'.repeat(40),
+      }),
+    ])
+    qbittorrent.isEnabled.mockReturnValue(true)
+    qbittorrent.listTorrents.mockResolvedValue([
+      torrent({ state: 'uploading', progress: 1, num_seeds: 1 }),
+    ])
+    cancelledTaskIds.add('task-1')
+
+    await pipeline.monitorDownloads()
+
+    expect(qbittorrent.getFiles).not.toHaveBeenCalled()
+    expect(jobs.enqueueTranscode).not.toHaveBeenCalled()
+  })
+
+  it('skips lifecycle updates when the qBittorrent snapshot is stale', async () => {
+    const { pipeline, qbSnapshot, prisma, qbittorrent } = makeStatefulPipeline([
+      queuedTask({
+        id: 'task-1',
+        state: TaskState.DOWNLOADING,
+        infohash: 'b'.repeat(40),
+      }),
+    ])
+    qbittorrent.isEnabled.mockReturnValue(true)
+    qbSnapshot.getSnapshot.mockResolvedValue({
+      torrents: [],
+      fetchedAt: Date.now(),
+      stale: true,
+      error: 'qBittorrent unavailable',
+    })
+
+    await pipeline.monitorDownloads()
+
+    expect(prisma.downloadTask.updateMany).not.toHaveBeenCalled()
   })
 })

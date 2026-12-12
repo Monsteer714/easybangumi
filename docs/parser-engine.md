@@ -286,7 +286,7 @@ export interface ParsedRelease {
 
 - resolution：`720p`、`1080p`、`2160p`、`4K`、`1920x1080`
 - source：`WEB-DL`、`WebRip`、`BDRip`、`BluRay`、`Baha`、`CR`、`Abema` 等
-- subtitle：`简繁内封`、`CHS`、`CHT`、`GB`、`Big5`、`Multiple Subtitle`
+- subtitle：`简繁内封`、`繁日双语`、`简日双语`、`CHS`、`CHT`、`GB`、`Big5`、`Multiple Subtitle`
 - codecs：`HEVC`、`AVC`、`x264`、`x265`、`10bit`
 - audio：`AAC`、`FLAC`、`DDP5.1`、`Dual Audio`
 - container：`MKV`、`MP4`
@@ -301,13 +301,15 @@ export interface ParsedRelease {
 1. 从每个 segment 的 residual 文本收集标题片段。
 2. 按显式分隔符拆分：
    - ` / `、` | `（两侧有空格）；
-   - 不按裸 `/` 拆 `Fate/Zero`。
-3. 按文字系统拆分混合标题：
+   - `_` 仅在两侧文字系统不同时拆分，例如 `青之芦苇_Ao Ashi` → `青之芦苇` + `Ao Ashi`；
+   - 不按裸 `/` 拆 `Fate/Zero`，也不拆同文字的 `Koori_no_Jouheki`。
+3. 纯 CJK 字幕方括号先按字幕消费，例如 `[繁日双语]`、`[简日双语]`，不进入标题。
+4. 按文字系统拆分混合标题：
    - 中文/日文/英文连续 run；
    - `中文名 Dark Summoner to Dekiteiru` → `titleZh` + `titleEn`；
    - 只有两种语言且边界明确时才拆，否则保留完整标题。
-4. 同语言片段用空格连接。
-5. 标题为空时使用 `fallbackTitle`；仍为空则返回 `null`。
+5. 同语言片段用空格连接。
+6. 标题为空时使用 `fallbackTitle`；仍为空则返回 `null`。
 
 标题候选顺序由 `match` 层决定，parser 不负责选择“官方标题”。
 
@@ -382,8 +384,9 @@ catalogEpisode = releaseEpisode + Anime.episodeOffset
    第三季为 `-48`，千岁同学第二季为 `-13`。正数映射与“已经是目录集数”的资源有歧义，
    数据库检查约束和审核绑定都会拒绝正数。
 2. 同一条目有多个别名时，优先选择“加上自身偏移后落在该季
-   `1..totalEpisodes` 内”的条目；因此基础标题同时挂在两季时，24 会选第二季，
-   10 会选第一季。
+   `1..totalEpisodes` 内”的条目；未带季标记且多季都落在范围内时按季数升序，
+   第一季优先。因此基础标题同时挂在两季时，24 会选第二季，10 会选第一季。
+   显式季标记仍然精确过滤，不会被这个默认偏好绕过。
 3. 发布名已带目标季标记（如 `S02E01`）时视为相对集数，不应用偏移；未带季
    标记但原始集数已经落在该季范围内时，也按相对集数处理。只有“未标记且超出
    该季范围”的集数才按绝对集数换算，避免重复相减。

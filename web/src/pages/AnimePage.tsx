@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   Clock3,
-  Link2,
   MessageCircle,
   Play,
   Plus,
@@ -233,14 +232,6 @@ export function AnimePage() {
               >
                 <Radio size={15} /> 一起看
               </Link>
-              <button
-                type="button"
-                className="btn btn--ghost btn--icon"
-                onClick={() => void copyLink()}
-                aria-label="复制链接"
-              >
-                <Link2 size={15} />
-              </button>
             </div>
 
             <div className="detail-meta-grid">

@@ -1,13 +1,49 @@
 import { z } from 'zod'
 import type {
+  DownloadSummary,
   TaskItem,
   TaskListResult,
   TaskPauseResult,
 } from '../../src/acquisitions/acquisitions.service'
 import { TaskMatchSourceSchema, TaskStateSchema, isoDate, responseSchema } from './common'
 
+export const DownloadStateSchema = z.enum([
+  'downloading',
+  'queued',
+  'stalled',
+  'paused',
+  'seeding',
+  'checking',
+  'error',
+  'unknown',
+])
+
+export const DownloadSummarySchema = responseSchema<DownloadSummary>()(
+  z.object({
+    total: z.number().int(),
+    downloading: z.number().int(),
+    queued: z.number().int(),
+    stalled: z.number().int(),
+    paused: z.number().int(),
+    seeding: z.number().int(),
+    checking: z.number().int(),
+    error: z.number().int(),
+    unknown: z.number().int(),
+    stale: z.boolean(),
+  }),
+)
+
 export const DownloadTaskSchema = responseSchema<
-  Omit<TaskItem, 'paused'>
+  Omit<
+    TaskItem,
+    | 'paused'
+    | 'downloadState'
+    | 'downloadProgress'
+    | 'downloadSpeedBps'
+    | 'downloadEtaSec'
+    | 'torrentState'
+    | 'downloadStale'
+  >
 >()(
   z.object({
     id: z.string(),
@@ -36,6 +72,12 @@ export const DownloadTaskSchema = responseSchema<
 export const TaskItemSchema = responseSchema<TaskItem>()(
   DownloadTaskSchema.extend({
     paused: z.boolean(),
+    downloadState: DownloadStateSchema.nullable(),
+    downloadProgress: z.number().nullable(),
+    downloadSpeedBps: z.number().int().nullable(),
+    downloadEtaSec: z.number().int().nullable(),
+    torrentState: z.string().nullable(),
+    downloadStale: z.boolean(),
   }),
 )
 
@@ -46,6 +88,7 @@ export const TaskListSchema = responseSchema<TaskListResult>()(
     page: z.number().int(),
     pageSize: z.number().int(),
     totalPages: z.number().int(),
+    downloads: DownloadSummarySchema,
   }),
 )
 
@@ -73,6 +116,8 @@ export const TaskListQuerySchema = z.object({
 })
 
 export const acquisitionTaskSchemas = {
+  DownloadState: DownloadStateSchema,
+  DownloadSummary: DownloadSummarySchema,
   DownloadTask: DownloadTaskSchema,
   TaskItem: TaskItemSchema,
   TaskList: TaskListSchema,

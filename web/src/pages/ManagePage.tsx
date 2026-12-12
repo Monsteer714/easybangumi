@@ -56,6 +56,7 @@ import {
 import type {
   ApiAcquisitionStats,
   ApiBangumiSearchItem,
+  ApiDownloadSummary,
   ApiDownloadTask,
   ApiRssFeed,
   ApiRssFeedKind,
@@ -68,12 +69,13 @@ import { useAuth } from '../context/AuthContext'
 import { useCatalog } from '../context/CatalogContext'
 import { initialTasks, rssFeeds, scrapeCandidates } from '../data/mock'
 import { useToast } from '../context/ToastContext'
-import type { DownloadTask, ScrapeCandidate } from '../types'
+import type { DownloadState, DownloadTask, ScrapeCandidate } from '../types'
 import { cx, relativeTime } from '../lib/format'
 import { DEMO_MODE } from '../lib/runtime'
 
 const STATE_LABEL: Record<DownloadTask['state'], string> = {
   scraping: '解析中',
+  identifying: '识别中',
   downloading: '下载中',
   transcoding: '转码中',
   seeding: '做种中',
@@ -82,11 +84,22 @@ const STATE_LABEL: Record<DownloadTask['state'], string> = {
   needs_review: '待确认',
 }
 
+const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
+  downloading: '下载中',
+  queued: '等待下载',
+  stalled: '下载阻塞',
+  paused: '已暂停',
+  seeding: '做种中',
+  checking: '校验中',
+  error: '下载错误',
+  unknown: '状态未知',
+}
+
 const API_STATE_MAP: Record<ApiTaskState, DownloadTask['state']> = {
   QUEUED: 'scraping',
   SCRAPING: 'scraping',
   DOWNLOADING: 'downloading',
-  IDENTIFYING: 'downloading',
+  IDENTIFYING: 'identifying',
   TRANSCODING: 'transcoding',
   SEEDING: 'seeding',
   READY: 'done',
@@ -129,12 +142,34 @@ interface TaskPauseOverride {
 }
 
 function mapApiTask(task: ApiDownloadTask): DownloadTask {
-  const speedBps = task.speedBps === null ? null : Number(task.speedBps)
+  const dbSpeedBps = task.speedBps === null ? null : Number(task.speedBps)
   const error = task.error
-  const stalled = error?.startsWith(STALLED_ERROR_PREFIX) === true
-  const paused = task.state === 'DOWNLOADING' && Boolean(task.paused)
+  const downloadPhase =
+    task.state === 'QUEUED' ||
+    task.state === 'DOWNLOADING' ||
+    task.state === 'SEEDING'
+  const downloadStale = downloadPhase && Boolean(task.downloadStale)
+  const hasDownloadOverlay = downloadPhase && !downloadStale
+  const reportedDownloadState = hasDownloadOverlay ? task.downloadState : null
+  const downloadState =
+    task.paused && reportedDownloadState
+      ? 'paused'
+      : reportedDownloadState === 'paused'
+        ? task.state === 'QUEUED'
+          ? 'queued'
+          : task.state === 'SEEDING'
+            ? 'seeding'
+            : 'downloading'
+        : (reportedDownloadState ??
+          (task.state === 'QUEUED' ? 'queued' : null))
+  const downloadProgress = hasDownloadOverlay ? task.downloadProgress : null
+  const downloadSpeedBps = hasDownloadOverlay ? task.downloadSpeedBps : null
+  const downloadEtaSec = hasDownloadOverlay ? task.downloadEtaSec : null
+  const stalled = downloadState === 'stalled' || error?.startsWith(STALLED_ERROR_PREFIX) === true
+  const paused = downloadState === 'paused'
   const timedOut =
     !stalled &&
+    !paused &&
     (error?.startsWith(TIMEOUT_ERROR_PREFIX) ||
       Boolean(
         error &&
@@ -143,26 +178,41 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
           ),
       ))
   const detail = stalled
-    ? error!.slice(STALLED_ERROR_PREFIX.length)
+    ? error?.startsWith(STALLED_ERROR_PREFIX)
+      ? error.slice(STALLED_ERROR_PREFIX.length)
+      : '下载阻塞，等待 peer 或做种'
     : timedOut
       ? error!.slice(TIMEOUT_ERROR_PREFIX.length)
       : paused
         ? '已暂停，点击继续恢复下载'
         : error ??
-          (task.state === 'NEEDS_REVIEW'
-            ? '识别完成，等待人工确认'
-            : task.state === 'READY'
-              ? '入库完成'
-              : task.state === 'SEEDING'
-                ? '已入库，正在做种'
-                : 'Worker 处理中')
+          (downloadState === 'queued'
+            ? task.torrentState
+              ? 'qBittorrent 队列等待中'
+              : '等待下载'
+            : downloadState === 'downloading'
+              ? 'qBittorrent 正在下载'
+              : downloadState === 'checking'
+                ? 'qBittorrent 正在校验'
+                : downloadState === 'seeding'
+                  ? '已入库，正在做种'
+                  : task.state === 'NEEDS_REVIEW'
+                    ? '识别完成，等待人工确认'
+                    : task.state === 'READY'
+                      ? '入库完成'
+                      : task.state === 'SEEDING'
+                        ? '已入库，正在做种'
+                        : 'Worker 处理中')
+  const progress = downloadProgress ?? task.progress
+  const speedBps = downloadSpeedBps ?? dbSpeedBps
+  const etaSec = downloadEtaSec ?? task.etaSec
   return {
     id: task.id,
     title: task.title || task.fileName || task.id,
     animeSlug: null,
     kind: task.magnet ? 'magnet' : 'rss',
     state: API_STATE_MAP[task.state],
-    progress: task.progress,
+    progress,
     detail,
     size: '—',
     speed:
@@ -170,13 +220,19 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
         ? `${(speedBps / 1_000_000).toFixed(1)} MB/s`
         : undefined,
     eta:
-      task.etaSec && task.etaSec > 0 && task.etaSec < 86_400
-        ? `约 ${Math.max(1, Math.ceil(task.etaSec / 60))} 分钟`
+      etaSec && etaSec > 0 && etaSec < 86_400
+        ? `约 ${Math.max(1, Math.ceil(etaSec / 60))} 分钟`
         : undefined,
     timedOut,
     stalled,
     paused,
-    canStart: task.state === 'QUEUED',
+    canStart: task.state === 'QUEUED' && !task.torrentState,
+    downloadState,
+    downloadProgress: downloadProgress ?? null,
+    downloadSpeedBps: downloadSpeedBps ?? null,
+    downloadEtaSec: downloadEtaSec ?? null,
+    torrentState: hasDownloadOverlay ? task.torrentState : null,
+    downloadStale,
   }
 }
 
@@ -249,6 +305,7 @@ export function ManagePage() {
   const [apiTasks, setApiTasks] = useState<ApiDownloadTask[]>([])
   const [feeds, setFeeds] = useState<FeedView[]>(() => (DEMO_MODE ? demoFeedViews() : []))
   const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
+  const [downloads, setDownloads] = useState<ApiDownloadSummary | null>(null)
   const [systemStatus, setSystemStatus] = useState<ApiSystemStatus | null>(null)
   const [reviewCount, setReviewCount] = useState(0)
   const [rssReview, setRssReview] = useState<ApiRssItem[]>([])
@@ -320,6 +377,7 @@ export function ManagePage() {
   const clearApiData = useCallback(() => {
     setApiTasks([])
     setStats(null)
+    setDownloads(null)
     setSystemStatus(null)
     setReviewCount(0)
     setRssReview([])
@@ -347,9 +405,9 @@ export function ManagePage() {
           const next = await listTasks({ pageSize: 100, page }, controller.signal)
           items.push(...next.items)
         }
-        return items
+        return { items, downloads: first.downloads }
       }
-      const [taskItems, feedResult, statsResult, reviewResult, statusResult] =
+      const [taskResult, feedResult, statsResult, reviewResult, statusResult] =
         await Promise.all([
           loadTasks(),
           listFeeds(controller.signal),
@@ -357,6 +415,7 @@ export function ManagePage() {
           listRssItems({ state: 'NEEDS_REVIEW', pageSize: 20 }, controller.signal),
           getSystemStatus(controller.signal).catch(() => null),
         ])
+      const taskItems = taskResult.items
       if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
       const now = Date.now()
       setApiTasks(
@@ -374,6 +433,7 @@ export function ManagePage() {
       )
       setFeeds(feedResult.map(mapApiFeed))
       setStats(statsResult)
+      setDownloads(taskResult.downloads)
       setSystemStatus(statusResult)
       setRssReview(reviewResult.items)
       setReviewCount(reviewResult.total)
@@ -464,7 +524,6 @@ export function ManagePage() {
       : DEMO_MODE
         ? demoTasks
         : []
-  const apiTaskById = new Map(apiTasks.map((task) => [task.id, task]))
   const apiCandidates = apiTasks.filter((task) => task.state === 'NEEDS_REVIEW')
   const candidateTask = apiCandidates[0]
   const candidate: ScrapeCandidate | null =
@@ -1191,9 +1250,17 @@ export function ManagePage() {
             </small>
           </div>
           <div className="system-metric">
-            <span>下载卡住</span>
-            <strong>{systemStatus ? `${systemStatus.tasks.stalledDownloads} 个` : '—'}</strong>
-            <small>超过 5 分钟无进度</small>
+            <span>下载状态</span>
+            <strong>
+              {downloads && !downloads.stale
+                ? `${downloads.downloading} 下载 / ${downloads.queued} 等待`
+                : '—'}
+            </strong>
+            <small>
+              {downloads && !downloads.stale
+                ? `${downloads.stalled} 阻塞 · ${downloads.paused} 暂停`
+                : 'qB 状态不可用'}
+            </small>
           </div>
           <div className="system-metric">
             <span>服务依赖</span>
@@ -1391,18 +1458,32 @@ export function ManagePage() {
             const anime = task.animeSlug
               ? items.find((item) => item.slug === task.animeSlug)
               : undefined
-            const apiState = apiTaskById.get(task.id)?.state
-            // Pause/resume only apply while qBittorrent is actively downloading.
+            const downloadState = task.downloadState
+            // qBittorrent state is authoritative while the task is in the
+            // download phase; pipeline states keep their existing labels.
+            const hasTorrent = Boolean(task.torrentState) && !task.downloadStale
+            const paused = downloadState
+              ? downloadState === 'paused'
+              : Boolean(task.paused) && task.state === 'downloading'
             const pausable =
-              source === 'api' ? apiState === 'DOWNLOADING' : task.state === 'downloading'
-            const paused = Boolean(task.paused) && pausable
+              hasTorrent &&
+              (downloadState
+                ? ['downloading', 'queued', 'stalled', 'seeding'].includes(downloadState)
+                : task.state === 'downloading')
             const controlBusy = Boolean(taskControlBusy[task.id])
             const isRetryable = task.state === 'failed' || task.state === 'needs_review'
             const canPause = !paused && pausable
+            const canResume = paused
             const canStart = !paused && Boolean(task.canStart)
-            const isDone = task.state === 'seeding' || task.state === 'done'
-            const showDone = isDone && !paused
-            const hasActions = paused || canStart || canPause || isRetryable || showDone
+            const stateLabel = task.timedOut
+              ? '超时'
+              : task.stalled
+                ? '下载阻塞'
+                : paused
+                  ? '已暂停'
+                  : downloadState
+                    ? DOWNLOAD_STATE_LABEL[downloadState]
+                    : STATE_LABEL[task.state]
             return (
               <article key={task.id} className="task-row">
                 <div className="task-row__cover">
@@ -1415,32 +1496,34 @@ export function ManagePage() {
                       className={cx(
                         'task-state',
                         `is-${task.state}`,
+                        downloadState && `is-${downloadState}`,
                         task.timedOut && 'is-timeout',
                         task.stalled && 'is-stalled',
                         paused && !task.timedOut && !task.stalled && 'is-paused',
                       )}
                     >
-                      {task.timedOut ? (
-                        <Clock3 size={10} />
-                      ) : task.stalled ? (
+                      {task.timedOut || task.stalled || downloadState === 'queued' ? (
                         <Clock3 size={10} />
                       ) : paused ? (
                         <Pause size={10} />
+                      ) : downloadState === 'downloading' ? (
+                        <Download size={10} />
+                      ) : downloadState === 'seeding' ? (
+                        <Check size={10} />
+                      ) : downloadState === 'checking' ? (
+                        <RefreshCw size={10} />
+                      ) : downloadState === 'error' ? (
+                        <X size={10} />
                       ) : (
                         <>
+                          {task.state === 'identifying' && <Search size={10} />}
                           {task.state === 'downloading' && <Download size={10} />}
                           {task.state === 'transcoding' && <FileVideo size={10} />}
                           {task.state === 'seeding' && <Check size={10} />}
                           {task.state === 'scraping' && <Search size={10} />}
                         </>
                       )}
-                      {task.timedOut
-                        ? '超时'
-                        : task.stalled
-                          ? '停滞'
-                          : paused
-                            ? '已暂停'
-                            : STATE_LABEL[task.state]}
+                      {stateLabel}
                     </span>
                   </div>
                   <div className="task-row__bar">
@@ -1457,9 +1540,8 @@ export function ManagePage() {
                   </div>
                 </div>
                 <span className="task-row__percent">{Math.round(task.progress)}%</span>
-                {hasActions && (
-                  <div className="task-row__actions">
-                    {paused && (
+                <div className="task-row__actions">
+                    {canResume && (
                       <button
                         type="button"
                         className="task-row__action"
@@ -1493,34 +1575,26 @@ export function ManagePage() {
                       </button>
                     )}
                     {isRetryable && (
-                      <>
-                        <button
-                          type="button"
-                          className="task-row__action"
-                          aria-label="重试任务"
-                          disabled={controlBusy}
-                          onClick={() => void runTaskControl(task, 'retry')}
-                        >
-                          <RotateCcw size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="task-row__action is-danger"
-                          aria-label="删除任务"
-                          disabled={controlBusy}
-                          onClick={() => setTaskDeleteTarget(task)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className="task-row__action"
+                        aria-label="重试任务"
+                        disabled={controlBusy}
+                        onClick={() => void runTaskControl(task, 'retry')}
+                      >
+                        <RotateCcw size={14} />
+                      </button>
                     )}
-                    {showDone && (
-                      <span className="task-row__action is-done" aria-hidden="true">
-                        <Check size={14} />
-                      </span>
-                    )}
-                  </div>
-                )}
+                    <button
+                      type="button"
+                      className="task-row__action is-danger"
+                      aria-label="删除任务"
+                      disabled={controlBusy}
+                      onClick={() => setTaskDeleteTarget(task)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                </div>
               </article>
             )
           })}

@@ -66,8 +66,21 @@ vi.mock('bullmq', () => {
 
 vi.mock('ioredis', () => {
   class MockRedis {
+    private readonly store = new Map<string, string>()
     readonly on = vi.fn()
     readonly quit = vi.fn(async () => undefined)
+    readonly set = vi.fn(async (key: string, value: string) => {
+      this.store.set(key, value)
+      return 'OK'
+    })
+    readonly get = vi.fn(async (key: string) => this.store.get(key) ?? null)
+    readonly del = vi.fn(async (key: string) => {
+      const existed = this.store.delete(key)
+      return existed ? 1 : 0
+    })
+    readonly mget = vi.fn(async (...args: Array<string | string[]>) =>
+      args.flat().map((key) => this.store.get(key) ?? null),
+    )
   }
 
   return { default: MockRedis }
@@ -260,5 +273,34 @@ describe('JobsService', () => {
 
   it('returns null for an unknown RSS job id', async () => {
     await expect(service.getRssSyncJob('rss-sync-missing-all')).resolves.toBeNull()
+  })
+
+  it('marks a task cancelled and removes its waiting jobs', async () => {
+    const acquisition = findQueue(QUEUE_NAMES.acquisition)
+    await service.enqueueAcquire('task-1')
+
+    await service.cancelTask('task-1')
+
+    await expect(service.isTaskCancelled('task-1')).resolves.toBe(true)
+    await expect(service.getCancelledTaskIds(['task-1', 'task-2'])).resolves.toEqual(
+      new Set(['task-1']),
+    )
+    expect(acquisition.jobs.has('acquire-task-1')).toBe(false)
+
+    await service.clearTaskCancellation('task-1')
+    await expect(service.isTaskCancelled('task-1')).resolves.toBe(false)
+  })
+
+  it('keeps an active job but still records cancellation', async () => {
+    const acquisition = findQueue(QUEUE_NAMES.acquisition)
+    await service.enqueueAcquire('task-1')
+    const job = acquisition.jobs.get('acquire-task-1')
+    if (!job) throw new Error('missing acquire job')
+    job.state = 'active'
+
+    await service.cancelTask('task-1')
+
+    expect(acquisition.jobs.has('acquire-task-1')).toBe(true)
+    await expect(service.isTaskCancelled('task-1')).resolves.toBe(true)
   })
 })

@@ -60,6 +60,7 @@ enum RssItemState {
   NEEDS_REVIEW
   TASK_CREATED
   FAILED
+  IGNORED
 }
 
 enum RoomStatus {

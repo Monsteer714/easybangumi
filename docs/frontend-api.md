@@ -242,6 +242,18 @@ Implemented:
   Create magnet, start/pause/resume, retry, delete, confirm match, RSS sync, feed
   edit/delete, and review bind/ignore call the API. Non-admin sessions see an
   access gate; demo mode restores the mock queue.
+- During `QUEUED` / `DOWNLOADING` / `SEEDING`, the API overlays a short-lived
+  qBittorrent snapshot: `downloadState`, `downloadProgress`,
+  `downloadSpeedBps`, `downloadEtaSec`, `torrentState`, and `downloadStale`.
+  The UI renders 下载中 / 等待下载 / 下载阻塞 / 已暂停 / 做种中 / 校验中 from
+  that state and uses `downloadProgress` for the bar; if `downloadStale` is
+  true it falls back to the DB progress. `downloads` in the task list drives the
+  download status bar.
+- All tasks expose a delete control. Deleting calls qBittorrent first with
+  `deleteFiles=false`; a qB failure keeps the task and returns an error, while
+  a missing torrent is treated as already removed. The API cancels the matching
+  acquire/transcode jobs before deleting the row, and marks linked `RssItem`
+  rows `IGNORED` so the next RSS sync cannot recreate the download.
 - `/manage` also polls `GET /api/admin/system/status` for worker heartbeat,
   queue counts, database/Redis latency, timed-out tasks, and downloads with no
   progress. Tasks below 5% progress are marked `STALLED:` after 30 minutes with

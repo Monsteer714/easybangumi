@@ -9,6 +9,7 @@ import {
 } from '../schemas/acquisitions-tasks'
 import { DeleteResultSchema } from '../schemas/common'
 import {
+  BAD_GATEWAY,
   BAD_REQUEST,
   CONFLICT,
   FORBIDDEN,
@@ -105,7 +106,7 @@ export function registerAcquisitionsTasksRoutes(ctx: ContractContext): void {
     method: 'delete',
     path: '/api/admin/tasks/{id}',
     tags: ['admin', 'acquisitions'],
-    summary: 'Delete a failed or review task',
+    summary: 'Delete a download task and remove its torrent',
     security: sessionSecurity,
     request: { params: idParam('id', 'Task id') },
     responses: {
@@ -114,6 +115,7 @@ export function registerAcquisitionsTasksRoutes(ctx: ContractContext): void {
       403: FORBIDDEN,
       404: NOT_FOUND,
       409: CONFLICT,
+      502: BAD_GATEWAY,
     },
   })
 

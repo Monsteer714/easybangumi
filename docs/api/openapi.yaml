@@ -78,6 +78,7 @@ components:
         - NEEDS_REVIEW
         - TASK_CREATED
         - FAILED
+        - IGNORED
     RoomStatus:
       type: string
       enum:
@@ -2280,6 +2281,51 @@ components:
         - worker
         - queues
         - tasks
+    DownloadState:
+      type: string
+      enum:
+        - downloading
+        - queued
+        - stalled
+        - paused
+        - seeding
+        - checking
+        - error
+        - unknown
+    DownloadSummary:
+      type: object
+      properties:
+        total:
+          type: integer
+        downloading:
+          type: integer
+        queued:
+          type: integer
+        stalled:
+          type: integer
+        paused:
+          type: integer
+        seeding:
+          type: integer
+        checking:
+          type: integer
+        error:
+          type: integer
+        unknown:
+          type: integer
+        stale:
+          type: boolean
+      required:
+        - total
+        - downloading
+        - queued
+        - stalled
+        - paused
+        - seeding
+        - checking
+        - error
+        - unknown
+        - stale
     DownloadTask:
       type: object
       properties:
@@ -2447,6 +2493,32 @@ components:
           format: date-time
         paused:
           type: boolean
+        downloadState:
+          type: string
+          nullable: true
+          enum:
+            - downloading
+            - queued
+            - stalled
+            - paused
+            - seeding
+            - checking
+            - error
+            - unknown
+        downloadProgress:
+          type: number
+          nullable: true
+        downloadSpeedBps:
+          type: integer
+          nullable: true
+        downloadEtaSec:
+          type: integer
+          nullable: true
+        torrentState:
+          type: string
+          nullable: true
+        downloadStale:
+          type: boolean
       required:
         - id
         - infohash
@@ -2469,6 +2541,12 @@ components:
         - createdAt
         - updatedAt
         - paused
+        - downloadState
+        - downloadProgress
+        - downloadSpeedBps
+        - downloadEtaSec
+        - torrentState
+        - downloadStale
     TaskList:
       type: object
       properties:
@@ -2548,6 +2626,32 @@ components:
                 format: date-time
               paused:
                 type: boolean
+              downloadState:
+                type: string
+                nullable: true
+                enum:
+                  - downloading
+                  - queued
+                  - stalled
+                  - paused
+                  - seeding
+                  - checking
+                  - error
+                  - unknown
+              downloadProgress:
+                type: number
+                nullable: true
+              downloadSpeedBps:
+                type: integer
+                nullable: true
+              downloadEtaSec:
+                type: integer
+                nullable: true
+              torrentState:
+                type: string
+                nullable: true
+              downloadStale:
+                type: boolean
             required:
               - id
               - infohash
@@ -2570,6 +2674,12 @@ components:
               - createdAt
               - updatedAt
               - paused
+              - downloadState
+              - downloadProgress
+              - downloadSpeedBps
+              - downloadEtaSec
+              - torrentState
+              - downloadStale
         total:
           type: integer
         page:
@@ -2578,12 +2688,47 @@ components:
           type: integer
         totalPages:
           type: integer
+        downloads:
+          type: object
+          properties:
+            total:
+              type: integer
+            downloading:
+              type: integer
+            queued:
+              type: integer
+            stalled:
+              type: integer
+            paused:
+              type: integer
+            seeding:
+              type: integer
+            checking:
+              type: integer
+            error:
+              type: integer
+            unknown:
+              type: integer
+            stale:
+              type: boolean
+          required:
+            - total
+            - downloading
+            - queued
+            - stalled
+            - paused
+            - seeding
+            - checking
+            - error
+            - unknown
+            - stale
       required:
         - items
         - total
         - page
         - pageSize
         - totalPages
+        - downloads
     TaskPauseResult:
       type: object
       properties:
@@ -2898,6 +3043,7 @@ components:
             - NEEDS_REVIEW
             - TASK_CREATED
             - FAILED
+            - IGNORED
         error:
           type: string
           nullable: true
@@ -2986,6 +3132,7 @@ components:
                   - NEEDS_REVIEW
                   - TASK_CREATED
                   - FAILED
+                  - IGNORED
               error:
                 type: string
                 nullable: true
@@ -3108,6 +3255,7 @@ components:
             - NEEDS_REVIEW
             - TASK_CREATED
             - FAILED
+            - IGNORED
         matchConfidence:
           type: number
           nullable: true
@@ -3197,6 +3345,7 @@ components:
                 - NEEDS_REVIEW
                 - TASK_CREATED
                 - FAILED
+                - IGNORED
             matchConfidence:
               type: number
               nullable: true
@@ -3350,6 +3499,7 @@ components:
             - NEEDS_REVIEW
             - TASK_CREATED
             - FAILED
+            - IGNORED
         page:
           type: integer
           minimum: 1
@@ -4935,7 +5085,7 @@ paths:
       tags:
         - admin
         - acquisitions
-      summary: Delete a failed or review task
+      summary: Delete a download task and remove its torrent
       security:
         - sessionCookie: []
       parameters:
@@ -4973,6 +5123,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: Request conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream service failed
           content:
             application/json:
               schema:
@@ -5458,6 +5614,7 @@ paths:
               - NEEDS_REVIEW
               - TASK_CREATED
               - FAILED
+              - IGNORED
           required: false
           name: state
           in: query

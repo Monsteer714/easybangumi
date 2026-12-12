@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Inject,
@@ -26,6 +27,7 @@ import type {
   UpdateFeedInput,
 } from './dto'
 import { parseMagnet } from './magnet'
+import { QbSnapshotService, type QbSnapshot } from './qb-snapshot.service'
 import {
   isTorrentStoppedState,
   QbittorrentService,
@@ -40,8 +42,37 @@ import {
   resolveEpisodeNumber,
 } from './release/episode'
 
+export type DownloadState =
+  | 'downloading'
+  | 'queued'
+  | 'stalled'
+  | 'paused'
+  | 'seeding'
+  | 'checking'
+  | 'error'
+  | 'unknown'
+
+export interface DownloadSummary {
+  total: number
+  downloading: number
+  queued: number
+  stalled: number
+  paused: number
+  seeding: number
+  checking: number
+  error: number
+  unknown: number
+  stale: boolean
+}
+
 export interface TaskItem extends DownloadTask {
   paused: boolean
+  downloadState: DownloadState | null
+  downloadProgress: number | null
+  downloadSpeedBps: number | null
+  downloadEtaSec: number | null
+  torrentState: string | null
+  downloadStale: boolean
 }
 
 export interface TaskListResult {
@@ -50,6 +81,7 @@ export interface TaskListResult {
   page: number
   pageSize: number
   totalPages: number
+  downloads: DownloadSummary
 }
 
 export interface TaskPauseResult {
@@ -60,6 +92,50 @@ export interface TaskPauseResult {
 export interface DeleteResult {
   id: string
   deleted: true
+}
+
+const DOWNLOADING_QB_STATES = new Set(['downloading', 'forcedDL'])
+const QUEUED_QB_STATES = new Set(['queuedDL'])
+const STALLED_QB_STATES = new Set(['stalledDL'])
+const SEEDING_QB_STATES = new Set(['uploading', 'forcedUP', 'stalledUP', 'queuedUP'])
+const CHECKING_QB_STATES = new Set([
+  'checkingDL',
+  'checkingUP',
+  'checkingResumeData',
+  'allocating',
+  'metaDL',
+])
+const ERROR_QB_STATES = new Set(['error', 'missingFiles'])
+
+export function mapQbDownloadState(state: string | null | undefined): DownloadState | null {
+  if (!state) return null
+  if (DOWNLOADING_QB_STATES.has(state)) return 'downloading'
+  if (QUEUED_QB_STATES.has(state)) return 'queued'
+  if (STALLED_QB_STATES.has(state)) return 'stalled'
+  if (isTorrentStoppedState(state)) return 'paused'
+  if (SEEDING_QB_STATES.has(state)) return 'seeding'
+  if (CHECKING_QB_STATES.has(state)) return 'checking'
+  if (ERROR_QB_STATES.has(state)) return 'error'
+  return 'unknown'
+}
+
+function emptyDownloadSummary(stale = true): DownloadSummary {
+  return {
+    total: 0,
+    downloading: 0,
+    queued: 0,
+    stalled: 0,
+    paused: 0,
+    seeding: 0,
+    checking: 0,
+    error: 0,
+    unknown: 0,
+    stale,
+  }
+}
+
+function roundDownloadProgress(progress: number): number {
+  return Math.round(Math.max(0, Math.min(1, progress)) * 1000) / 10
 }
 
 export interface RssItemListResult {
@@ -127,6 +203,7 @@ export class AcquisitionsService {
     @Inject(JOBS_PORT) private readonly jobs: JobsPort,
     private readonly catalog: CatalogImportService,
     private readonly qbittorrent: QbittorrentService,
+    private readonly qbSnapshot: QbSnapshotService,
   ) {}
 
   async createMagnet(input: CreateMagnetInput): Promise<DownloadTask> {
@@ -177,7 +254,7 @@ export class AcquisitionsService {
     const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize)))
     const where: Prisma.DownloadTaskWhereInput = query.state ? { state: query.state } : {}
 
-    const [items, total] = await Promise.all([
+    const [items, total, snapshot] = await Promise.all([
       this.prisma.downloadTask.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -185,27 +262,29 @@ export class AcquisitionsService {
         take: pageSize,
       }),
       this.prisma.downloadTask.count({ where }),
+      this.qbSnapshot.getSnapshot(),
     ])
+    const torrentByHash = this.torrentByHash(snapshot)
 
-    const pausedHashes = await this.pausedHashes(items)
     return {
-      items: items.map((task) => this.withPaused(task, pausedHashes)),
+      items: items.map((task) => this.withDownload(task, snapshot, torrentByHash)),
       total,
       page,
       pageSize,
       totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+      downloads: await this.downloadSummary(snapshot),
     }
   }
 
   async getTask(id: string): Promise<TaskItem> {
     const task = await this.requireTask(id)
-    const pausedHashes = await this.pausedHashes([task])
-    return this.withPaused(task, pausedHashes)
+    const snapshot = await this.qbSnapshot.getSnapshot()
+    return this.withDownload(task, snapshot, this.torrentByHash(snapshot))
   }
 
   async pauseTask(id: string): Promise<TaskPauseResult> {
     const task = await this.requireTask(id)
-    const infohash = this.downloadingInfohash(task)
+    const infohash = this.taskInfohash(task)
     const torrent = await this.requireTorrent(infohash)
     if (!isTorrentStoppedState(torrent.state)) {
       await this.qbittorrent.pauseTorrent(infohash)
@@ -215,7 +294,7 @@ export class AcquisitionsService {
 
   async resumeTask(id: string): Promise<TaskPauseResult> {
     const task = await this.requireTask(id)
-    const infohash = this.downloadingInfohash(task)
+    const infohash = this.taskInfohash(task)
     const torrent = await this.requireTorrent(infohash)
     if (isTorrentStoppedState(torrent.state)) {
       await this.qbittorrent.resumeTorrent(infohash)
@@ -225,6 +304,7 @@ export class AcquisitionsService {
 
   async retryTask(id: string): Promise<DownloadTask> {
     const task = await this.requireTask(id)
+    await this.jobs.clearTaskCancellation(task.id)
     if (task.state === 'QUEUED') {
       // Repair a task whose enqueue was lost between commit and Redis.
       await this.enqueueAcquire(task)
@@ -256,13 +336,23 @@ export class AcquisitionsService {
 
   async deleteTask(id: string): Promise<DeleteResult> {
     const task = await this.requireTask(id)
-    // Deleting a live task would race the worker that keeps updating the row.
-    if (task.state !== TaskState.FAILED && task.state !== TaskState.NEEDS_REVIEW) {
-      throw new ConflictException(
-        'Only failed or review tasks can be deleted; wait for the worker to finish this task',
-      )
+    await this.jobs.cancelTask(task.id)
+    try {
+      await this.removeTaskTorrentOrThrow(task)
+    } catch (error) {
+      // The task is kept, so it must resume normal lifecycle handling.
+      await this.jobs.clearTaskCancellation(task.id)
+      await this.resumeQueuedTask(task)
+      throw error
     }
-    await this.removeTaskTorrent(task)
+    await this.prisma.rssItem.updateMany({
+      where: { taskId: task.id },
+      data: {
+        state: 'IGNORED',
+        taskId: null,
+        error: 'Task deleted by admin',
+      },
+    })
     await this.prisma.downloadTask.delete({ where: { id: task.id } })
     return { id: task.id, deleted: true }
   }
@@ -635,7 +725,14 @@ export class AcquisitionsService {
     if (item.state === 'TASK_CREATED') {
       throw new ConflictException('A task already exists for this RSS item')
     }
-    await this.prisma.rssItem.delete({ where: { id } })
+    await this.prisma.rssItem.update({
+      where: { id },
+      data: {
+        state: 'IGNORED',
+        taskId: null,
+        error: 'Ignored by admin',
+      },
+    })
     return { id, deleted: true }
   }
 
@@ -680,49 +777,62 @@ export class AcquisitionsService {
     return task
   }
 
-  /**
-   * Pause state lives in qBittorrent, not the database. A failed or disabled
-   * integration must not break the admin list, so lookup errors degrade to
-   * "not paused" and are logged.
-   */
-  private async pausedHashes(tasks: DownloadTask[]): Promise<Set<string>> {
-    const hashes = [
-      ...new Set(
-        tasks
-          .map((task) => task.infohash)
-          .filter((hash): hash is string => Boolean(hash)),
-      ),
-    ]
-    if (hashes.length === 0 || !this.qbittorrent.isEnabled()) return new Set()
+  private torrentByHash(snapshot: QbSnapshot): Map<string, QbittorrentTorrent> {
+    return new Map(
+      snapshot.torrents.map((torrent) => [torrent.hash.toLowerCase(), torrent]),
+    )
+  }
 
-    try {
-      const torrents = await this.qbittorrent.listTorrents({ hashes })
-      return new Set(
-        torrents
-          .filter((torrent) => isTorrentStoppedState(torrent.state))
-          .map((torrent) => torrent.hash.toLowerCase()),
-      )
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      this.logger.warn(`Could not read qBittorrent pause state: ${message}`)
-      return new Set()
+  private withDownload(
+    task: DownloadTask,
+    snapshot: QbSnapshot,
+    torrentByHash: Map<string, QbittorrentTorrent>,
+  ): TaskItem {
+    const downloadPhase =
+      task.state === TaskState.QUEUED ||
+      task.state === TaskState.DOWNLOADING ||
+      task.state === TaskState.SEEDING
+    const torrent =
+      downloadPhase && task.infohash
+        ? torrentByHash.get(task.infohash.toLowerCase())
+        : undefined
+    const downloadState = mapQbDownloadState(torrent?.state)
+    const downloadStale =
+      downloadPhase && Boolean(task.infohash) && (snapshot.stale || !torrent)
+    return {
+      ...task,
+      paused: downloadState === 'paused',
+      downloadState,
+      downloadProgress: torrent ? roundDownloadProgress(torrent.progress) : null,
+      downloadSpeedBps: torrent ? Math.max(0, Math.round(torrent.dlspeed)) : null,
+      downloadEtaSec:
+        torrent && torrent.eta > 0 && torrent.eta < 86_400 ? torrent.eta : null,
+      torrentState: torrent?.state ?? null,
+      downloadStale,
     }
   }
 
-  private withPaused(task: DownloadTask, pausedHashes: Set<string>): TaskItem {
-    const paused =
-      task.state === TaskState.DOWNLOADING && task.infohash
-        ? pausedHashes.has(task.infohash.toLowerCase())
-        : false
-    return { ...task, paused }
+  private async downloadSummary(snapshot: QbSnapshot): Promise<DownloadSummary> {
+    if (snapshot.stale) return emptyDownloadSummary(true)
+
+    const tasks = await this.prisma.downloadTask.findMany({
+      where: { infohash: { not: null } },
+      select: { infohash: true },
+    })
+    const torrentByHash = this.torrentByHash(snapshot)
+    const summary = emptyDownloadSummary(false)
+    summary.total = tasks.length
+    for (const task of tasks) {
+      const torrent = task.infohash
+        ? torrentByHash.get(task.infohash.toLowerCase())
+        : undefined
+      const state = mapQbDownloadState(torrent?.state) ?? 'unknown'
+      summary[state] += 1
+    }
+    return summary
   }
 
-  private downloadingInfohash(task: DownloadTask): string {
-    if (task.state !== TaskState.DOWNLOADING) {
-      throw new ConflictException(
-        'Only a downloading task can be paused or resumed',
-      )
-    }
+  private taskInfohash(task: DownloadTask): string {
     if (!task.infohash) {
       throw new ConflictException('Task has no torrent infohash yet')
     }
@@ -740,14 +850,18 @@ export class AcquisitionsService {
     }
   }
 
-  private async removeTaskTorrent(task: DownloadTask): Promise<void> {
+  private async removeTaskTorrentOrThrow(task: DownloadTask): Promise<void> {
     if (!task.infohash || !this.qbittorrent.isEnabled()) return
     try {
       await this.qbittorrent.deleteTorrent(task.infohash, false)
     } catch (error) {
+      if (error instanceof NotFoundException) return
       const message = error instanceof Error ? error.message : String(error)
       this.logger.warn(
         `Could not remove qBittorrent torrent for task ${task.id}: ${message}`,
+      )
+      throw new BadGatewayException(
+        'Could not remove the torrent from qBittorrent; the task was kept. Retry the deletion.',
       )
     }
   }

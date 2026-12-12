@@ -769,6 +769,11 @@ export class RssService {
       // The same enclosure is already tracked by another feed.
       return 'skipped'
     }
+    if (rssItem?.state === 'IGNORED') {
+      // The operator deleted the task or ignored the item. Keep it ignored
+      // instead of recreating the download and re-adding the torrent.
+      return 'skipped'
+    }
     if (rssItem?.state === 'TASK_CREATED') {
       const task = rssItem.taskId
         ? await this.prisma.downloadTask.findUnique({ where: { id: rssItem.taskId } })

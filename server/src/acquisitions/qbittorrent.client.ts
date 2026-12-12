@@ -290,11 +290,19 @@ export class QbittorrentService {
       hashes: normalized,
       deleteFiles: deleteFiles ? 'true' : 'false',
     })
-    await this.request('/api/v2/torrents/delete', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    })
+    const response = await this.request(
+      '/api/v2/torrents/delete',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      },
+      true,
+      [404],
+    )
+    // qB may return 404 when the torrent disappeared between the task lookup
+    // and the delete. The desired end state is already true.
+    if (response.status === 404) return
   }
 
   async pauseTorrent(hash: string): Promise<void> {

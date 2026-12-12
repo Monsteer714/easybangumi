@@ -19,10 +19,8 @@ import type { PrismaService } from '../prisma/prisma.service'
 import { MediaService } from './media.service'
 import type { MediaProbe, ProbeStream } from './probe'
 import {
-  chooseMode,
   TranscodeService,
   type MediaProcessRunner,
-  type PlaybackMode,
 } from './transcode.service'
 
 interface MediaWrite {
@@ -72,7 +70,12 @@ function createRunner(probe: MediaProbe) {
   const probeMock =
     vi.fn<(filePath: string) => Promise<MediaProbe>>(async () => probe)
   const runMock =
-    vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async () => undefined)
+    vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
+      const output = args[args.length - 1]
+      if (!output) throw new Error('missing HLS master path')
+      await mkdir(dirname(output), { recursive: true })
+      await writeFile(output, '#EXTM3U\n')
+    })
   const subtitleMock =
     vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
       const output = args[args.length - 1]
@@ -148,10 +151,6 @@ function makeProbe(overrides: Partial<MediaProbe> = {}): MediaProbe {
   }
 }
 
-function expectMode(probe: MediaProbe, mode: PlaybackMode): void {
-  expect(chooseMode(probe)).toBe(mode)
-}
-
 function lastUpsert(prisma: ReturnType<typeof createPrismaMock>): UpsertCall {
   const calls = prisma.mediaSource.upsert.mock.calls
   expect(calls.length).toBeGreaterThan(0)
@@ -159,53 +158,6 @@ function lastUpsert(prisma: ReturnType<typeof createPrismaMock>): UpsertCall {
   if (!last) throw new Error('missing mediaSource.upsert call')
   return last[0]
 }
-
-describe('chooseMode', () => {
-  it('direct-plays H.264 8-bit with AAC in MP4', () => {
-    expectMode(makeProbe(), 'direct')
-  })
-
-  it('transcodes non-MP4 containers', () => {
-    expectMode(makeProbe({ formatName: 'matroska,webm' }), 'hls')
-  })
-
-  it('transcodes HEVC', () => {
-    expectMode(makeProbe({ streams: [videoStream({ codec: 'hevc' }), audioStream()] }), 'hls')
-  })
-
-  it('transcodes 10-bit H.264', () => {
-    expectMode(
-      makeProbe({
-        streams: [videoStream({ pixelFormat: 'yuv420p10le' }), audioStream()],
-      }),
-      'hls',
-    )
-  })
-
-  it('transcodes non-AAC audio', () => {
-    expectMode(
-      makeProbe({ streams: [videoStream(), audioStream({ codec: 'opus' })] }),
-      'hls',
-    )
-  })
-
-  it('ignores attached cover art when choosing a mode', () => {
-    expectMode(
-      makeProbe({
-        streams: [
-          videoStream(),
-          audioStream(),
-          videoStream({ index: 2, codec: 'mjpeg', attachedPic: true }),
-        ],
-      }),
-      'direct',
-    )
-  })
-
-  it('transcodes when no video stream exists', () => {
-    expectMode(makeProbe({ streams: [audioStream()] }), 'hls')
-  })
-})
 
 describe('TranscodeService', () => {
   let root: string
@@ -376,48 +328,8 @@ describe('TranscodeService', () => {
     expect(lastUpsert(prisma).update.subtitleTracks).toEqual([])
   })
 
-  it('copies a direct-play source into MEDIA_ROOT and records READY', async () => {
-    const { runner, runMock } = createRunner(makeProbe())
-    const { prisma, service } = buildService(runner)
-    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
-    const sourcePath = join(downloadRoot, 'episode.mp4')
-    const content = Buffer.from('direct-play bytes')
-    await writeFile(sourcePath, content)
-
-    const result = await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
-
-    const expectedPath = `originals/${ANIME_ID}/${EPISODE_ID}.mp4`
-    expect(result).toEqual({ state: 'READY', directPath: expectedPath })
-    const storedPath = join(mediaRoot, 'originals', ANIME_ID, `${EPISODE_ID}.mp4`)
-    await expect(readFile(storedPath)).resolves.toEqual(content)
-    expect(runMock).not.toHaveBeenCalled()
-
-    const call = lastUpsert(prisma)
-    expect(call.update.state).toBe(MediaState.READY)
-    expect(call.update.hlsPath).toBeNull()
-    expect(call.update.directPath).toBe(expectedPath)
-    expect(call.update.width).toBe(1920)
-    expect(call.update.height).toBe(1080)
-    expect(call.update.sizeBytes).toBe(BigInt(content.length))
-  })
-
-  it('reuses a direct-play source already inside MEDIA_ROOT', async () => {
-    const { runner, runMock } = createRunner(makeProbe())
-    const { prisma, service } = buildService(runner)
-    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
-    const sourcePath = join(mediaRoot, 'imports', 'episode.mp4')
-    await mkdir(dirname(sourcePath), { recursive: true })
-    await writeFile(sourcePath, 'source')
-
-    const result = await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
-
-    expect(result).toEqual({ state: 'READY', directPath: 'imports/episode.mp4' })
-    expect(runMock).not.toHaveBeenCalled()
-    expect(lastUpsert(prisma).update.directPath).toBe('imports/episode.mp4')
-  })
-
   it('generates HLS and records READY with a relative hlsPath', async () => {
-    const { runner, runMock } = createRunner(makeProbe({ formatName: 'matroska,webm' }))
+    const { runner, runMock } = createRunner(makeProbe())
     runMock.mockImplementation(async (args: string[]) => {
       const masterPath = args[args.length - 1]
       if (!masterPath) throw new Error('missing master path')
@@ -427,7 +339,7 @@ describe('TranscodeService', () => {
     })
     const { prisma, service } = buildService(runner)
     prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
-    const sourcePath = join(downloadRoot, 'episode.mkv')
+    const sourcePath = join(downloadRoot, 'episode.mp4')
     await writeFile(sourcePath, 'source')
 
     const result = await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
@@ -455,6 +367,27 @@ describe('TranscodeService', () => {
     expect(call.update.directPath).toBeNull()
     expect(call.update.sizeBytes).toBeGreaterThan(0n)
     await expect(stat(join(mediaRoot, 'hls', ANIME_ID, EPISODE_ID, 'segment_00000.ts'))).resolves.toBeTruthy()
+  })
+
+  it('preserves existing subtitle tracks when requested', async () => {
+    const { runner, subtitleMock } = createRunner(makeProbe())
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const existingTracks = [
+      { src: `subtitles/${ANIME_ID}/${EPISODE_ID}/external-0.vtt`, language: 'zh-Hans' },
+    ]
+    prisma.mediaSource.findUnique.mockResolvedValue({ subtitleTracks: existingTracks })
+    const sourcePath = join(downloadRoot, 'episode.mp4')
+    await writeFile(sourcePath, 'source')
+
+    await service.transcodeEpisode({
+      episodeId: EPISODE_ID,
+      sourcePath,
+      preserveSubtitleTracks: true,
+    })
+
+    expect(subtitleMock).not.toHaveBeenCalled()
+    expect(lastUpsert(prisma).update.subtitleTracks).toEqual(existingTracks)
   })
 
   it('preserves previously published HLS and subtitles when a retry fails', async () => {

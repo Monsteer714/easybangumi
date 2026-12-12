@@ -18,6 +18,7 @@
     "prisma:seed": "tsx prisma/seed.ts",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "tsx scripts/generate-openapi.ts --check",
+    "hls:backfill": "tsx scripts/backfill-hls.ts",
     "setup": "npm run prisma:generate && npm run prisma:deploy && npm run prisma:seed"
   },
   "engines": {

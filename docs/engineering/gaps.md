@@ -15,7 +15,7 @@
 | 检查 | 结果 |
 | --- | --- |
 | `cd server && npm run typecheck` | 通过 |
-| `cd server && npm test` | 32 个测试文件、491 个测试通过 |
+| `cd server && npm test` | 32 个测试文件、483 个测试通过 |
 | `cd server && npm run build` | 通过 |
 | `cd web && npm run typecheck` | 通过 |
 | `cd web && npm run build` | 通过；Vite 提示存在大于 500 kB 的 chunk |
@@ -53,7 +53,7 @@
 | --- | --- | --- | --- |
 | 需求与范围 | L2 | L3 | 边界文档清楚，缺少需求到测试的追踪 |
 | 架构与设计 | L2 | L3 | 架构/解析器/API 文档完整，缺少 ADR 和威胁模型 |
-| 后端代码质量 | L2 | L3 | strict TS、491 测试；缺少 lint/coverage/真实依赖集成测试 |
+| 后端代码质量 | L2 | L3 | strict TS、483 测试；缺少 lint/coverage/真实依赖集成测试 |
 | 前端代码质量 | L1 | L3 | 只有 typecheck/build；无组件测试、无 Error Boundary |
 | 测试体系 | L1–L2 | L3 | 单元测试强，E2E/集成/前端/可访问性缺失 |
 | CI/CD | L1 | L3 | 有 PR/push 的 contract/typecheck/test/build；无集成/E2E/发布流水线 |
@@ -71,7 +71,7 @@
 
 - **范围边界**：`docs/REQUIREMENTS.md` 明确单档 HLS、字幕简化、不做弹幕等非目标，避免把边界当缺陷。
 - **架构文档**：`docs/ARCHITECTURE.md`、`docs/parser-engine.md`、`docs/frontend-api.md` 覆盖模块、数据模型、API、解析、同步和部署。
-- **后端测试**：32 个 spec 文件、491 个测试；解析器有 golden corpus 和属性测试。
+- **后端测试**：32 个 spec 文件、483 个测试；解析器有 golden corpus 和属性测试。
 - **类型安全**：前后端 strict TypeScript，`typecheck` 和 `build` 是明确门槛。
 - **提交审查**：独立 `commit-reviewer` + Git hooks，findings 阻断提交；比一般个人项目严格。
 - **基础安全**：Session/Admin Guard、SSRF 防护、Helmet、SameSite Cookie、Secure Cookie 生产校验、非 root 容器。
@@ -101,7 +101,7 @@
 
 | ID | 现状（证据） | 缺口/风险 | 影响 | 优先级 | 下一步与验收 |
 | --- | --- | --- | --- | --- | --- |
-| TEST-01 | server 有 491 个测试 | 测试以 mock Prisma/Redis/网络为主 | 真实 SQL、迁移、Redis/BullMQ 行为可能未被覆盖 | P1 | 增加 PostgreSQL/Redis 集成测试套件，使用临时库/容器 |
+| TEST-01 | server 有 483 个测试 | 测试以 mock Prisma/Redis/网络为主 | 真实 SQL、迁移、Redis/BullMQ 行为可能未被覆盖 | P1 | 增加 PostgreSQL/Redis 集成测试套件，使用临时库/容器 |
 | TEST-02 | web 无 test script | 登录、目录、播放、管理页没有组件/单元测试 | 前端回归只能靠手工浏览器检查 | P0 | 引入 Vitest + Testing Library，覆盖关键状态和 API 映射 |
 | TEST-03 | 临时 Playwright 脚本在仓库外 | 无提交到仓库的 E2E smoke | 关键用户旅程没有可重复自动验证 | P0 | 提交 Playwright：登录、首页、详情、播放、Review 绑定、任务确认 |
 | TEST-04 | 无 coverage 配置 | 不知道真实覆盖率，也没有阈值 | 测试数量增长但关键路径可能漏测 | P1 | 配置 coverage，先记录基线，再设渐进阈值 |

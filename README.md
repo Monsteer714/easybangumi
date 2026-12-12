@@ -33,7 +33,7 @@
 - **认证**：管理员邀请制、Argon2id、HttpOnly Session Cookie、登录限流、会话撤销。
 - **目录**：Bangumi 搜索/条目/分集同步、封面本地化（导入时归一化为 `565×800`）、放送日历、评分与标签。
 - **追番**：在看/想看/已看完、进度幂等保存、继续观看、统计。
-- **播放**：MediaSource 状态机、单档 HLS/直连播放地址；内挂/外挂文本字幕转 WebVTT，播放器可切换，trickplay 字段预留。
+- **播放**：MediaSource 状态机、单档 HLS 播放地址；新入库媒体统一生成 HLS，历史 direct 源在回填前保留兼容。内挂/外挂文本字幕转 WebVTT，播放器可切换，trickplay 字段预留。
 - **放映室**：后端 REST + Socket.IO 房间、主持人控制、版本号防乱序、聊天、时钟同步。
 - **入库**：磁力校验与去重、RSS/Atom 订阅、qBittorrent WebAPI、Mikan RSS 自动解析、Bangumi 自动建目/补集、后端抓取 `.torrent`、异步同步 job、待审核绑定/忽略、预绑定下载、启发式识别与人工确认。
 - **Worker**：BullMQ 队列、下载轮询、ffprobe/ffmpeg 单档 HLS 转码、失败状态与错误截断。
@@ -41,7 +41,7 @@
 
 ### 播放器
 
-- HLS（hls.js 动态加载）+ 直连 MP4 回退，1080P 演示片源；后端只输出单档 HLS，不做多码率自适应。
+- HLS（hls.js 动态加载）；新入库媒体统一生成单档 HLS，历史 direct MP4 仅在回填前兼容；不支持多码率自适应。
 - 自定义控制条：拖拽进度、缓冲显示、音量、倍速、画中画、全屏。
 - 键盘快捷键：`Space / K` 播放暂停，`← →` 5 秒，长按 `→` 临时 2 倍速（画面右上角提示）、松开恢复原倍速，`↑ ↓` 音量，`F` 全屏，`M` 静音。
 - 断点续播、自动保存进度、播完下一话。
@@ -266,7 +266,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 
 - **模块化单体 + 独立 Worker**：10 个用户不需要微服务；转码/下载不阻塞 API。
 - **React SPA + NestJS(Fastify) + Prisma + PostgreSQL + Redis/BullMQ**。
-- **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片），不做多码率自适应。仅兼容 MP4/H.264/AAC 的源直接播放，其他容器/编码转码，未实现重封装。
+- **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片），不做多码率自适应。新入库媒体统一转 HLS；历史 direct MP4 通过 `npm run hls:backfill` 迁移。
 - **Bangumi API** 是当前唯一目录源；文件名使用启发式解析，按标题 70% + 年份 15% + 集数 15% 打分匹配，置信度低于 0.8 进入人工确认；RSS 导入还会接受达到 0.7 且明显领先第二名的 Bangumi 搜索首条结果。未接入 AniList 或 Anitomy。
 - **Socket.IO** 同步放映已接前端：服务端权威时间轴、房主心跳、访客 0.8 秒硬纠偏、聊天与成员列表；未接 Redis adapter。
 - **单机 Docker Compose** 是目标形态：N100/N305 + 8–16TB HDD；Caddy 负责 TLS 和媒体文件直出。镜像运行、`forward_auth` 媒体鉴权和 TLS 尚未验证。

@@ -47,19 +47,21 @@ const SUBTITLE_MAX_EXTERNAL_BYTES = 20 * 1024 * 1024
 const MAX_SUBTITLE_TRACKS = 8
 const STDERR_LIMIT = 8_192
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/
-const SAFE_EXTENSION = /^\.[a-z0-9]{1,8}$/
-
-export type PlaybackMode = 'direct' | 'hls'
 
 export interface TranscodeEpisodeInput {
   episodeId: string
   sourcePath: string
+  /**
+   * Keep the existing subtitleTracks and published VTT files. Used by the
+   * one-time direct-to-HLS backfill, where external sidecars are not next to
+   * the copied originals file.
+   */
+  preserveSubtitleTracks?: boolean
 }
 
 export interface TranscodeResult {
   state: 'READY'
-  hlsPath?: string
-  directPath?: string
+  hlsPath: string
 }
 
 export interface MediaProcessRunner {
@@ -70,33 +72,8 @@ export interface MediaProcessRunner {
 
 export const MEDIA_PROCESS_RUNNER = Symbol('MEDIA_PROCESS_RUNNER')
 
-function isEightBitPixelFormat(pixelFormat: string | null): boolean {
-  if (!pixelFormat) return false
-  const normalized = pixelFormat.toLowerCase()
-  if (/(?:10|12|14|16)(?:le|be)?$/.test(normalized)) return false
-  return !/(?:p010|p012|p016)/.test(normalized)
-}
-
 function videoStreams(probe: MediaProbe): ProbeStream[] {
   return probe.streams.filter((stream) => stream.type === 'video' && !stream.attachedPic)
-}
-
-export function chooseMode(probe: MediaProbe): PlaybackMode {
-  const containers = probe.formatName
-    .split(',')
-    .map((name) => name.trim().toLowerCase())
-    .filter(Boolean)
-  if (!containers.includes('mp4')) return 'hls'
-
-  const videos = videoStreams(probe)
-  if (videos.length === 0) return 'hls'
-  const directVideo = videos.every(
-    (stream) => stream.codec === 'h264' && isEightBitPixelFormat(stream.pixelFormat),
-  )
-  if (!directVideo) return 'hls'
-
-  const audios = probe.streams.filter((stream) => stream.type === 'audio')
-  return audios.every((stream) => stream.codec === 'aac') ? 'direct' : 'hls'
 }
 
 function primaryVideo(probe: MediaProbe): ProbeStream | undefined {
@@ -119,10 +96,6 @@ function mediaMetadata(probe: MediaProbe): {
 function ensureSafeSegment(value: string, label: string): string {
   if (!SAFE_SEGMENT.test(value)) throw new BadRequestException(`Invalid ${label}`)
   return value
-}
-
-function toPosixPath(value: string): string {
-  return value.split(sep).join(posix.sep)
 }
 
 function isInside(root: string, candidate: string): boolean {
@@ -179,11 +152,6 @@ async function resolveSourcePath(sourcePath: string, roots: AllowedRoots): Promi
     throw new BadRequestException('Source path is outside allowed media roots')
   }
   return realSource
-}
-
-function sourceExtension(sourcePath: string): string {
-  const extension = extname(sourcePath).toLowerCase()
-  return SAFE_EXTENSION.test(extension) ? extension : '.mp4'
 }
 
 function buildHlsArgs(sourcePath: string, outputDir: string, masterPath: string): string[] {
@@ -374,63 +342,28 @@ export class TranscodeService {
     const episodeId = ensureSafeSegment(episode.id, 'episode id')
     const roots = await allowedRoots()
     const sourcePath = await resolveSourcePath(input.sourcePath, roots)
+    const existingSubtitles = input.preserveSubtitleTracks
+      ? await this.prisma.mediaSource.findUnique({
+          where: { episodeId },
+          select: { subtitleTracks: true },
+        })
+      : null
 
     await this.media.markProcessing(episodeId)
 
     let outputDir: string | null = null
-    let copiedFile: string | null = null
     let preparedSubtitles = emptyPreparedSubtitles()
     try {
       const probe = await this.runner.probe(sourcePath)
-      const mode = chooseMode(probe)
       const metadata = mediaMetadata(probe)
-      preparedSubtitles = await this.prepareSubtitles(
-        sourcePath,
-        probe,
-        animeId,
-        episodeId,
-        roots,
-      )
-
-      if (mode === 'direct') {
-        if (isInside(roots.mediaRoot, sourcePath)) {
-          const directPath = toPosixPath(relative(roots.mediaRoot, sourcePath))
-          const fileStat = await stat(sourcePath)
-          await this.publishSubtitles(preparedSubtitles)
-          await this.media.markReady(episodeId, {
-            hlsPath: null,
-            directPath,
-            ...metadata,
-            sizeBytes: BigInt(fileStat.size),
-            subtitleTracks: preparedSubtitles.tracks as unknown as Prisma.InputJsonValue,
-          })
-          return { state: 'READY', directPath }
-        }
-
-        const originalsDir = join(roots.mediaRoot, 'originals', animeId)
-        const extension = sourceExtension(sourcePath)
-        const destination = join(originalsDir, `${episodeId}${extension}`)
-        await mkdir(originalsDir, { recursive: true })
-
-        // Copy beside the destination and rename atomically, so a failed
-        // retry never removes the previous playable file.
-        const tempPath = join(originalsDir, `.${episodeId}-${randomUUID()}${extension}`)
-        copiedFile = tempPath
-        await copyFile(sourcePath, tempPath)
-        const fileStat = await stat(tempPath)
-        await rename(tempPath, destination)
-        copiedFile = null
-
-        const directPath = toPosixPath(relative(roots.mediaRoot, destination))
-        await this.publishSubtitles(preparedSubtitles)
-        await this.media.markReady(episodeId, {
-          hlsPath: null,
-          directPath,
-          ...metadata,
-          sizeBytes: BigInt(fileStat.size),
-          subtitleTracks: preparedSubtitles.tracks as unknown as Prisma.InputJsonValue,
-        })
-        return { state: 'READY', directPath }
+      if (!input.preserveSubtitleTracks) {
+        preparedSubtitles = await this.prepareSubtitles(
+          sourcePath,
+          probe,
+          animeId,
+          episodeId,
+          roots,
+        )
       }
 
       const hlsRoot = join(roots.mediaRoot, 'hls', animeId)
@@ -448,17 +381,21 @@ export class TranscodeService {
 
       const hlsPath = posix.join('hls', animeId, episodeId, 'master.m3u8')
       await this.publishSubtitles(preparedSubtitles)
+      const subtitleTracks: Prisma.InputJsonValue | null = input.preserveSubtitleTracks
+        ? existingSubtitles?.subtitleTracks == null
+          ? null
+          : (existingSubtitles.subtitleTracks as Prisma.InputJsonValue)
+        : (preparedSubtitles.tracks as unknown as Prisma.InputJsonValue)
       await this.media.markReady(episodeId, {
         hlsPath,
         directPath: null,
         ...metadata,
         sizeBytes: BigInt(sizeBytes),
-        subtitleTracks: preparedSubtitles.tracks as unknown as Prisma.InputJsonValue,
+        subtitleTracks,
       })
       return { state: 'READY', hlsPath }
     } catch (error) {
       if (outputDir) await removeQuietly(outputDir)
-      if (copiedFile) await removeQuietly(copiedFile)
       if (preparedSubtitles.tempDir) await removeQuietly(preparedSubtitles.tempDir)
       try {
         await this.media.markFailed(episodeId, error)

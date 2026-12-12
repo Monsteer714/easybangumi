@@ -72,11 +72,12 @@ const BATCH_EXACT_PATTERN =
   /^(?:complete|complete\s+batch|batch|collection|合集|全集|全话|全話)$/i
 const SUBTITLE_EXACT_PATTERN =
   /^(?:简繁内封|简繁内嵌|简繁字幕|简繁|繁體中文|繁体中文|简体中文|繁中|简中|内封|内嵌|多语字幕|multiple\s*subtitle|multi-?sub|chs|cht|gb|big5|sc|tc|tcsc|scjp|chs\s*[&+|]\s*cht)$/i
+const CJK_SUBTITLE_TAG_PATTERN =
+  /^[简簡繁日英中字幕体體双雙语語内內封嵌外挂掛多国國]+$/
 const HASH_EXACT_PATTERN = /^[0-9A-Fa-f]{8,}$/
 const SIZE_EXACT_PATTERN = /^\d+(?:\.\d+)?\s*(?:GB|GiB|MB|MiB|TB)$/i
 const PURE_NUMERIC_PATTERN = /^[\d\s._\-–—~:/]+$/
 const NUMERIC_TITLE_PATTERN = /^\d{1,4}(?:\.\d+)?[/:]\d{1,4}(?:\.\d+)?$/
-
 const RESOLUTION_HEIGHTS = new Set([360, 480, 540, 576, 720, 1080, 1440, 2160])
 
 const MEDIA_PRIORITY: Record<MediaType, number> = {
@@ -327,6 +328,7 @@ function isMetadataSegment(value: string): boolean {
   if (MEDIA_COMPACT_EXACT_PATTERN.test(trimmed)) return true
   if (BATCH_EXACT_PATTERN.test(trimmed)) return true
   if (SUBTITLE_EXACT_PATTERN.test(trimmed)) return true
+  if (CJK_SUBTITLE_TAG_PATTERN.test(trimmed)) return true
   if (PURE_NUMERIC_PATTERN.test(trimmed)) return true
 
   const tokens = trimmed
@@ -433,7 +435,36 @@ function classifyToken(token: string): ScriptRun | 'neutral' {
   return 'neutral'
 }
 
+function scriptAt(value: string | undefined): ScriptRun | null {
+  if (!value) return null
+  if (KANA_CHARS.test(value) || HAN_CHARS.test(value)) return 'cjk'
+  if (LATIN_LETTERS.test(value)) return 'latin'
+  return null
+}
+
+/**
+ * Splits `青之芦苇_Ao Ashi` into its explicit CJK and Latin title fragments.
+ * Only an underscore whose immediate neighbours classify to different scripts
+ * is a language boundary; `Koori_no_Jouheki` must stay one Latin fragment.
+ */
+function splitUnderscoreTitle(part: string): string[] | null {
+  for (let index = 0; index < part.length; index += 1) {
+    if (part[index] !== '_') continue
+    const leftKind = scriptAt(part[index - 1])
+    const rightKind = scriptAt(part[index + 1])
+    if (!leftKind || !rightKind || leftKind === rightKind) continue
+    const left = part.slice(0, index).trim()
+    const right = part.slice(index + 1).trim()
+    if (!left || !right) continue
+    return [left, right]
+  }
+  return null
+}
+
 function splitScriptRuns(part: string): string[] {
+  const underscoreSplit = splitUnderscoreTitle(part)
+  if (underscoreSplit) return underscoreSplit
+
   const tokens = part.split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return []
 
@@ -1056,6 +1087,7 @@ class ReleaseParser {
     let multi = false
     let phrase: string | null = null
     let muxed: string | null = null
+    let cjkTag: string | null = null
 
     const scan = (pattern: RegExp, handler: (match: RegExpExecArray) => void): void => {
       this.forEachAvailable(pattern, (match) => {
@@ -1118,7 +1150,24 @@ class ReleaseParser {
       if (!muxed) muxed = '内嵌'
     })
 
-    if (phrase) this.subtitle = phrase
+    // A bracketed chunk that is entirely CJK subtitle language words, such as
+    // `繁日双语`, is a subtitle tag rather than part of the title.
+    for (const chunk of this.chunks) {
+      if (!chunk.enclosed) continue
+      let residual = ''
+      for (let index = chunk.start; index < chunk.end; index += 1) {
+        if (this.consumed[index] === 0) residual += this.text[index]
+      }
+      const tag = residual.trim()
+      if (!tag || !CJK_SUBTITLE_TAG_PATTERN.test(tag)) continue
+      this.consume(chunk.start, chunk.end)
+      cjkTag = tag
+      this.evidence.push('subtitle')
+      break
+    }
+
+    if (cjkTag) this.subtitle = cjkTag
+    else if (phrase) this.subtitle = phrase
     else if (multi) this.subtitle = 'Multi'
     else if (chs && cht) this.subtitle = '简繁'
     else if (chs) this.subtitle = 'CHS'

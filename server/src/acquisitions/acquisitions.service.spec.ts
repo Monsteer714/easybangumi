@@ -1502,6 +1502,46 @@ describe('RssService.syncFeed', () => {
     })
   })
 
+  it('passes an unmarked episode release to catalog matching without a season', async () => {
+    const feed = makeFeed()
+    const { service, catalog } = makeRssService(feed, [
+      {
+        title: '[Test] Ao Ashi - 01 [1080p].mkv',
+        enclosureUrl: 'https://example.com/ao-ashi-01.torrent',
+        guid: null,
+        pubDate: null,
+      },
+    ])
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(catalog.resolveByTitle).toHaveBeenCalledWith(
+      'Ao Ashi',
+      expect.objectContaining({ season: null }),
+    )
+  })
+
+  it('matches a season-marked episode release against its season', async () => {
+    const feed = makeFeed()
+    const { service, catalog } = makeRssService(feed, [
+      {
+        title: '[Test] Ao Ashi S02E01 [1080p].mkv',
+        enclosureUrl: 'https://example.com/ao-ashi-s2e01.torrent',
+        guid: null,
+        pubDate: null,
+      },
+    ])
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(catalog.resolveByTitle).toHaveBeenCalledWith(
+      'Ao Ashi',
+      expect.objectContaining({ season: 2 }),
+    )
+  })
+
   it('lets a non-zero feed offset override the anime offset', async () => {
     const feed = makeFeed({ episodeOffset: -48 })
     const { service, createdTasks } = makeRssService(

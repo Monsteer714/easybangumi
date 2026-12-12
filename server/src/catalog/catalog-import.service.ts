@@ -113,10 +113,27 @@ interface EpisodeMappedCandidate {
 }
 
 /**
+ * Prefers the earliest season when the release does not name one, so selection
+ * does not depend on alias creation order or confidence noise. Candidates keep
+ * their incoming order within a season. A later season is still selected when
+ * it is the only one whose range fits, e.g. an absolute episode mapped by its
+ * episode offset.
+ */
+function preferEarliestSeason<T extends EpisodeMappedCandidate>(
+  candidates: T[],
+  parsedSeason: number | null | undefined,
+): T[] {
+  if (parsedSeason != null) return candidates
+  // A stable sort keeps the existing confidence and catalog order within a season.
+  return [...candidates].sort((left, right) => left.season - right.season)
+}
+
+/**
  * Prefers a catalog entry whose offset makes the release episode fit its
- * season. When no entry fits, the first candidate is returned with a mismatch
- * flag so the caller can route the release to review without importing a
- * duplicate subject or creating an out-of-range provisional episode.
+ * season. Unmarked releases prefer the earliest fitting season. When no entry
+ * fits, the first candidate is returned with a mismatch flag so the caller can
+ * route the release to review without importing a duplicate subject or
+ * creating an out-of-range provisional episode.
  */
 function pickByEpisode<T extends EpisodeMappedCandidate>(
   candidates: T[],
@@ -126,24 +143,27 @@ function pickByEpisode<T extends EpisodeMappedCandidate>(
 ): { candidate: T; mismatch: boolean } | null {
   if (candidates.length === 0) return null
   if (episode == null) return { candidate: candidates[0], mismatch: false }
-  const fittingCandidates = candidates.filter((candidate) => {
-    const offset =
-      feedOffset !== 0
-        ? feedOffset
-        : shouldApplyEpisodeOffset(
-            parsedSeason,
-            candidate.season,
-            episode,
-            candidate.totalEpisodes,
-            candidate.episodeOffset,
-          )
-          ? candidate.episodeOffset
-          : 0
-    return episodeFitsAnime(
-      applyEpisodeOffset(episode, offset),
-      candidate.totalEpisodes,
-    )
-  })
+  const fittingCandidates = preferEarliestSeason(
+    candidates.filter((candidate) => {
+      const offset =
+        feedOffset !== 0
+          ? feedOffset
+          : shouldApplyEpisodeOffset(
+              parsedSeason,
+              candidate.season,
+              episode,
+              candidate.totalEpisodes,
+              candidate.episodeOffset,
+            )
+            ? candidate.episodeOffset
+            : 0
+      return episodeFitsAnime(
+        applyEpisodeOffset(episode, offset),
+        candidate.totalEpisodes,
+      )
+    }),
+    parsedSeason,
+  )
   const fitting = fittingCandidates[0]
   if (fitting) {
     const hasUnknownTotal = fittingCandidates.some(
@@ -607,24 +627,27 @@ export class CatalogImportService {
   ): ScoredAnime | null {
     if (candidates.length === 0) return null
     if (episode != null) {
-      const fitting = candidates.filter((candidate) => {
-        const offset =
-          feedOffset !== 0
-            ? feedOffset
-            : shouldApplyEpisodeOffset(
-                parsedSeason,
-                candidate.season,
-                episode,
-                candidate.totalEpisodes,
-                candidate.episodeOffset,
-              )
-              ? candidate.episodeOffset
-              : 0
-        return episodeFitsAnime(
-          applyEpisodeOffset(episode, offset),
-          candidate.totalEpisodes,
-        )
-      })
+      const fitting = preferEarliestSeason(
+        candidates.filter((candidate) => {
+          const offset =
+            feedOffset !== 0
+              ? feedOffset
+              : shouldApplyEpisodeOffset(
+                  parsedSeason,
+                  candidate.season,
+                  episode,
+                  candidate.totalEpisodes,
+                  candidate.episodeOffset,
+                )
+                ? candidate.episodeOffset
+                : 0
+          return episodeFitsAnime(
+            applyEpisodeOffset(episode, offset),
+            candidate.totalEpisodes,
+          )
+        }),
+        parsedSeason,
+      )
       if (fitting.length > 0) {
         const hasUnknownTotal = fitting.some((candidate) => candidate.totalEpisodes == null)
         const hasKnownTotal = fitting.some((candidate) => candidate.totalEpisodes != null)
@@ -632,9 +655,14 @@ export class CatalogImportService {
           return { ...fitting[0], episodeMismatch: true }
         }
         const best = fitting[0]
+        // Season preference already chose the season, so ambiguity only
+        // matters between entries of that same season.
+        const sameSeason = fitting.filter(
+          (candidate) => candidate.season === best.season,
+        )
         if (
-          fitting.length > 1 &&
-          best.confidence - fitting[1].confidence < AMBIGUITY_MARGIN
+          sameSeason.length > 1 &&
+          best.confidence - sameSeason[1].confidence < AMBIGUITY_MARGIN
         ) {
           // Ambiguous local matches must be reviewed, not allowed to fall
           // through to a Bangumi import that could create a duplicate.

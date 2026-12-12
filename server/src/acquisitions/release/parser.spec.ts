@@ -329,6 +329,68 @@ describe('parseRelease', () => {
     })
   })
 
+  it('splits a mixed-script title on an explicit underscore fragment', () => {
+    const parsed = parse(
+      '【悠哈璃羽字幕社】[青之芦苇_Ao Ashi][1][x264 1080p][CHS]',
+    )
+
+    expect(parsed).toMatchObject({
+      titleZh: '青之芦苇',
+      titleEn: 'Ao Ashi',
+      titleJa: null,
+      group: '悠哈璃羽字幕社',
+      episode: 1,
+      resolution: '1080p',
+      subtitle: 'CHS',
+      codecs: ['x264'],
+    })
+  })
+
+  it('extracts CJK subtitle-only bracket chunks', () => {
+    for (const subtitle of ['繁日双语', '简日双语']) {
+      const parsed = parse(
+        `[SweetSub][冰之城墙][Koori no Jouheki][24][WebRip][1080P][AVC 8bit][${subtitle}]`,
+      )
+
+      expect(parsed, subtitle).toMatchObject({
+        titleZh: '冰之城墙',
+        titleEn: 'Koori no Jouheki',
+        titleJa: null,
+        group: 'SweetSub',
+        episode: 24,
+        resolution: '1080p',
+        source: 'WEBRip',
+        subtitle,
+        codecs: ['AVC', '8bit'],
+      })
+    }
+  })
+
+  it('does not treat a first-bracket CJK subtitle as the group', () => {
+    const parsed = parse(
+      '[繁日双语][SweetSub][冰之城墙][24][WebRip][1080P][AVC 8bit]',
+    )
+
+    expect(parsed).toMatchObject({
+      titleZh: '冰之城墙',
+      group: 'SweetSub',
+      episode: 24,
+      subtitle: '繁日双语',
+    })
+  })
+
+  it('keeps underscored Latin names as one title fragment', () => {
+    const parsed = parse(
+      '[Group][冰之城墙 Koori_no_Jouheki][24][1080p]',
+    )
+
+    expect(parsed).toMatchObject({
+      titleZh: '冰之城墙',
+      titleEn: 'Koori no Jouheki',
+      episode: 24,
+    })
+  })
+
   it('extracts an episode title from an episode bracket', () => {
     expect(parse('[组][标题][04_集标题][1080p][CHS]')).toMatchObject({
       group: '组',

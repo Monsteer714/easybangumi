@@ -55,6 +55,7 @@ export type ApiPlaybackResponse = Schemas['PlaybackResponse']
 export type ApiTask = Schemas['DownloadTask']
 /** A download task from the list/get endpoints, including qBittorrent pause state. */
 export type ApiDownloadTask = Schemas['TaskItem']
+export type ApiDownloadSummary = Schemas['DownloadSummary']
 export type ApiTaskList = Schemas['TaskList']
 export type ApiCreateMagnetInput = Schemas['CreateMagnetInput']
 export type ApiConfirmMatchInput = Schemas['ConfirmMatchInput']

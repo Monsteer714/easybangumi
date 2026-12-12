@@ -88,12 +88,30 @@ export interface DanmakuItem {
   lane: number
 }
 
+export type DownloadState =
+  | 'downloading'
+  | 'queued'
+  | 'stalled'
+  | 'paused'
+  | 'seeding'
+  | 'checking'
+  | 'error'
+  | 'unknown'
+
 export interface DownloadTask {
   id: string
   title: string
   animeSlug: string | null
   kind: 'magnet' | 'rss'
-  state: 'scraping' | 'downloading' | 'transcoding' | 'seeding' | 'done' | 'failed' | 'needs_review'
+  state:
+    | 'scraping'
+    | 'identifying'
+    | 'downloading'
+    | 'transcoding'
+    | 'seeding'
+    | 'done'
+    | 'failed'
+    | 'needs_review'
   progress: number
   detail: string
   size: string
@@ -103,6 +121,12 @@ export interface DownloadTask {
   stalled?: boolean
   paused?: boolean
   canStart?: boolean
+  downloadState?: DownloadState | null
+  downloadProgress?: number | null
+  downloadSpeedBps?: number | null
+  downloadEtaSec?: number | null
+  torrentState?: string | null
+  downloadStale?: boolean
 }
 
 export interface ScrapeCandidate {

@@ -1612,7 +1612,7 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        /** Delete a failed or review task */
+        /** Delete a download task and remove its torrent */
         delete: {
             parameters: {
                 query?: never;
@@ -1663,6 +1663,15 @@ export interface paths {
                 };
                 /** @description Request conflicts with the current state */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description Upstream service failed */
+                502: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2404,7 +2413,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    state?: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+                    state?: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
                     page?: number;
                     pageSize?: number;
                 };
@@ -3169,7 +3178,7 @@ export interface components {
         /** @enum {string} */
         RssFeedKind: "SINGLE" | "AGGREGATE";
         /** @enum {string} */
-        RssItemState: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+        RssItemState: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
         /** @enum {string} */
         RoomStatus: "OPEN" | "CLOSED";
         /** @enum {string} */
@@ -3880,6 +3889,20 @@ export interface components {
                 timedOut: number;
             };
         };
+        /** @enum {string} */
+        DownloadState: "downloading" | "queued" | "stalled" | "paused" | "seeding" | "checking" | "error" | "unknown";
+        DownloadSummary: {
+            total: number;
+            downloading: number;
+            queued: number;
+            stalled: number;
+            paused: number;
+            seeding: number;
+            checking: number;
+            error: number;
+            unknown: number;
+            stale: boolean;
+        };
         DownloadTask: {
             id: string;
             infohash: string | null;
@@ -3932,6 +3955,13 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             paused: boolean;
+            /** @enum {string|null} */
+            downloadState: "downloading" | "queued" | "stalled" | "paused" | "seeding" | "checking" | "error" | "unknown" | null;
+            downloadProgress: number | null;
+            downloadSpeedBps: number | null;
+            downloadEtaSec: number | null;
+            torrentState: string | null;
+            downloadStale: boolean;
         };
         TaskList: {
             items: {
@@ -3960,11 +3990,30 @@ export interface components {
                 /** Format: date-time */
                 updatedAt: string;
                 paused: boolean;
+                /** @enum {string|null} */
+                downloadState: "downloading" | "queued" | "stalled" | "paused" | "seeding" | "checking" | "error" | "unknown" | null;
+                downloadProgress: number | null;
+                downloadSpeedBps: number | null;
+                downloadEtaSec: number | null;
+                torrentState: string | null;
+                downloadStale: boolean;
             }[];
             total: number;
             page: number;
             pageSize: number;
             totalPages: number;
+            downloads: {
+                total: number;
+                downloading: number;
+                queued: number;
+                stalled: number;
+                paused: number;
+                seeding: number;
+                checking: number;
+                error: number;
+                unknown: number;
+                stale: boolean;
+            };
         };
         TaskPauseResult: {
             id: string;
@@ -4083,7 +4132,7 @@ export interface components {
             season: number | null;
             episode: number | null;
             /** @enum {string} */
-            state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+            state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
             error: string | null;
             matchConfidence: number | null;
             animeId: string | null;
@@ -4107,7 +4156,7 @@ export interface components {
                 season: number | null;
                 episode: number | null;
                 /** @enum {string} */
-                state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+                state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
                 error: string | null;
                 matchConfidence: number | null;
                 animeId: string | null;
@@ -4144,7 +4193,7 @@ export interface components {
             episodeId: string | null;
             taskId: string | null;
             /** @enum {string} */
-            state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+            state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
             matchConfidence: number | null;
             error: string | null;
             /** Format: date-time */
@@ -4171,7 +4220,7 @@ export interface components {
                 episodeId: string | null;
                 taskId: string | null;
                 /** @enum {string} */
-                state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+                state: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
                 matchConfidence: number | null;
                 error: string | null;
                 /** Format: date-time */
@@ -4213,7 +4262,7 @@ export interface components {
         };
         RssItemListQuery: {
             /** @enum {string} */
-            state?: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED";
+            state?: "PENDING" | "MATCHED" | "NEEDS_REVIEW" | "TASK_CREATED" | "FAILED" | "IGNORED";
             page?: number;
             pageSize?: number;
         };

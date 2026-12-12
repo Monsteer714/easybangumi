@@ -788,11 +788,17 @@ export class AcquisitionsService {
     snapshot: QbSnapshot,
     torrentByHash: Map<string, QbittorrentTorrent>,
   ): TaskItem {
-    const torrent = task.infohash
-      ? torrentByHash.get(task.infohash.toLowerCase())
-      : undefined
+    const downloadPhase =
+      task.state === TaskState.QUEUED ||
+      task.state === TaskState.DOWNLOADING ||
+      task.state === TaskState.SEEDING
+    const torrent =
+      downloadPhase && task.infohash
+        ? torrentByHash.get(task.infohash.toLowerCase())
+        : undefined
     const downloadState = mapQbDownloadState(torrent?.state)
-    const downloadStale = Boolean(task.infohash) && (snapshot.stale || !torrent)
+    const downloadStale =
+      downloadPhase && Boolean(task.infohash) && (snapshot.stale || !torrent)
     return {
       ...task,
       paused: downloadState === 'paused',

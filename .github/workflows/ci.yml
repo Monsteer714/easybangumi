@@ -37,7 +37,7 @@ jobs:
       - run: npm run build
 
   web:
-    name: Web / generated types, typecheck, build
+    name: Web / generated types, typecheck, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -53,4 +53,5 @@ jobs:
       - run: npm ci
       - run: npm run api:check
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build

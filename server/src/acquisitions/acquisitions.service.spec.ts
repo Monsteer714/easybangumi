@@ -546,7 +546,7 @@ describe('AcquisitionsService', () => {
     it('accepts legacy paused states and maps seeding stops to paused', async () => {
       const task = makeTask({
         id: 'task-1',
-        state: 'READY',
+        state: 'SEEDING',
         infohash: pausedHash,
       })
       const { service, qbSnapshot } = createHarness([task])
@@ -562,6 +562,29 @@ describe('AcquisitionsService', () => {
         paused: true,
         downloadState: 'paused',
         downloadProgress: 100,
+      })
+    })
+
+    it('keeps pipeline stages out of the qB download overlay', async () => {
+      const task = makeTask({
+        id: 'task-1',
+        state: 'TRANSCODING',
+        infohash: pausedHash,
+      })
+      const { service, qbSnapshot } = createHarness([task])
+      qbSnapshot.getSnapshot.mockResolvedValue({
+        torrents: [makeTorrent({ hash: pausedHash, state: 'uploading', progress: 1 })],
+        fetchedAt: Date.now(),
+        stale: false,
+        error: null,
+      })
+
+      await expect(service.getTask('task-1')).resolves.toMatchObject({
+        state: 'TRANSCODING',
+        paused: false,
+        downloadState: null,
+        torrentState: null,
+        downloadStale: false,
       })
     })
 

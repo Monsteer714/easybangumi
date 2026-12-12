@@ -885,3 +885,11 @@
 
 
 
+
+.room-page .watch-aside {
+  position: static;
+}
+
+.room-page .watch-aside .room-chat {
+  max-height: 460px;
+}

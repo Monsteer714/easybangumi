@@ -7,7 +7,9 @@ import {
   Copy,
   Crown,
   Link2,
+  Lock,
   MessageSquare,
+  Play,
   Radio,
   Send,
   ShieldCheck,
@@ -22,6 +24,7 @@ import { useAuth } from '../context/AuthContext'
 import { initialChat, ME } from '../data/mock'
 import { getRoom } from '../lib/rooms'
 import { getPlaybackByEpisode } from '../api/playback'
+import { getAnime as fetchAnimeDetail } from '../api/catalog'
 import { joinRoom } from '../api/rooms'
 import { saveProgress as saveProgressApi } from '../api/library'
 import { ApiError } from '../api/client'
@@ -32,9 +35,9 @@ import { useToast } from '../context/ToastContext'
 import { useLibrary } from '../context/LibraryContext'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
-import type { ApiPlaybackReady, ApiRoomSnapshot } from '../api/types'
+import type { ApiAnimeDetail, ApiEpisodeSummary, ApiPlaybackReady, ApiRoomSnapshot } from '../api/types'
 import type { ChatMessage } from '../types'
-import { cx, episodeLabel, relativeTime } from '../lib/format'
+import { cx, episodeLabel, relativeTime, shortDate } from '../lib/format'
 
 const ROLE_LABEL: Record<string, string> = {
   connecting: '正在连接同步',
@@ -423,6 +426,98 @@ function SparklePin() {
   )
 }
 
+interface RoomEpisodeItem {
+  number: number
+  title: string | null
+  airDate: string | null
+}
+
+function roomAirDate(value: string | null | undefined): string | null {
+  const date = value?.slice(0, 10)
+  return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+}
+
+function RoomEpisodeList({
+  slug,
+  episodes,
+  current,
+  airedEpisodes,
+  totalEpisodes,
+}: {
+  slug: string
+  episodes: RoomEpisodeItem[]
+  current: number
+  airedEpisodes: number
+  totalEpisodes: number
+}) {
+  return (
+    <div className="watch-eps panel">
+      <div className="watch-eps__head">
+        <div>
+          <span className="eyebrow">Episodes</span>
+          <h3>选集</h3>
+        </div>
+        <span>
+          {airedEpisodes} / {totalEpisodes} 话
+        </span>
+      </div>
+      <div className="watch-eps__list">
+        {episodes.map((item) => {
+          const active = item.number === current
+          const canPlay = item.number <= airedEpisodes
+          if (!canPlay) {
+            return (
+              <div key={item.number} className="watch-ep is-locked">
+                <span className="watch-ep__num">
+                  {String(item.number).padStart(2, '0')}
+                </span>
+                <span className="watch-ep__body">
+                  <strong>未播出</strong>
+                  <small>{shortDate(item.airDate)}</small>
+                </span>
+                <Lock size={11} />
+              </div>
+            )
+          }
+          if (active) {
+            return (
+              <div key={item.number} className="watch-ep is-active">
+                <span className="watch-ep__num">
+                  {String(item.number).padStart(2, '0')}
+                </span>
+                <span className="watch-ep__body">
+                  <strong>{item.title ?? `第 ${item.number} 话`}</strong>
+                  <small>{shortDate(item.airDate)}</small>
+                </span>
+                <span className="watch-ep__playing">
+                  <span /> <span /> <span />
+                </span>
+              </div>
+            )
+          }
+          return (
+            <Link
+              key={item.number}
+              to={`/watch/${slug}/${item.number}`}
+              className="watch-ep"
+              title="在普通播放页打开"
+            >
+              <span className="watch-ep__num">
+                {String(item.number).padStart(2, '0')}
+              </span>
+              <span className="watch-ep__body">
+                <strong>{item.title ?? `第 ${item.number} 话`}</strong>
+                <small>{shortDate(item.airDate)}</small>
+              </span>
+              <Play size={11} />
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function ApiRoomPage({ roomId }: { roomId?: string }) {
   const { user, status: authStatus, refresh } = useAuth()
   const { toast } = useToast()
@@ -433,6 +528,8 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const [chatText, setChatText] = useState('')
   const [snapshot, setSnapshot] = useState<ApiRoomSnapshot | null>(null)
   const [playback, setPlayback] = useState<ApiPlaybackReady | null>(null)
+  const [episodeList, setEpisodeList] = useState<ApiEpisodeSummary[]>([])
+  const [animeDetail, setAnimeDetail] = useState<ApiAnimeDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [playbackError, setPlaybackError] = useState<string | null>(null)
@@ -463,12 +560,18 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     setError(null)
     setSnapshot(null)
     setPlayback(null)
+    setEpisodeList([])
+    setAnimeDetail(null)
     setPlaybackError(null)
 
     joinRoom(roomId, controller.signal)
       .then(async (roomSnapshot) => {
         if (!active) return
         setSnapshot(roomSnapshot)
+        const detailPromise = fetchAnimeDetail(
+          roomSnapshot.room.episode.anime.slug,
+          controller.signal,
+        ).catch(() => null)
         try {
           const source = await getPlaybackByEpisode(roomSnapshot.room.episodeId, controller.signal)
           if (!active) return
@@ -483,6 +586,11 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
           if (!active) return
           if (reason instanceof ApiError && reason.status === 401) void refresh()
           setPlaybackError(reason instanceof Error ? reason.message : '播放源读取失败')
+        }
+        const detail = await detailPromise
+        if (active && detail) {
+          setAnimeDetail(detail)
+          setEpisodeList(detail.episodes)
         }
       })
       .catch((reason) => {
@@ -562,6 +670,19 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const quality = playback?.mediaSource.height ? `${playback.mediaSource.height}P` : null
   const sourceLabel = playback?.hlsUrl ? 'ROOM · HLS' : playback ? 'ROOM · 直连' : 'ROOM'
   const invitation = `${window.location.origin}/rooms/${room.id} 邀请码 ${room.code}`
+  const roomEpisodes: RoomEpisodeItem[] =
+    episodeList.length > 0
+      ? episodeList.map((item) => ({
+          number: item.number,
+          title: item.title,
+          airDate: roomAirDate(item.airDate),
+        }))
+      : [{ number: episode.number, title: episode.title, airDate: null }]
+  const airedEpisodes = animeDetail?.airedEpisodes ?? episode.number
+  const totalEpisodes = Math.max(
+    animeDetail?.totalEpisodes ?? anime.totalEpisodes ?? 0,
+    airedEpisodes,
+  )
 
   const copyInvite = async () => {
     try {
@@ -609,49 +730,29 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   }
 
   return (
-    <div className="page room-page">
-      <div className="room-topbar">
-        <Link to="/rooms" className="back-link">
-          <ArrowLeft size={14} /> 所有放映室
+    <div className="page room-page watch-page">
+      <div className="watch-topbar">
+        <Link to={`/anime/${anime.slug}`} className="back-link">
+          <ArrowLeft size={14} /> {anime.titleCn}
         </Link>
-        <div className="room-topbar__right">
+        <div className="watch-topbar__right">
+          <span className="watch-topbar__tag">
+            <span className="watch-topbar__dot" /> 正在观看 {episodeLabel(episode.number)}
+          </span>
           <span className="room-topbar__code">
             ROOM · {room.code}
             <button type="button" onClick={() => void copyInvite()} aria-label="复制邀请码">
               <Copy size={11} />
             </button>
           </span>
-          <Link to={`/watch/${anime.slug}/${episode.number}`} className="room-topbar__link">
-            普通播放页
+          <Link to="/rooms" className="watch-topbar__date">
+            所有放映室
           </Link>
         </div>
       </div>
 
-      <div className="room-title-row">
-        <div className="room-title-row__main">
-          <div className="eyebrow">
-            Live room · 创建于 {relativeTime(Date.parse(room.createdAt))}
-          </div>
-          <h1>{room.name}</h1>
-          <p>
-            {anime.titleCn} · {episodeLabel(episode.number)}「{episode.title ?? '未命名'}」 ·
-            房主 {room.host.name}
-          </p>
-        </div>
-        <div className="room-title-row__actions">
-          <span className={cx('room-sync-chip', canControl && 'is-host')}>
-            <i />
-            {ROLE_LABEL[sync.role] ?? ROLE_LABEL.connecting}
-            {!canControl && sync.latency > 0 && <em>{sync.latency} ms</em>}
-          </span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copyInvite()}>
-            <Link2 size={13} /> 邀请朋友
-          </button>
-        </div>
-      </div>
-
-      <div className="room-stage">
-        <div className="room-stage__main">
+      <div className="watch-layout">
+        <main className="watch-main">
           <div className="room-player">
             {playback && source ? (
               <VideoPlayer
@@ -713,6 +814,47 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
             )}
           </div>
 
+          <div className="watch-head">
+            <div className="watch-head__main">
+              <div className="watch-head__eyebrow">
+                <span>{episodeLabel(episode.number)}</span>
+                <span className="watch-head__slash">/</span>
+                <span>{anime.titleCn}</span>
+              </div>
+              <h1>{episode.title ?? room.name}</h1>
+              <p className="watch-head__jp">
+                {room.name} · 房主 {room.host.name}
+              </p>
+              <div className="watch-head__meta">
+                <span>房间 {room.code}</span>
+                <span>·</span>
+                <span>{members.length} 人已加入</span>
+                <span>·</span>
+                <span>{sync.connected ? '实时同步' : '正在连接同步'}</span>
+              </div>
+            </div>
+            <div className="watch-head__actions">
+              <span className={cx('room-sync-chip', canControl && 'is-host')}>
+                <i />
+                {ROLE_LABEL[sync.role] ?? ROLE_LABEL.connecting}
+                {!canControl && sync.latency > 0 && <em>{sync.latency} ms</em>}
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void copyInvite()}
+              >
+                <Link2 size={13} /> 邀请朋友
+              </button>
+              <Link
+                to={`/watch/${anime.slug}/${episode.number}`}
+                className="btn btn--ghost btn--sm"
+              >
+                普通播放页
+              </Link>
+            </div>
+          </div>
+
           <div className="room-underbar">
             <div className="room-underbar__people">
               <div className="avatar-stack">
@@ -749,9 +891,18 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
                   : '播放由房主控制；你仍可调整音量、字幕、画中画和全屏。')}
             </p>
           </div>
-        </div>
+        </main>
 
-        <aside className="room-chat">
+        <aside className="watch-aside">
+          <RoomEpisodeList
+            slug={anime.slug}
+            episodes={roomEpisodes}
+            current={episode.number}
+            airedEpisodes={airedEpisodes}
+            totalEpisodes={totalEpisodes}
+          />
+
+          <div className="room-chat">
           <div className="room-chat__head">
             <div>
               <span className="eyebrow">Live chat</span>
@@ -811,6 +962,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
               <Send size={15} />
             </button>
           </form>
+                  </div>
         </aside>
       </div>
 

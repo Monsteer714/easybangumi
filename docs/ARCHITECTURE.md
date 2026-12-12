@@ -17,7 +17,7 @@
 | 数据库 | PostgreSQL 16 | 关系清晰、事务可靠、备份成熟；这个规模单机绰绰有余 |
 | 队列 / 缓存 | Redis 7 + BullMQ | 转码、刮削、RSS 轮询异步化；房间状态存 PostgreSQL |
 | 实时同步 | Socket.IO（当前单实例，未接 Redis adapter） | 只需要同步播放状态，不需要 WebRTC |
-| 播放 | HLS + hls.js；兼容 MP4/H.264/AAC 时直连 | 兼容浏览器；当前不做多码率与按需转码 |
+| 播放 | HLS + hls.js；新入库媒体统一转码为单档 HLS | 兼容浏览器；历史 direct MP4 仅在回填前保留，当前不做多码率与按需转码 |
 | 下载 | **qBittorrent WebAPI**（磁力/BT）+ aria2（HTTP 备用） | qBittorrent 的 DHT、做种、限速、分类能力成熟 |
 | 刮削 | Bangumi API（当前唯一目录源，未接 AniList） | 中文番名、分集、放送日历最全；无需自建元数据库 |
 | 反向代理 | Caddy（TLS、静态文件、鉴权转发） | 自动 HTTPS，配置短；媒体文件由 Caddy 直接发送（需启用 `forward_auth`） |
@@ -126,7 +126,7 @@ flowchart LR
 
 **播放页**：
 1. 前端请求 `/api/playback/anime/:slug/episodes/:number`（或 `/api/playback/episodes/:episodeId`）。
-2. API 返回 `{ hlsUrl, directUrl, subtitles, trickplayUrl, durationSec, width, height }`。
+2. API 返回 `{ hlsUrl, directUrl, subtitles, trickplayUrl, durationSec, width, height }`；`directUrl` 只用于历史 direct 数据，新入库媒体应只有 `hlsUrl`。
 3. hls.js 拉取 `master.m3u8`；同源 `/media` 由 API 静态服务并对播放资源校验会话，封面路径 `/media/covers/*` 公开，Caddy 直出需配置 `forward_auth`。
 4. 播放中按 15 秒节流 `PUT /api/progress/:episodeId`（暂停/拖动/结束时强制），带 `clientUpdatedAt`；本地先合并，服务端按客户端时间戳条件写入。
 
@@ -664,14 +664,12 @@ RSS 条目
 
 ```text
 ffprobe
-├─ MP4 + H.264 8bit + AAC
-│   └─ 直接播放（directPath），不转码
-└─ 其他容器 / 编码 / 多音轨
+└─ 所有新入库媒体
     └─ 转码单档 HLS（libx264 + AAC）
 ```
 
-- 目标是**尽可能直连**。10 个用户的场景，转码只发生在入库时一次，不做 per-session 转码。
-- 多码率/ABR 按需求边界不做；当前也未实现 MKV 重封装、硬件加速。
+- 新入库媒体不再生成 direct MP4；`directPath` 只保留给历史数据和一次性回填前的播放 fallback。回填完成后，新播放源应只有 `hlsPath`。
+- 转码只在入库时一次，不做 per-session 转码；多码率/ABR 按需求边界不做，当前也未实现 MKV 重封装、硬件加速。
 - HLS 参数：
   - 分片 2s，`-hls_playlist_type vod`，MPEG-TS；
   - 单档 `libx264 -preset veryfast -crf 21`；
@@ -679,7 +677,8 @@ ffprobe
 - 转码并发 `TRANSCODE_CONCURRENCY` 建议 **1**（N100）或 2（4C8G VPS），避免转码把 API/播放卡死。用 `nice`/cgroup 限 CPU。下载并发由 qBittorrent 的 `max_active_downloads` 控制，Worker 的 `ACQUISITION_CONCURRENCY` 只限制添加种子的并发；其余下载进入 `queuedDL` 等待，不会被 worker 判为死种。
 - 字幕：内挂 ASS/SRT/WebVTT 与外挂同名字幕转为 WebVTT，输出到 `subtitles/{animeId}/{episodeId}/*.vtt`；只转换文本字幕，PGS/VobSub 等图形字幕忽略。外挂字幕按 ffmpeg 默认编码读取，GBK/GB18030 自动探测未实现；暂不支持 JASSUB 特效渲染和字幕延迟微调。媒体输出成功后才发布字幕目录，失败重试保留旧字幕。
 - 缩略图：未实现 trickplay/雪碧图；`trickplayPath` 字段预留。
-- 转码完成写 `MediaSource.state=READY`，并把 `hlsPath` 或 `directPath` 返回前端。
+- 转码完成写 `MediaSource.state=READY`，并写入 `hlsPath`。历史 `directPath` 数据在回填完成前仍可由 playback 返回。
+- 存量迁移：在 Worker 空闲时运行 `cd server && npm run hls:backfill -- --dry-run` 检查，再运行 `npm run hls:backfill`。失败会保留原 direct 源，可重复执行；脚本不会自动删除原 MP4。
 
 ### 9.2 带宽估算
 
@@ -688,6 +687,8 @@ ffprobe
 | 1080p H.264 | 5 Mbps | 20 Mbps |
 | 720p | 2.8 Mbps | 11.2 Mbps |
 | 直连原片 | 8–12 Mbps | 32–48 Mbps |
+
+公网经 Cloudflare Tunnel 时，先测隧道/上传吞吐。当前 1080p HLS 分片约 3.5 Mbps，稳定播放至少需要高于该码率的持续带宽；不足时应降低输出码率，而不是继续依赖 direct MP4。
 
 家用宽带建议 **上传 ≥100 Mbps**；如果上传有限，应限制同时播放人数，或把媒体放对象存储 + CDN。当前转码不生成 720p 档。10 人小圈通常不会 4 人同时看，实际压力更小。
 
@@ -794,7 +795,7 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 这个规模不需要复杂优化，但以下几点必须有：
 
 1. **媒体尽量走文件服务**：生产由 Caddy `file_server` 直出并在前面配置 `forward_auth`；API 的 `@fastify/static` 会在读文件前校验会话，适合直连或小规模，但字节流会经过 Node 进程。
-2. **兼容时直连，否则入库时转码一次**；未实现重封装，也不做实时转码。
+2. **新入库媒体统一转码为单档 HLS**；历史 direct 源通过回填脚本迁移。未实现重封装，也不做实时转码。
 3. **API 响应 <100ms**：单机 Postgres，所有查询走索引；列表分页 24–48 条。
 4. **缓存**：番剧详情/日历用 60s 内存缓存；封面 immutable；HLS 分片长缓存。
 5. **前端分包**：播放器 hls.js 动态加载；路由级 lazy 可进一步拆分（当前首页 JS 约 138KB gzip）。
@@ -1012,7 +1013,7 @@ fanyu.example.com {
 - [x] 番剧列表/详情/搜索、追番、进度 API
 - [x] 前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回接入 API
 - [ ] Caddy + 媒体鉴权 + TLS；目标环境验证
-- [x] ffmpeg HLS 转码 Worker（直连或单档 HLS；已用本地真实媒体验证）
+- [x] ffmpeg HLS 转码 Worker（新入库统一单档 HLS；已用本地真实媒体验证）
 
 ### Phase 2 · 自动化入库（约 1–2 周）
 
@@ -1020,7 +1021,7 @@ fanyu.example.com {
 - [x] 启发式文件名识别 + Bangumi 匹配 + 人工确认（本地自动匹配置信度 1.0；Bangumi 实网未验证）
 - [x] BullMQ Worker、任务状态轮询（SSE 未实现）
 - [x] RSS 订阅与自动下载（15 分钟调度；Mikan 真实订阅单条验证，批量/聚合规模未验证）
-- [x] ffmpeg HLS 流水线（单档；直连仅兼容 MP4/H.264/AAC）
+- [x] ffmpeg HLS 流水线（单档；新入库统一 HLS，历史 direct 通过回填迁移）
 - [x] 文本字幕提取与 WebVTT 转换（内挂/外挂；图形字幕忽略，GBK 探测未实现）
 - [ ] trickplay/雪碧图（字段预留，尚未生成）
 - [ ] 原片/HLS 定时清理（仅有 cleanup job 常量，未排程）
@@ -1036,7 +1037,7 @@ fanyu.example.com {
 
 ### 验收标准
 
-- 新番从磁力链到可播放入库 <30 分钟（转码）或直接可用（兼容片源）。
+- 新番从磁力链到可播放的 HLS 入库 <30 分钟（转码）。
 - 任意已入库剧集，首帧 <2 秒（局域网/同城）。
 - 连续播放 2 小时无内存增长、无音画不同步。
 - 放映室 4 人同时观看，P95 偏差 <300ms；断线重连后 5 秒内追平。

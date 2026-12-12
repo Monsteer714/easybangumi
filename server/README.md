@@ -100,7 +100,7 @@ these values from `.env`:
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Seeded admin account. |
 | `MEDIA_ROOT` | Media root; defaults to `./storage` relative to the process working directory. Compose uses `/srv/media`. |
 | `DOWNLOAD_ROOT` | Completed download root for the worker. Compose uses the shared `/downloads` volume. |
-| `WEB_ORIGIN` | Allowed browser origin; set this to the URL users open. |
+| `WEB_ORIGIN` | Allowed browser origins; comma-separated when more than one origin is used (for example a local dev URL and a tunnel URL). |
 | `TRUST_PROXY` | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers. |
 | `COOKIE_SECURE` | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`. |
 | `QBITTORRENT_*` | qBittorrent WebAPI URL and credentials. |
@@ -248,6 +248,33 @@ qBittorrent, Redis, or PostgreSQL.
 Compose volumes are `pg_data`, `redis_data`, `media`, `downloads`,
 `qbittorrent_config`, `caddy_data`, and `caddy_config`. Back up the database and
 media separately; media is intentionally not part of the image.
+
+### Media output
+
+New media is always transcoded to single-rendition HLS. `directPath` is kept
+only for historical rows until they are backfilled; playback still returns a
+legacy direct URL while that row has no HLS path.
+
+After deploying HLS-only output, run the one-time migration while the worker is
+idle:
+
+```sh
+# Inspect first; this does not transcode anything.
+npm run hls:backfill -- --dry-run
+
+# Process every READY row with directPath and no hlsPath.
+npm run hls:backfill
+```
+
+The script is resumable: successful rows are skipped on the next run, and a
+failed transcode keeps the original direct source playable. It also picks up
+direct-only rows left in `PROCESSING` by an interrupted previous run.
+
+Run it from a source checkout with development dependencies and access to
+`DATABASE_URL` and `MEDIA_ROOT`. The runtime image does not include `scripts/`
+or `tsx`; for a Compose deployment, expose a one-off tools environment that
+mounts the database and media volumes rather than running this command inside
+the API container.
 
 ### Media access
 

@@ -21,7 +21,7 @@ Server
   npm run prisma:generate
   npm run openapi:check
   npm run typecheck
-  npm test                 # 32 个 spec 文件，491 个测试
+  npm test                 # 32 个 spec 文件，483 个测试
   npm run build
 
 Web

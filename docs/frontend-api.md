@@ -8,7 +8,7 @@ never fall back to seed content, sample streams, or mock admin data. Playback
 progress stays local-first, merges the latest server progress from
 `/api/library`, and writes through during API playback. Rooms use the API and
 Socket.IO in production; Demo mode keeps the BroadcastChannel fallback.
-Playback of both direct MP4 and HLS sources, plus
+Playback of HLS sources (plus legacy direct MP4 until backfill), with
 session-cookie enforcement on guarded `/media/*` playback paths (cover art is
 public), was verified locally in Chromium at desktop and mobile widths. This
 document records the incremental integration plan and the phase contracts.
@@ -205,8 +205,9 @@ Remaining:
 ## Phase 3 · playback, rooms, and admin
 
 Status: the watch page requests anime/episode metadata and the backend playback
-source when authenticated. Ready media uses the API HLS/direct URL; anonymous,
-processing, failed, or unavailable playback shows a login/source gate instead
+source when authenticated. Ready media uses the API HLS URL; legacy direct
+MP4 rows remain playable until the one-time HLS backfill. Anonymous, processing,
+failed, or unavailable playback shows a login/source gate instead
 of a sample stream. Production rooms now join through `/api/rooms`, load the
 real playback source, and synchronize through `/socket.io` namespace `/rooms`;
 demo mode restores the BroadcastChannel/sample-stream fallback.
@@ -221,8 +222,8 @@ enabled, so it remains private-network-only and Caddy/TLS is unverified.
 Implemented:
 
 - `GET /api/playback/anime/:slug/episodes/:number` with an 8-second timeout;
-  401 refreshes the session; ready requires an HLS or direct URL.
-- API HLS/direct source and playback height feed the player source label. The
+  401 refreshes the session; ready requires an HLS or legacy direct URL.
+- API HLS or legacy direct source and playback height feed the player source label. The
   player is not mounted until a real source exists, so production never flashes
   `DEMO_HLS`.
 - Anonymous sessions see a login gate with a `from` redirect; processing,

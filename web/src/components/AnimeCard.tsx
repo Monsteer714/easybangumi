@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Check, Play, Plus, Star } from 'lucide-react'
+import { Heart, Play, Plus, Star } from 'lucide-react'
 import type { Anime } from '../types'
 import { useLibrary } from '../context/LibraryContext'
 import { useToast } from '../context/ToastContext'
@@ -52,7 +52,12 @@ export function AnimeCard({
             onClick={onFollow}
             aria-label={followed ? '取消追番' : '追番'}
           >
-            {followed ? <Check size={15} /> : <Plus size={15} />}
+            <Heart size={16} fill={followed ? 'currentColor' : 'none'} />
+            {!followed && (
+              <span className="anime-card__follow-plus" aria-hidden="true">
+                <Plus size={9} strokeWidth={2.5} />
+              </span>
+            )}
           </button>
         </div>
 

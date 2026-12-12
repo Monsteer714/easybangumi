@@ -1559,21 +1559,6 @@
     flex: 1;
   }
 
-  .browse-sort {
-    flex: none;
-  }
-
-  .genre-strip {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 2px;
-  }
-
-  .genre-strip::-webkit-scrollbar {
-    display: none;
-  }
-
   .page-hero__title {
     font-size: 32px;
   }

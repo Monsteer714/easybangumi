@@ -571,50 +571,6 @@
   flex: none;
 }
 
-.browse-sort {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--muted);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.browse-sort:focus-within {
-  border-color: rgba(255, 107, 157, 0.34);
-  box-shadow: 0 0 0 3px rgba(255, 107, 157, 0.07);
-}
-
-.browse-sort svg {
-  color: var(--muted-dim);
-}
-
-.browse-sort select {
-  border: 0;
-  outline: 0;
-  color: var(--muted);
-  background: transparent;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-
-.browse-sort option {
-  color: var(--text);
-  background: #12151d;
-}
-
-.genre-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
 .result-bar {
   display: flex;
   align-items: center;

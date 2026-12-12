@@ -176,7 +176,7 @@ export function AnimePage() {
 
             <div className="detail-tags">
               {anime.genres.map((genre) => (
-                <Link key={genre} to={`/browse?genre=${encodeURIComponent(genre)}`} className="tag">
+                <Link key={genre} to={`/browse?q=${encodeURIComponent(genre)}`} className="tag">
                   {genre}
                 </Link>
               ))}

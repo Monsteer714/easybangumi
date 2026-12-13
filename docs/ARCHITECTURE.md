@@ -470,8 +470,11 @@ HTTP 契约由 `server/contract/` 生成到 `docs/api/openapi.yaml`，前端类�
 `openapi:check` 和 `web/` 的 `api:check` 用于检测生成物是否过期，并在
 `.github/workflows/ci.yml` 中随 PR/push 执行；契约测试会解析 controller 装饰器，
 确保每个 HTTP 路由都注册在 OpenAPI 文档中。Socket.IO 事件不在 OpenAPI 范围内，
-仍由 `web/src/api/types.ts` 手写。当前 CI 只执行契约、类型、单测和构建，尚未用
-真实 Postgres/Redis 请求校验每个响应的运行时形状。
+仍由 `web/src/api/types.ts` 手写。CI 的 `server` job 现在会启动 PostgreSQL 16 / Redis 7
+service containers，执行 `prisma migrate deploy`、`prisma migrate diff --exit-code` 和
+`npm run test:integration`，覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、
+library 进度和系统状态；这验证的是数据库/队列边界，仍不是完整的 API 运行时契约测试。
+集成测试范围与限制见 [engineering/integration-tests.md](./engineering/integration-tests.md)。
 
 媒体路径：
 

@@ -10,6 +10,7 @@
     "start:worker": "NODE_USE_ENV_PROXY=1 node dist/worker.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.mts",
     "test:watch": "vitest",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

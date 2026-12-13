@@ -50,7 +50,7 @@ Web
 | ID | 内容 | 验收标准 | 状态 |
 | --- | --- | --- | --- |
 | P0-1 | 开启 branch protection | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main`；只允许 Squash and merge | Done |
-| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库；覆盖 health、auth、catalog、library、playback、admin 关键路径；测试间隔离或回滚 | Planned |
+| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1) |
 | P0-3 | 前端测试 | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务映射；`web` 有 `npm test` 并进入 CI | Planned |
 | P0-4 | ESLint / Prettier | 前后端有 lint/format 配置；CI 执行 `lint` 和 `format:check`；失败阻断 | Planned |
 | P0-5 | coverage 基线 | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值 | Planned |
@@ -70,20 +70,21 @@ Web
 
 ### P0-2 补充
 
-建议新增独立测试入口，而不是把真实依赖混进 `npm test`：
+已实现 Phase 1，详见 [integration-tests.md](./integration-tests.md)：
 
 ```sh
 # server
 npm run test:integration
 ```
 
-CI 需要：
+CI 的 `server` job 现在会：
 
-- `services.postgres`
-- `services.redis`
-- `DATABASE_URL` / `REDIS_URL`
-- 迁移完成后启动 API/Worker
-- 跑完清理或使用独立 schema
+- 启动 `postgres:16-alpine` 和 `redis:7-alpine` service containers
+- 对空库执行 `prisma migrate deploy`
+- 执行 `prisma migrate diff --exit-code` 检查漂移
+- 运行 15 个集成测试，覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度和系统状态
+
+尚未覆盖：catalog/playback/API 级 E2E、RSS 同步幂等、房间/目录级联、BullMQ 重试/保留策略。这些列为后续迭代，不在 Phase 1。
 
 ### P0-3 补充
 

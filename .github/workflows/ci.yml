@@ -16,12 +16,42 @@ concurrency:
 
 jobs:
   server:
+    # Keep this name stable: branch protection requires this check.
+    # Integration tests run here so the required check covers real PG/Redis.
     name: Server / contract, typecheck, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
         working-directory: server
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: easybangumi
+          POSTGRES_PASSWORD: easybangumi
+          POSTGRES_DB: easybangumi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U easybangumi -d easybangumi_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://easybangumi:easybangumi@localhost:5432/easybangumi_test?schema=public
+      TEST_REDIS_URL: redis://localhost:6379/1
+      REDIS_URL: redis://localhost:6379/1
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -34,6 +64,9 @@ jobs:
       - run: npm run openapi:check
       - run: npm run typecheck
       - run: npm test
+      - run: npm run prisma:deploy
+      - run: npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+      - run: npm run test:integration
       - run: npm run build
 
   web:

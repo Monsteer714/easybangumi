@@ -52,6 +52,27 @@ npm run typecheck
 npm test
 ```
 
+Unit tests use fake Prisma/Redis and do not need either service. Integration
+tests use a real PostgreSQL/Redis pair:
+
+```sh
+npm run test:integration
+```
+
+Provide `TEST_DATABASE_URL` (database name must end with `_test`) and
+`TEST_REDIS_URL` (a dedicated non-zero Redis database) through `server/.env.test`
+or the environment. Apply migrations to the test database first:
+
+```sh
+DATABASE_URL="$TEST_DATABASE_URL" npm run prisma:deploy
+```
+
+The CI `server` job starts PostgreSQL 16 and Redis 7 service containers, applies
+all migrations to an empty test database, checks for schema drift, and runs the
+integration suite. See
+[`../docs/engineering/integration-tests.md`](../docs/engineering/integration-tests.md)
+for the frozen scope and limitations.
+
 ## Release parser
 
 RSS and manual acquisition use the structured parser in

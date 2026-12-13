@@ -11,6 +11,7 @@ import {
   Download,
   FileVideo,
   HardDrive,
+  Inbox,
   Magnet,
   Pause,
   Pencil,
@@ -82,6 +83,12 @@ const STATE_LABEL: Record<DownloadTask['state'], string> = {
   done: '已完成',
   failed: '失败',
   needs_review: '待确认',
+}
+
+type TaskQueueView = 'pending' | 'ingested'
+
+function isIngestedTask(task: DownloadTask): boolean {
+  return task.state === 'seeding' || task.state === 'done'
 }
 
 const DOWNLOAD_STATE_LABEL: Record<DownloadState, string> = {
@@ -339,6 +346,7 @@ export function ManagePage() {
   const [editSaving, setEditSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<FeedView | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [taskQueueView, setTaskQueueView] = useState<TaskQueueView>('pending')
   const [taskDeleteTarget, setTaskDeleteTarget] = useState<DownloadTask | null>(null)
   const [taskDeleteBusy, setTaskDeleteBusy] = useState(false)
   const [taskControlBusy, setTaskControlBusy] = useState<Record<string, boolean>>({})
@@ -524,6 +532,17 @@ export function ManagePage() {
       : DEMO_MODE
         ? demoTasks
         : []
+  const pendingTasks = tasks.filter((task) => !isIngestedTask(task))
+  const ingestedTasks = tasks.filter(isIngestedTask)
+  const visibleTasks = taskQueueView === 'ingested' ? ingestedTasks : pendingTasks
+  const taskEmpty =
+    source === 'loading'
+      ? { title: '正在读取任务', detail: '正在从 API 获取下载队列。' }
+      : source === 'unavailable'
+        ? { title: '队列不可用', detail: 'API 未连接，暂时无法读取任务。' }
+        : taskQueueView === 'ingested'
+          ? { title: '暂无已入库任务', detail: '转码完成并入库后会出现在这里。' }
+          : { title: '暂无未完成任务', detail: '所有任务都已完成入库。' }
   const apiCandidates = apiTasks.filter((task) => task.state === 'NEEDS_REVIEW')
   const candidateTask = apiCandidates[0]
   const candidate: ScrapeCandidate | null =
@@ -1453,8 +1472,28 @@ export function ManagePage() {
             <Server size={12} /> {DEMO_MODE ? '4 个 worker · CPU 32%' : 'Worker 队列'}
           </span>
         </div>
+        <div className="task-filter" role="group" aria-label="任务队列筛选">
+          <button
+            type="button"
+            className={cx('task-filter__option', taskQueueView === 'pending' && 'is-active')}
+            aria-pressed={taskQueueView === 'pending'}
+            onClick={() => setTaskQueueView('pending')}
+          >
+            未完成
+            <span className="task-filter__count">{pendingTasks.length}</span>
+          </button>
+          <button
+            type="button"
+            className={cx('task-filter__option', taskQueueView === 'ingested' && 'is-active')}
+            aria-pressed={taskQueueView === 'ingested'}
+            onClick={() => setTaskQueueView('ingested')}
+          >
+            已入库
+            <span className="task-filter__count">{ingestedTasks.length}</span>
+          </button>
+        </div>
         <div className="task-list">
-          {tasks.map((task) => {
+          {visibleTasks.map((task) => {
             const anime = task.animeSlug
               ? items.find((item) => item.slug === task.animeSlug)
               : undefined
@@ -1598,6 +1637,21 @@ export function ManagePage() {
               </article>
             )
           })}
+          {visibleTasks.length === 0 && (
+            <div className="task-empty">
+              {source === 'loading' ? (
+                <RefreshCw size={22} />
+              ) : source === 'unavailable' ? (
+                <Server size={22} />
+              ) : taskQueueView === 'ingested' ? (
+                <Inbox size={22} />
+              ) : (
+                <CheckCircle2 size={22} />
+              )}
+              <strong>{taskEmpty.title}</strong>
+              <span>{taskEmpty.detail}</span>
+            </div>
+          )}
         </div>
       </section>
 

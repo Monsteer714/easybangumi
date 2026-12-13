@@ -398,6 +398,84 @@
   font-size: 8px;
 }
 
+.task-filter {
+  display: inline-flex;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.task-filter__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted-dim);
+  font-size: 8.5px;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.task-filter__option:hover {
+  color: var(--text-soft);
+}
+
+.task-filter__option.is-active {
+  border-color: var(--line-strong);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.task-filter__count {
+  min-width: 15px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--font-display);
+  font-size: 7.5px;
+  text-align: center;
+}
+
+.task-filter__option.is-active .task-filter__count {
+  color: var(--pink-bright);
+  background: rgba(255, 107, 157, 0.14);
+}
+
+.task-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 150px;
+  color: var(--muted-dim);
+  text-align: center;
+}
+
+.task-empty svg {
+  margin-bottom: 4px;
+  color: var(--cyan);
+}
+
+.task-empty strong {
+  color: var(--text-soft);
+  font-size: 11px;
+}
+
+.task-empty span {
+  max-width: 280px;
+  font-size: 8.5px;
+  line-height: 1.6;
+}
+
 .task-list {
   margin-top: 12px;
 }
@@ -2038,6 +2116,38 @@
 
 .manage-page .task-panel__meta {
   font-size: 10px;
+}
+
+.manage-page .task-filter {
+  gap: 4px;
+  margin-top: 16px;
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.manage-page .task-filter__option {
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.manage-page .task-filter__count {
+  min-width: 20px;
+  padding: 2px 6px;
+  font-size: 9px;
+}
+
+.manage-page .task-empty {
+  min-height: 190px;
+}
+
+.manage-page .task-empty strong {
+  font-size: 14px;
+}
+
+.manage-page .task-empty span {
+  font-size: 10.5px;
 }
 
 .manage-page .task-row {

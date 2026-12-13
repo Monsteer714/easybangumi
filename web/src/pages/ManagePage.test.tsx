@@ -176,6 +176,124 @@ describe('ManagePage download task UI', () => {
     expect(screen.getAllByRole('button', { name: '继续任务' })).toHaveLength(1)
   })
 
+  it('separates unfinished tasks from ingested tasks', async () => {
+    api.getAcquisitionStats.mockResolvedValue({
+      total: 4,
+      byState: {
+        QUEUED: 0,
+        SCRAPING: 0,
+        DOWNLOADING: 1,
+        IDENTIFYING: 0,
+        TRANSCODING: 1,
+        SEEDING: 1,
+        READY: 1,
+        FAILED: 0,
+        NEEDS_REVIEW: 0,
+      },
+      feeds: { total: 0, active: 0 },
+    })
+    api.getSystemStatus.mockResolvedValue(null)
+    api.listFeeds.mockResolvedValue([])
+    api.listRssItems.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      totalPages: 0,
+    })
+    api.listTasks.mockResolvedValue(
+      taskList([
+        task({ id: 'down', title: 'Downloading Task' }),
+        task({
+          id: 'transcode',
+          title: 'Transcoding Task',
+          state: 'TRANSCODING',
+          downloadState: null,
+          torrentState: null,
+        }),
+        task({
+          id: 'ready',
+          title: 'Ready Task',
+          state: 'READY',
+          downloadState: null,
+          torrentState: null,
+        }),
+        task({
+          id: 'seed',
+          title: 'Seeding Task',
+          state: 'SEEDING',
+          downloadState: 'seeding',
+          torrentState: 'uploading',
+        }),
+      ]),
+    )
+
+    renderPage()
+
+    expect(await screen.findByText('Downloading Task')).toBeInTheDocument()
+    expect(screen.getByText('Transcoding Task')).toBeInTheDocument()
+    expect(screen.queryByText('Ready Task')).not.toBeInTheDocument()
+    expect(screen.queryByText('Seeding Task')).not.toBeInTheDocument()
+    const pendingButton = screen.getByRole('button', { name: /未完成/ })
+    const ingestedButton = screen.getByRole('button', { name: /已入库/ })
+    expect(pendingButton).toHaveAttribute('aria-pressed', 'true')
+    expect(pendingButton).toHaveTextContent('2')
+    expect(ingestedButton).toHaveTextContent('2')
+
+    await userEvent.click(ingestedButton)
+
+    expect(screen.getByText('Ready Task')).toBeInTheDocument()
+    expect(screen.getByText('Seeding Task')).toBeInTheDocument()
+    expect(screen.queryByText('Downloading Task')).not.toBeInTheDocument()
+    expect(screen.queryByText('Transcoding Task')).not.toBeInTheDocument()
+    expect(ingestedButton).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('shows an empty state when the selected queue section is empty', async () => {
+    api.getAcquisitionStats.mockResolvedValue({
+      total: 1,
+      byState: {
+        QUEUED: 0,
+        SCRAPING: 0,
+        DOWNLOADING: 0,
+        IDENTIFYING: 0,
+        TRANSCODING: 0,
+        SEEDING: 0,
+        READY: 1,
+        FAILED: 0,
+        NEEDS_REVIEW: 0,
+      },
+      feeds: { total: 0, active: 0 },
+    })
+    api.getSystemStatus.mockResolvedValue(null)
+    api.listFeeds.mockResolvedValue([])
+    api.listRssItems.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      totalPages: 0,
+    })
+    api.listTasks.mockResolvedValue(
+      taskList([
+        task({
+          id: 'ready',
+          title: 'Ready Task',
+          state: 'READY',
+          downloadState: null,
+          torrentState: null,
+        }),
+      ]),
+    )
+
+    renderPage()
+
+    expect(await screen.findByText('暂无未完成任务')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /已入库/ }))
+    expect(screen.getByText('Ready Task')).toBeInTheDocument()
+    expect(screen.queryByText('暂无未完成任务')).not.toBeInTheDocument()
+  })
+
   it('keeps pipeline labels when the task also has a qB torrent', async () => {
     api.getAcquisitionStats.mockResolvedValue({
       total: 3,
@@ -233,9 +351,17 @@ describe('ManagePage download task UI', () => {
     expect(await screen.findByText('Transcoding Task')).toBeInTheDocument()
     expect(screen.getByText('转码中')).toBeInTheDocument()
     expect(screen.getByText('失败')).toBeInTheDocument()
+    expect(screen.queryByText('已完成')).not.toBeInTheDocument()
+    expect(screen.queryByText('做种中')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '删除任务' })).toHaveLength(2)
+    expect(screen.queryAllByRole('button', { name: '暂停任务' })).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('button', { name: /已入库/ }))
+
+    expect(screen.getByText('Ready Task')).toBeInTheDocument()
     expect(screen.getByText('已完成')).toBeInTheDocument()
     expect(screen.queryByText('做种中')).not.toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: '删除任务' })).toHaveLength(3)
+    expect(screen.getAllByRole('button', { name: '删除任务' })).toHaveLength(1)
     expect(screen.queryAllByRole('button', { name: '暂停任务' })).toHaveLength(0)
   })
 

@@ -254,6 +254,11 @@ Implemented:
   a missing torrent is treated as already removed. The API cancels the matching
   acquire/transcode jobs before deleting the row, and marks linked `RssItem`
   rows `IGNORED` so the next RSS sync cannot recreate the download.
+- The task queue is split into 未完成 and 已入库 views. `SEEDING` and `READY`
+  tasks count as ingested; every other pipeline state, including `FAILED` and
+  `NEEDS_REVIEW`, stays in the unfinished view. A segmented control shows both
+  counts and defaults to the unfinished view so completed rows do not crowd the
+  active queue.
 - `/manage` also polls `GET /api/admin/system/status` for worker heartbeat,
   queue counts, database/Redis latency, timed-out tasks, and downloads with no
   progress. Tasks below 5% progress are marked `STALLED:` after 30 minutes with

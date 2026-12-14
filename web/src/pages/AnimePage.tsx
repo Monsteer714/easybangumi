@@ -56,7 +56,6 @@ export function AnimePage() {
   const [comment, setComment] = useState('')
 
   useEffect(() => {
-    setRemote(null)
     if (!slug) return
     let active = true
     fetchAnimeDetail(slug)

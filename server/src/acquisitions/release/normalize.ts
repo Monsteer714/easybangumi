@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-control-regex -- Sanitizes C0/C1 control characters from untrusted release names.
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/g
 const ZERO_WIDTH_CHARS = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g
 

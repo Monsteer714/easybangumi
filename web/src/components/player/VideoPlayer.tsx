@@ -172,7 +172,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setBuffered(0)
     setPlaying(false)
 
-    const useFallback = () => {
+    const applyFallback = () => {
       if (fallbackHref) {
         if (video.src === fallbackHref) {
           setError(true)
@@ -201,7 +201,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         const { default: HlsPlayer } = await import('hls.js')
         if (cancelled) return
         if (!HlsPlayer.isSupported()) {
-          useFallback()
+          applyFallback()
           return
         }
         hls = new HlsPlayer({ enableWorker: true, maxBufferLength: 40 })
@@ -211,10 +211,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           if (!data.fatal) return
           hls?.destroy()
           hls = null
-          useFallback()
+          applyFallback()
         })
       } catch {
-        if (!cancelled) useFallback()
+        if (!cancelled) applyFallback()
       }
     }
 
@@ -227,7 +227,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeAttribute('src')
       video.load()
     }
-  }, [src, fallbackSrc, retryKey])
+  }, [src, fallbackHref, retryKey])
 
   useEffect(() => {
     const video = videoRef.current
@@ -317,7 +317,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeEventListener('ratechange', onRate)
       video.removeEventListener('error', onError)
     }
-  }, [startTime, fallbackSrc])
+  }, [startTime, fallbackHref])
 
   // Progress can arrive after the media metadata (hard reload + auth bootstrap).
   // Apply the first non-zero resume value once, without resetting a video that
@@ -520,12 +520,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       resetRateBoost()
     }
     // toggleFullscreen 读取的都是 ref，不需要额外依赖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
+    const video = videoRef.current
     return () => {
-      const video = videoRef.current
       if (video && video.currentTime > 3) {
         handlers.current.onProgress?.(video.currentTime, video.duration)
       }

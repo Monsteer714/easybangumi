@@ -11,6 +11,7 @@ type Mode = 'login' | 'register'
 function safeRedirect(value: string | null): string {
   if (!value || !value.startsWith('/') || value.startsWith('//')) return '/'
   if (value === '/login' || value.startsWith('/login?')) return '/'
+  // eslint-disable-next-line no-control-regex -- intentionally reject ASCII control characters in redirect targets
   if (/[\\\u0000-\u001f]/.test(value)) return '/'
   return value
 }

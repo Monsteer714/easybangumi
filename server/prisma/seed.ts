@@ -165,7 +165,9 @@ async function loadSeedItems(seedFile: string): Promise<SeedAnime[]> {
     parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    throw new Error(`Cannot parse Bangumi seed data at ${seedFile}: ${message}`)
+    throw new Error(`Cannot parse Bangumi seed data at ${seedFile}: ${message}`, {
+      cause: error,
+    })
   }
 
   const result = SeedFileSchema.safeParse(parsed)

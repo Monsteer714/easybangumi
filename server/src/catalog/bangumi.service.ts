@@ -75,6 +75,7 @@ export interface BangumiServiceOptions {
 function cleanText(value: unknown): string {
   if (typeof value !== 'string') return ''
   return value
+    // eslint-disable-next-line no-control-regex -- Strips C0 control characters except tab, LF, and CR from catalog text.
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -86,6 +87,7 @@ function sanitizeSynopsis(value: unknown): string | null {
     .replace(/\r\n?/g, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]*>/g, '')
+    // eslint-disable-next-line no-control-regex -- Strips C0 control characters except tab, LF, and CR from synopsis text.
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()

@@ -36,7 +36,7 @@ const CHINESE_EPISODE_PATTERN =
 const EPISODE_TOKEN_PATTERN =
   /(?<![A-Za-z0-9])(?:EP|Episode)\s*[._ -]?\s*(\d{1,4}(?:\.\d+)?)(?:\s*v(\d{1,3}))?(?![A-Za-z0-9])/i
 const STAR_NUMBER_PATTERN = /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?$/i
-const STAR_GROUP_PATTERN = /^\s*([^\[\]()★]{1,60}字幕[组組])\s*★/
+const STAR_GROUP_PATTERN = /^\s*([^[\]()★]{1,60}字幕[组組])\s*★/
 const BRACKET_EPISODE_PATTERN =
   /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?(?:[_\s-]+(.+))?$/
 
@@ -419,7 +419,7 @@ function mediaFromExact(value: string): MediaType | null {
 
 function cleanTitlePiece(value: string): string {
   return value
-    .replace(/[\[\](){}]/g, ' ')
+    .replace(/[[\](){}]/g, ' ')
     .replace(/_+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s\-–—~:：,，.。;；★|/\\"'“”‘’《》「」『』]+/, '')
@@ -901,7 +901,7 @@ class ReleaseParser {
     }
 
     const visible = this.visibleText()
-    const cjkMovie = /^\s*(?:剧场版|劇場版)(?=$|[\s\[\]()★:：\-–—~]|[\u3400-\u4dbf\u4e00-\u9fff])|^\s*(?:Gekijouban|Gekijōban)(?=$|[\s\[\]()★:：\-–—~])/i.exec(
+    const cjkMovie = /^\s*(?:剧场版|劇場版)(?=$|[\s[\]()★:：\-–—~]|[\u3400-\u4dbf\u4e00-\u9fff])|^\s*(?:Gekijouban|Gekijōban)(?=$|[\s[\]()★:：\-–—~])/i.exec(
       visible.text,
     )
     if (cjkMovie) {
@@ -1298,7 +1298,7 @@ class ReleaseParser {
 
   private hasTrailingEpisodeAtEnd(): boolean {
     const pattern =
-      /(?:^|[\s._\-–—~])(\d{1,4}(?:\.\d+)?)(?:v\d{1,3})?(?=\s*(?:[\[(][^)\]]*[)\]])*\s*(?:\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts|flv|wmv|rmvb|ogm))?\s*$)/i
+      /(?:^|[\s._\-–—~])(\d{1,4}(?:\.\d+)?)(?:v\d{1,3})?(?=\s*(?:[[(][^)\]]*[)\]])*\s*(?:\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts|flv|wmv|rmvb|ogm))?\s*$)/i
     const match = pattern.exec(this.text)
     return match != null && isValidEpisode(Number(match[1]))
   }

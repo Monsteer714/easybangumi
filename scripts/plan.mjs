@@ -277,7 +277,9 @@ async function withLock(file, callback) {
       break;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      if (Date.now() > deadline) throw new Error(`timed out waiting for ${lock}`);
+      if (Date.now() > deadline) {
+        throw new Error(`timed out waiting for ${lock}`, { cause: error });
+      }
       await sleep(50);
     }
   }
@@ -307,7 +309,9 @@ export async function updatePlan(file, callback, { create = false } = {}) {
       plan = await loadPlan(file);
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
-      if (!create) throw new Error(`plan not found: ${file}; run init first`);
+      if (!create) {
+        throw new Error(`plan not found: ${file}; run init first`, { cause: error });
+      }
       plan = emptyPlan();
     }
     const result = await callback(plan);

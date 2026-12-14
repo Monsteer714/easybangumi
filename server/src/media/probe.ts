@@ -142,7 +142,6 @@ export function probeMedia(filePath: string, options: ProbeOptions = {}): Promis
     let stdout = ''
     let stderr = ''
     let settled = false
-    let timer: ReturnType<typeof setTimeout>
 
     const finish = (error?: Error, result?: MediaProbe): void => {
       if (settled) return
@@ -152,7 +151,7 @@ export function probeMedia(filePath: string, options: ProbeOptions = {}): Promis
       else if (result) resolve(result)
     }
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL')
       } catch {

@@ -164,8 +164,6 @@ async function download(url, dest) {
   await writeFile(dest, buf)
 }
 
-const pad = (n) => String(n).padStart(2, '0')
-
 function seasonOf(date) {
   const m = Number(date?.slice(5, 7))
   if (!m) return ''

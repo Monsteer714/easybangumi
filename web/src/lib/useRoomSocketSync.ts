@@ -68,17 +68,63 @@ export interface RoomSocketSync {
   sendChat: (text: string) => boolean
 }
 
+interface RoomSessionState {
+  roomId: string
+  userId: string
+  role: RoomSyncRole
+  connected: boolean
+  members: ApiRoomMember[]
+  messages: ChatMessage[]
+  error: string | null
+}
+
+function createSessionState(roomId: string, userId: string): RoomSessionState {
+  return {
+    roomId,
+    userId,
+    role: 'connecting',
+    connected: false,
+    members: [],
+    messages: [],
+    error: null,
+  }
+}
+
 export function useRoomSocketSync({
   roomId,
   userId,
   playerRef,
 }: UseRoomSocketSyncOptions): RoomSocketSync {
-  const [role, setRole] = useState<RoomSyncRole>('connecting')
-  const [connected, setConnected] = useState(false)
+  const [session, setSession] = useState<RoomSessionState>(() => createSessionState(roomId, userId))
   const [latency, setLatency] = useState(0)
-  const [members, setMembers] = useState<ApiRoomMember[]>([])
-  const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [error, setError] = useState<string | null>(null)
+
+  const updateSession = (updater: (current: RoomSessionState) => RoomSessionState) => {
+    setSession((previous) => {
+      const base =
+        previous.roomId === roomId && previous.userId === userId
+          ? previous
+          : createSessionState(roomId, userId)
+      return updater(base)
+    })
+  }
+  const setRole = (next: RoomSyncRole) => {
+    updateSession((current) => ({ ...current, role: next }))
+  }
+  const setConnected = (next: boolean) => {
+    updateSession((current) => ({ ...current, connected: next }))
+  }
+  const setMembers = (next: ApiRoomMember[]) => {
+    updateSession((current) => ({ ...current, members: next }))
+  }
+  const setMessages = (next: ChatMessage[] | ((current: ChatMessage[]) => ChatMessage[])) => {
+    updateSession((current) => ({
+      ...current,
+      messages: typeof next === 'function' ? next(current.messages) : next,
+    }))
+  }
+  const setError = (next: string | null) => {
+    updateSession((current) => ({ ...current, error: next }))
+  }
 
   const socketRef = useRef<Socket | null>(null)
   const stateRef = useRef<ApiRoomState | null>(null)
@@ -224,17 +270,13 @@ export function useRoomSocketSync({
     let pingTimer: number | null = null
     let heartbeatTimer: number | null = null
     let historyAbort: AbortController | null = null
+    const seenMessages = seenMessagesRef.current
 
     stateRef.current = null
     versionRef.current = 0
     canControlRef.current = false
     membersRef.current = []
-    seenMessagesRef.current.clear()
-    setMembers([])
-    setMessages([])
-    setRole('connecting')
-    setError(null)
-    setConnected(false)
+    seenMessages.clear()
     rejoinAttemptsRef.current = 0
 
     const handlePong = (pong: ApiRoomPong) => {
@@ -374,20 +416,25 @@ export function useRoomSocketSync({
       applyingRef.current = false
       inFlightRef.current = false
       pendingControlRef.current = null
-      seenMessagesRef.current.clear()
+      seenMessages.clear()
     }
     // The player ref is a stable imperative handle; room and user identity
     // are the actual connection keys.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, userId])
 
+  const currentSession =
+    session.roomId === roomId && session.userId === userId
+      ? session
+      : createSessionState(roomId, userId)
+
   return {
-    role,
-    connected,
+    role: currentSession.role,
+    connected: currentSession.connected,
     latency,
-    members,
-    messages,
-    error,
+    members: currentSession.members,
+    messages: currentSession.messages,
+    error: currentSession.error,
     isApplying: () => applyingRef.current,
     notifyPlay: () => {
       const player = playerRef.current

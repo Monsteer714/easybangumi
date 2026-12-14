@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -20,7 +20,7 @@ import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoP
 import { Avatar } from '../components/Avatar'
 import { getAnime as getSeedAnime } from '../data/anime'
 import { useCatalog } from '../context/CatalogContext'
-import { useAuth } from '../context/AuthContext'
+import { useAuth, type AuthStatus } from '../context/AuthContext'
 import { initialChat, ME } from '../data/mock'
 import { getRoom } from '../lib/rooms'
 import { getPlaybackByEpisode } from '../api/playback'
@@ -35,7 +35,13 @@ import { useToast } from '../context/ToastContext'
 import { useLibrary } from '../context/LibraryContext'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
-import type { ApiAnimeDetail, ApiEpisodeSummary, ApiPlaybackReady, ApiRoomSnapshot } from '../api/types'
+import type {
+  ApiAnimeDetail,
+  ApiEpisodeSummary,
+  ApiPlaybackReady,
+  ApiRoomSnapshot,
+  ApiUser,
+} from '../api/types'
 import type { ChatMessage } from '../types'
 import { cx, episodeLabel, relativeTime, shortDate } from '../lib/format'
 
@@ -81,7 +87,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
   const chatListRef = useRef<HTMLDivElement>(null)
   const [chatText, setChatText] = useState('')
 
-  const seedMessages = useMemo<ChatMessage[]>(() => {
+  const [seedMessages] = useState<ChatMessage[]>(() => {
     if (!room.custom) return initialChat
     return [
       {
@@ -92,10 +98,11 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
         time: Date.now(),
       },
     ]
-  }, [room.custom, room.id])
+  })
 
   const sync = useRoomSync(room.id, playerRef, seedMessages)
-  const elapsedRaw = (Date.now() - room.startedAt) / 60_000
+  const [openedAt] = useState(() => Date.now())
+  const elapsedRaw = (openedAt - room.startedAt) / 60_000
   const elapsedMinutes = Math.max(1, Math.round(elapsedRaw))
   const roomStartTime = room.custom ? 0 : Math.min(elapsedMinutes * 60, 600)
 
@@ -518,6 +525,33 @@ function RoomEpisodeList({
   )
 }
 
+interface RoomFetchKey {
+  roomId: string | undefined
+  authStatus: AuthStatus
+  user: ApiUser | null
+  refresh: () => Promise<void>
+}
+
+interface RoomFetchState {
+  key: RoomFetchKey
+  snapshot: ApiRoomSnapshot | null
+  playback: ApiPlaybackReady | null
+  episodeList: ApiEpisodeSummary[]
+  animeDetail: ApiAnimeDetail | null
+  loading: boolean
+  error: string | null
+  playbackError: string | null
+}
+
+function matchesRoomFetchKey(state: RoomFetchState, key: RoomFetchKey): boolean {
+  return (
+    state.key.roomId === key.roomId &&
+    state.key.authStatus === key.authStatus &&
+    state.key.user === key.user &&
+    state.key.refresh === key.refresh
+  )
+}
+
 function ApiRoomPage({ roomId }: { roomId?: string }) {
   const { user, status: authStatus, refresh } = useAuth()
   const { toast } = useToast()
@@ -526,13 +560,36 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const chatListRef = useRef<HTMLDivElement>(null)
   const lastApiSave = useRef(0)
   const [chatText, setChatText] = useState('')
-  const [snapshot, setSnapshot] = useState<ApiRoomSnapshot | null>(null)
-  const [playback, setPlayback] = useState<ApiPlaybackReady | null>(null)
-  const [episodeList, setEpisodeList] = useState<ApiEpisodeSummary[]>([])
-  const [animeDetail, setAnimeDetail] = useState<ApiAnimeDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const [roomFetch, setRoomFetch] = useState<RoomFetchState | null>(null)
+
+  const fetchMatches =
+    roomFetch !== null &&
+    roomFetch.key.roomId === roomId &&
+    roomFetch.key.authStatus === authStatus &&
+    roomFetch.key.user === user &&
+    roomFetch.key.refresh === refresh
+  const fetched = fetchMatches ? roomFetch : null
+  const snapshot = fetched?.snapshot ?? null
+  const playback = fetched?.playback ?? null
+  const episodeList = fetched?.episodeList ?? []
+  const animeDetail = fetched?.animeDetail ?? null
+  const playbackError = fetched?.playbackError ?? null
+  const loading = !roomId
+    ? false
+    : authStatus === 'loading'
+      ? true
+      : !user
+        ? false
+        : fetched
+          ? fetched.loading
+          : true
+  const error = !roomId
+    ? '房间不存在'
+    : authStatus === 'loading'
+      ? null
+      : !user
+        ? '登录后才能加入放映室'
+        : (fetched?.error ?? null)
 
   const sync = useRoomSocketSync({
     roomId: snapshot?.room.id ?? '',
@@ -541,33 +598,33 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   })
 
   useEffect(() => {
-    if (!roomId) {
-      setError('房间不存在')
-      setLoading(false)
-      return
+    if (!roomId || authStatus === 'loading' || !user) return
+    const requestKey: RoomFetchKey = { roomId, authStatus, user, refresh }
+    const initialState: RoomFetchState = {
+      key: requestKey,
+      snapshot: null,
+      playback: null,
+      episodeList: [],
+      animeDetail: null,
+      loading: true,
+      error: null,
+      playbackError: null,
     }
-    if (authStatus === 'loading') return
-    if (!user) {
-      setError('登录后才能加入放映室')
-      setLoading(false)
-      return
+    const updateRoom = (patch: Partial<Omit<RoomFetchState, 'key'>>) => {
+      setRoomFetch((prev) => ({
+        ...(prev && matchesRoomFetchKey(prev, requestKey) ? prev : initialState),
+        ...patch,
+        key: requestKey,
+      }))
     }
-
     let active = true
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 10_000)
-    setLoading(true)
-    setError(null)
-    setSnapshot(null)
-    setPlayback(null)
-    setEpisodeList([])
-    setAnimeDetail(null)
-    setPlaybackError(null)
 
     joinRoom(roomId, controller.signal)
       .then(async (roomSnapshot) => {
         if (!active) return
-        setSnapshot(roomSnapshot)
+        updateRoom({ snapshot: roomSnapshot })
         const detailPromise = fetchAnimeDetail(
           roomSnapshot.room.episode.anime.slug,
           controller.signal,
@@ -576,30 +633,31 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
           const source = await getPlaybackByEpisode(roomSnapshot.room.episodeId, controller.signal)
           if (!active) return
           if (source.ready) {
-            setPlayback(source)
+            updateRoom({ playback: source })
           } else if (source.reason === 'failed') {
-            setPlaybackError(source.error ?? '媒体处理失败')
+            updateRoom({ playbackError: source.error ?? '媒体处理失败' })
           } else {
-            setPlaybackError('这一集还在下载或转码')
+            updateRoom({ playbackError: '这一集还在下载或转码' })
           }
         } catch (reason) {
           if (!active) return
           if (reason instanceof ApiError && reason.status === 401) void refresh()
-          setPlaybackError(reason instanceof Error ? reason.message : '播放源读取失败')
+          updateRoom({
+            playbackError: reason instanceof Error ? reason.message : '播放源读取失败',
+          })
         }
         const detail = await detailPromise
         if (active && detail) {
-          setAnimeDetail(detail)
-          setEpisodeList(detail.episodes)
+          updateRoom({ animeDetail: detail, episodeList: detail.episodes })
         }
       })
       .catch((reason) => {
         if (!active) return
         if (reason instanceof ApiError && reason.status === 401) void refresh()
-        setError(reason instanceof Error ? reason.message : '加入房间失败')
+        updateRoom({ error: reason instanceof Error ? reason.message : '加入房间失败' })
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active) updateRoom({ loading: false })
         window.clearTimeout(timer)
       })
 

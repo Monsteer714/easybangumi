@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarDays, CheckCircle2, Compass, Heart, Play, Sparkles } from 'lucide-react'
 import { AnimeCard } from '../components/AnimeCard'
@@ -13,6 +13,12 @@ const TABS: Array<{ key: LibraryStatus; label: string }> = [
   { key: 'wish', label: '想看' },
   { key: 'done', label: '已看完' },
 ]
+
+interface LibraryHistory {
+  entries: LibraryEntry[]
+  source: 'local' | 'server'
+  lingering: LibraryEntry[]
+}
 
 function weekDates() {
   const now = new Date()
@@ -29,9 +35,11 @@ export function LibraryPage() {
   const { entries, entriesSource, latestProgress } = useLibrary()
   const { items } = useCatalog()
   const [tab, setTab] = useState<LibraryStatus>('watching')
-  const [lingeringEntries, setLingeringEntries] = useState<LibraryEntry[]>([])
-  const previousEntriesRef = useRef(entries)
-  const previousSourceRef = useRef(entriesSource)
+  const [history, setHistory] = useState<LibraryHistory>(() => ({
+    entries,
+    source: entriesSource,
+    lingering: [],
+  }))
   const [day, setDay] = useState(todayWeekday())
   const dates = weekDates()
   const weekRef = useRef<HTMLDivElement>(null)
@@ -61,30 +69,25 @@ export function LibraryPage() {
   // only the removed cards in the current tab until the user switches tabs or
   // reloads. A snapshot of all entries would keep a previous session's covers
   // visible after logout, so track removed entries separately.
-  useLayoutEffect(() => {
-    const previous = previousEntriesRef.current
-    const sourceChanged = previousSourceRef.current !== entriesSource
-    previousSourceRef.current = entriesSource
-    previousEntriesRef.current = entries
-    if (sourceChanged) {
+  let lingeringEntries = history.lingering
+  if (history.entries !== entries || history.source !== entriesSource) {
+    let nextLingering = history.lingering
+    if (history.source !== entriesSource) {
       // A local/server switch replaces the whole library; do not treat that
       // replacement, or a logout, as a user unfollow.
-      setLingeringEntries([])
-      return
+      nextLingering = []
+    } else {
+      const current = new Set(entries.map((entry) => entry.slug))
+      const removed = history.entries.filter((entry) => !current.has(entry.slug))
+      if (removed.length > 0) {
+        const merged = new Map(nextLingering.map((entry) => [entry.slug, entry]))
+        for (const entry of removed) merged.set(entry.slug, entry)
+        nextLingering = [...merged.values()]
+      }
     }
-    const current = new Set(entries.map((entry) => entry.slug))
-    const removed = previous.filter((entry) => !current.has(entry.slug))
-    if (removed.length === 0) return
-    setLingeringEntries((existing) => {
-      const merged = new Map(existing.map((entry) => [entry.slug, entry]))
-      for (const entry of removed) merged.set(entry.slug, entry)
-      return [...merged.values()]
-    })
-  }, [entries, entriesSource])
-
-  useLayoutEffect(() => {
-    setLingeringEntries([])
-  }, [tab])
+    lingeringEntries = nextLingering
+    setHistory({ entries, source: entriesSource, lingering: nextLingering })
+  }
 
   const visibleEntries = useMemo(() => {
     const merged = new Map(entries.map((entry) => [entry.slug, entry]))
@@ -117,6 +120,12 @@ export function LibraryPage() {
     })
 
   const todayShows = followedShowsForDay(day)
+
+  const selectTab = (next: LibraryStatus) => {
+    if (next === tab) return
+    setTab(next)
+    setHistory((prev) => ({ ...prev, lingering: [] }))
+  }
 
   return (
     <div className="page library-page">
@@ -223,7 +232,7 @@ export function LibraryPage() {
                   key={item.key}
                   type="button"
                   className={cx('library-tab', tab === item.key && 'is-active')}
-                  onClick={() => setTab(item.key)}
+                  onClick={() => selectTab(item.key)}
                 >
                   {item.label}
                   <span>{count}</span>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Search, X } from 'lucide-react'
 import { AnimeCard } from '../components/AnimeCard'
@@ -18,13 +18,15 @@ export function BrowsePage() {
   const status: BrowseStatus =
     requestedStatus === 'airing' || requestedStatus === 'finished' ? requestedStatus : 'all'
   const [search, setSearch] = useState(query)
+  const [previousQuery, setPreviousQuery] = useState(query)
+
+  if (query !== previousQuery) {
+    setPreviousQuery(query)
+    setSearch(query)
+  }
 
   const airingCount = items.filter((anime) => anime.status === 'airing').length
   const finishedCount = items.filter((anime) => anime.status === 'finished').length
-
-  useEffect(() => {
-    setSearch(query)
-  }, [query])
 
   const updateParam = (key: string, value: string, defaultValue: string) => {
     const next = new URLSearchParams(params)

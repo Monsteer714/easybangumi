@@ -77,8 +77,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    void refresh()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void refresh()
+    })
     return () => {
+      active = false
       requestId.current += 1
     }
   }, [refresh])

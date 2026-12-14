@@ -241,7 +241,6 @@ export function runProcess(command: string, args: string[], timeoutMs: number): 
     const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''
     let settled = false
-    let timer: ReturnType<typeof setTimeout>
 
     const finish = (error?: Error): void => {
       if (settled) return
@@ -251,7 +250,7 @@ export function runProcess(command: string, args: string[], timeoutMs: number): 
       else resolvePromise()
     }
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL')
       } catch {

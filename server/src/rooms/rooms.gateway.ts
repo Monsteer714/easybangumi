@@ -252,7 +252,7 @@ export class RoomsGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
   // session (logout, revocation, password change, expiry) cannot keep driving it.
   private async requireFreshUser(client: RoomSocket): Promise<AuthUser> {
     const token = client.data.sessionToken
-    let user: AuthUser | null = null
+    let user: AuthUser | null
     try {
       user = token ? await this.auth.validateSession(token) : null
     } catch {

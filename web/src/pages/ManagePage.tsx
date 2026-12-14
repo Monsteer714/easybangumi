@@ -95,6 +95,12 @@ const STATE_LABEL: Record<DownloadTask['state'], string> = {
 
 type TaskQueueView = 'pending' | 'ingested'
 
+type ManageSource = 'demo' | 'api' | 'loading' | 'unavailable'
+
+function nowMs(): number {
+  return Date.now()
+}
+
 function isIngestedTask(task: DownloadTask): boolean {
   return task.state === 'seeding' || task.state === 'done'
 }
@@ -448,10 +454,15 @@ function uptimeLabel(seconds: number): string {
 }
 
 export function ManagePage() {
-  const { toast } = useToast()
-  const { user, refresh: refreshAuth } = useAuth()
-  const { items, apiIdFor, refresh: refreshCatalog } = useCatalog()
+  const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
+  return <ManagePageContent key={isAdmin ? 'admin' : 'guest'} isAdmin={isAdmin} />
+}
+
+function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
+  const { toast } = useToast()
+  const { refresh: refreshAuth } = useAuth()
+  const { items, apiIdFor, refresh: refreshCatalog } = useCatalog()
   const [demoTasks, setDemoTasks] = useState<DownloadTask[]>(() =>
     DEMO_MODE ? initialTasks : [],
   )
@@ -469,9 +480,7 @@ export function ManagePage() {
   const [reviewRememberOffsets, setReviewRememberOffsets] = useState<
     Record<string, boolean>
   >({})
-  const [source, setSource] = useState<'demo' | 'api' | 'loading' | 'unavailable'>(
-    DEMO_MODE ? 'demo' : 'loading',
-  )
+  const [source, setSource] = useState<ManageSource>(DEMO_MODE ? 'demo' : 'loading')
   const [magnet, setMagnet] = useState('')
   const [feedName, setFeedName] = useState('')
   const [feedUrl, setFeedUrl] = useState('')
@@ -497,11 +506,18 @@ export function ManagePage() {
   const [taskDeleteBusy, setTaskDeleteBusy] = useState(false)
   const [taskControlBusy, setTaskControlBusy] = useState<Record<string, boolean>>({})
   const [batchMode, setBatchMode] = useState(false)
-  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set())
+  const [selectedTaskIdsState, setSelectedTaskIdsState] = useState<{
+    source: ManageSource
+    visibleKey: string
+    ids: Set<string>
+  }>(() => ({ source, visibleKey: '', ids: new Set<string>() }))
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(
     null,
   )
-  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [batchDeleteState, setBatchDeleteState] = useState<{
+    source: ManageSource
+    open: boolean
+  }>(() => ({ source, open: false }))
   const [batchFailureReport, setBatchFailureReport] = useState<BatchFailureReport | null>(
     null,
   )
@@ -516,14 +532,10 @@ export function ManagePage() {
   const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
     DEMO_MODE ? (scrapeCandidates[0] ?? null) : null,
   )
-  const [taskReviewAnimeId, setTaskReviewAnimeId] = useState('')
-  const [taskReviewEpisode, setTaskReviewEpisode] = useState('')
   const counter = useRef(0)
   const requestRef = useRef<AbortController | null>(null)
   const requestId = useRef(0)
   const mountedRef = useRef(true)
-  const isAdminRef = useRef(isAdmin)
-  isAdminRef.current = isAdmin
   const pauseOverrides = useRef<Map<string, TaskPauseOverride>>(new Map())
   const deletedTaskIds = useRef<Set<string>>(new Set())
   const batchBusyRef = useRef(false)
@@ -553,11 +565,7 @@ export function ManagePage() {
   const refresh = useCallback(async () => {
     if (!mountedRef.current) return
     if (batchBusyRef.current) return
-    if (!isAdminRef.current) {
-      setSource(DEMO_MODE ? 'demo' : 'unavailable')
-      clearApiData()
-      return
-    }
+    if (!isAdmin) return
     const id = ++requestId.current
     requestRef.current?.abort()
     const controller = new AbortController()
@@ -583,7 +591,7 @@ export function ManagePage() {
           getSystemStatus(controller.signal).catch(() => null),
         ])
       const taskItems = taskResult.items
-      if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
+      if (!mountedRef.current || id !== requestId.current || !isAdmin) return
       const now = Date.now()
       setApiTasks(
         taskItems
@@ -615,14 +623,10 @@ export function ManagePage() {
     } finally {
       window.clearTimeout(timer)
     }
-  }, [refreshAuth, clearApiData])
+  }, [refreshAuth, clearApiData, isAdmin])
 
   useEffect(() => {
-    if (!isAdmin) {
-      setSource(DEMO_MODE ? 'demo' : 'unavailable')
-      clearApiData()
-      return
-    }
+    if (!isAdmin) return
     void refresh()
     const interval = window.setInterval(() => {
       if (!batchBusyRef.current) void refresh()
@@ -632,12 +636,7 @@ export function ManagePage() {
       requestId.current += 1
       requestRef.current?.abort()
     }
-  }, [isAdmin, refresh, clearApiData])
-
-  useEffect(() => {
-    setSelectedTaskIds(new Set())
-    setBatchDeleteOpen(false)
-  }, [source])
+  }, [isAdmin, refresh])
 
   useEffect(() => {
     if (!DEMO_MODE || source === 'api') return
@@ -712,6 +711,35 @@ export function ManagePage() {
   const visibleTaskIds = visibleTasks.map((task) => task.id)
   const visibleTaskIdsKey = visibleTaskIds.join('\n')
   const visibleIdSet = new Set(visibleTaskIds)
+  if (selectedTaskIdsState.source !== source) {
+    setSelectedTaskIdsState({ source, visibleKey: visibleTaskIdsKey, ids: new Set<string>() })
+  } else if (selectedTaskIdsState.visibleKey !== visibleTaskIdsKey) {
+    setSelectedTaskIdsState({
+      source,
+      visibleKey: visibleTaskIdsKey,
+      ids: new Set([...selectedTaskIdsState.ids].filter((id) => visibleIdSet.has(id))),
+    })
+  }
+  if (batchDeleteState.source !== source) {
+    setBatchDeleteState({ source, open: false })
+  }
+  const selectedTaskIds = selectedTaskIdsState.ids
+  const batchDeleteOpen = batchDeleteState.source === source && batchDeleteState.open
+  const setSelectedTaskIds = (
+    update: Set<string> | ((prev: Set<string>) => Set<string>),
+  ) => {
+    setSelectedTaskIdsState((prev) => {
+      const baseIds =
+        prev.source === source && prev.visibleKey === visibleTaskIdsKey
+          ? prev.ids
+          : new Set<string>()
+      const nextIds = typeof update === 'function' ? update(baseIds) : update
+      return { source, visibleKey: visibleTaskIdsKey, ids: nextIds }
+    })
+  }
+  const setBatchDeleteOpen = (open: boolean) => {
+    setBatchDeleteState({ source, open })
+  }
   const selectedVisibleTasks = visibleTasks.filter((task) => selectedTaskIds.has(task.id))
   const selectedCount = selectedVisibleTasks.length
   const allVisibleSelected =
@@ -723,22 +751,6 @@ export function ManagePage() {
     icon: BATCH_ACTION_ICON[action],
     count: selectedVisibleTasks.filter((task) => batchActionApplies(task, action)).length,
   })).filter((option) => option.count > 0)
-
-  useEffect(() => {
-    if (!batchMode) return
-    setSelectedTaskIds((prev) => {
-      let changed = false
-      const next = new Set<string>()
-      for (const id of prev) {
-        if (visibleIdSet.has(id)) {
-          next.add(id)
-        } else {
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-  }, [batchMode, visibleTaskIdsKey])
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -766,18 +778,33 @@ export function ManagePage() {
   const candidateAnime = candidate?.animeSlug
     ? items.find((anime) => anime.slug === candidate.animeSlug)
     : undefined
-
-  useEffect(() => {
-    if (!candidateTask) {
-      setTaskReviewAnimeId('')
-      setTaskReviewEpisode('')
-      return
-    }
-    setTaskReviewAnimeId(candidateTask.animeId ?? '')
-    setTaskReviewEpisode(
-      candidateTask.matchedEpisode != null ? String(candidateTask.matchedEpisode) : '',
-    )
-  }, [candidateTask?.id, candidateTask?.animeId, candidateTask?.matchedEpisode])
+  const taskReviewKey = candidateTask
+    ? `${candidateTask.id}\u0000${candidateTask.animeId ?? ''}\u0000${candidateTask.matchedEpisode ?? ''}`
+    : ''
+  const [taskReviewDraft, setTaskReviewDraft] = useState<{
+    key: string
+    animeId: string
+    episode: string
+  } | null>(null)
+  if (!candidateTask && taskReviewDraft !== null) {
+    setTaskReviewDraft(null)
+  }
+  const taskReviewDraftMatches =
+    taskReviewDraft !== null && taskReviewDraft.key === taskReviewKey
+  const taskReviewAnimeId = taskReviewDraftMatches
+    ? taskReviewDraft.animeId
+    : (candidateTask?.animeId ?? '')
+  const taskReviewEpisode = taskReviewDraftMatches
+    ? taskReviewDraft.episode
+    : candidateTask?.matchedEpisode != null
+      ? String(candidateTask.matchedEpisode)
+      : ''
+  const setTaskReviewAnimeId = (value: string) => {
+    setTaskReviewDraft({ key: taskReviewKey, animeId: value, episode: taskReviewEpisode })
+  }
+  const setTaskReviewEpisode = (value: string) => {
+    setTaskReviewDraft({ key: taskReviewKey, animeId: taskReviewAnimeId, episode: value })
+  }
 
   const apiErrorMessage = (error: unknown) =>
     error instanceof ApiError ? error.message : 'API 请求失败'
@@ -1221,7 +1248,7 @@ export function ManagePage() {
         await pauseTask(task.id)
         pauseOverrides.current.set(task.id, {
           paused: true,
-          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+          expiresAt: nowMs() + TASK_CONTROL_OVERRIDE_MS,
         })
         setApiTasks((prev) =>
           prev.map((item) => (item.id === task.id ? { ...item, paused: true } : item)),
@@ -1231,7 +1258,7 @@ export function ManagePage() {
         await resumeTask(task.id)
         pauseOverrides.current.set(task.id, {
           paused: false,
-          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+          expiresAt: nowMs() + TASK_CONTROL_OVERRIDE_MS,
         })
         setApiTasks((prev) =>
           prev.map((item) => (item.id === task.id ? { ...item, paused: false } : item)),
@@ -1286,10 +1313,7 @@ export function ManagePage() {
     })
   }
 
-  const applyBatchSuccesses = (
-    action: ApiBatchTaskAction,
-    succeeded: Set<string>,
-  ) => {
+  const applyBatchSuccesses = (action: ApiBatchTaskAction, succeeded: Set<string>) => {
     if (succeeded.size === 0) return
     if (action === 'delete') {
       for (const id of succeeded) {
@@ -1304,7 +1328,7 @@ export function ManagePage() {
       for (const id of succeeded) {
         pauseOverrides.current.set(id, {
           paused,
-          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+          expiresAt: nowMs() + TASK_CONTROL_OVERRIDE_MS,
         })
       }
       setApiTasks((prev) =>
@@ -1418,9 +1442,9 @@ export function ManagePage() {
         setBatchProgress(null)
         const failureIds = new Set(failures.map((item) => item.id))
         const processedIds = new Set([...succeededIds, ...failureIds])
-        setSelectedTaskIds((prev) => {
+        setSelectedTaskIdsState((prev) => {
           const next = new Set<string>()
-          for (const id of prev) {
+          for (const id of prev.ids) {
             if (!requestedIdSet.has(id)) {
               next.add(id)
             } else if (failureIds.has(id)) {
@@ -1429,7 +1453,7 @@ export function ManagePage() {
               next.add(id)
             }
           }
-          return next
+          return { ...prev, ids: next }
         })
         if (failures.length > 0) {
           setBatchFailureReport({ action, total: ids.length, failures })
@@ -2771,7 +2795,7 @@ export function ManagePage() {
           <button
             type="button"
             className="btn btn--primary btn--sm"
-            onClick={confirmBatchDelete}
+            onClick={() => confirmBatchDelete()}
             disabled={batchBusy || selectedCount === 0}
           >
             {batchBusy ? '删除中…' : '删除任务'}

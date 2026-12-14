@@ -42,14 +42,22 @@ import {
   weekdayLabel,
 } from '../lib/format'
 
+interface AnimeDetailState {
+  slug: string
+  anime: Anime | null
+  loading: boolean
+}
+
 export function WatchPage() {
   const { slug, ep } = useParams()
   const { items } = useCatalog()
   const fallback =
     items.find((item) => item.slug === slug) ?? (DEMO_MODE ? getSeedAnime(slug) : undefined)
-  const [remote, setRemote] = useState<Anime | null>(null)
+  const [detailState, setDetailState] = useState<AnimeDetailState | null>(null)
+  const currentDetail = detailState?.slug === slug ? detailState : null
+  const remote = currentDetail?.anime ?? null
   const [wideMode, setWideMode] = useState(false)
-  const [detailLoading, setDetailLoading] = useState(Boolean(slug))
+  const detailLoading = Boolean(slug) && (currentDetail ? currentDetail.loading : true)
   const anime = remote?.slug === slug ? remote : fallback
   const episodeNumber = Number(ep)
 
@@ -64,25 +72,25 @@ export function WatchPage() {
   }, [])
 
   useEffect(() => {
-    setRemote(null)
-    setDetailLoading(Boolean(slug))
-    if (!slug) {
-      setDetailLoading(false)
-      return
-    }
+    if (!slug) return
     let active = true
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 8_000)
     fetchAnimeDetail(slug, controller.signal)
       .then((detail) => {
-        if (active) setRemote(mapAnimeDetail(detail, DEMO_MODE ? animeMap : undefined))
+        if (!active) return
+        setDetailState({
+          slug,
+          anime: mapAnimeDetail(detail, DEMO_MODE ? animeMap : undefined),
+          loading: false,
+        })
       })
       .catch(() => {
-        if (active) setRemote(null)
+        if (!active) return
+        setDetailState({ slug, anime: null, loading: false })
       })
       .finally(() => {
         window.clearTimeout(timer)
-        if (active) setDetailLoading(false)
       })
     return () => {
       active = false

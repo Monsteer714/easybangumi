@@ -20,6 +20,21 @@ import { useAuth } from '../context/AuthContext'
 
 const REQUEST_TIMEOUT_MS = 10_000
 
+type RoomListStatus = 'loading' | 'ready' | 'error'
+
+interface RoomForm {
+  animeSlug: string
+  episode: number
+  name: string
+}
+
+interface RoomListState {
+  key: string
+  rooms: ApiRoomSummary[]
+  status: RoomListStatus
+  error: string | null
+}
+
 function firstEpisode(anime: Anime): number {
   return anime.episodes.find((episode) => episode.number <= anime.airedEpisodes)?.number ?? 1
 }
@@ -42,72 +57,86 @@ export function RoomsPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
   const [open, setOpen] = useState(false)
-  const [animeSlug, setAnimeSlug] = useState(defaultAnime?.slug ?? '')
-  const [episode, setEpisode] = useState(defaultAnime ? firstEpisode(defaultAnime) : 1)
-  const [name, setName] = useState(defaultAnime ? `${defaultAnime.title} · 一起看` : '')
+  const [form, setForm] = useState<RoomForm>(() => ({
+    animeSlug: defaultAnime?.slug ?? '',
+    episode: defaultAnime ? firstEpisode(defaultAnime) : 1,
+    name: defaultAnime ? `${defaultAnime.title} · 一起看` : '',
+  }))
+  const [createSync, setCreateSync] = useState('')
   const [code, setCode] = useState('')
-  const [apiRooms, setApiRooms] = useState<ApiRoomSummary[]>([])
-  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [listError, setListError] = useState<string | null>(null)
+  const [roomList, setRoomList] = useState<RoomListState | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [creating, setCreating] = useState(false)
   const [joining, setJoining] = useState(false)
 
+  const { animeSlug, episode, name } = form
+  const listKey = `${authStatus}:${reloadToken}`
+  const matchedRoomList = roomList?.key === listKey ? roomList : null
+  const apiRooms = matchedRoomList?.rooms ?? []
+  const listStatus: RoomListStatus = matchedRoomList?.status ?? 'loading'
+  const listError = matchedRoomList?.error ?? null
   const rooms = DEMO_MODE ? allRooms() : []
   const findAnime = (slug: string | null | undefined) => options.find((anime) => anime.slug === slug)
 
   const createParam = params.get('create')
+  const createEpisodeParam = params.get('ep') ?? ''
+  const createAnime = createParam ? (findAnime(createParam) ?? defaultAnime) : undefined
+  const createSyncKey =
+    createParam && createAnime
+      ? `${createParam}\u0000${createAnime.slug}\u0000${createAnime.title}\u0000${createEpisodeParam}`
+      : ''
 
-  useEffect(() => {
-    if (!createParam) return
-    const anime = findAnime(createParam) ?? defaultAnime
-    if (!anime) return
-    setAnimeSlug(anime.slug)
-    setEpisode(Number(params.get('ep')) || firstEpisode(anime))
-    setName(`${anime.title} · 一起看`)
-    setOpen(true)
-  }, [createParam, items])
-
+  let syncedForm = form
+  let shouldOpen = false
+  if (createSyncKey && createSync !== createSyncKey && createAnime) {
+    syncedForm = {
+      animeSlug: createAnime.slug,
+      episode: Number(createEpisodeParam) || firstEpisode(createAnime),
+      name: `${createAnime.title} · 一起看`,
+    }
+    shouldOpen = true
+  }
   // The catalog can resolve after the first render; keep the picker in sync
   // with the first available anime instead of leaving an empty selection.
-  useEffect(() => {
-    if (options.length === 0) return
-    if (options.some((anime) => anime.slug === animeSlug)) return
+  if (options.length > 0 && !options.some((anime) => anime.slug === syncedForm.animeSlug)) {
     const fallback = options[0]
-    if (!fallback) return
-    setAnimeSlug(fallback.slug)
-    setEpisode(firstEpisode(fallback))
-    setName(`${fallback.title} · 一起看`)
-  }, [options, animeSlug])
+    if (fallback) {
+      syncedForm = {
+        animeSlug: fallback.slug,
+        episode: firstEpisode(fallback),
+        name: `${fallback.title} · 一起看`,
+      }
+    }
+  }
+  if (createSyncKey !== createSync) setCreateSync(createSyncKey)
+  if (syncedForm !== form) setForm(syncedForm)
+  if (shouldOpen) setOpen(true)
 
   useEffect(() => {
     if (DEMO_MODE) return
-    if (authStatus !== 'authenticated') {
-      setApiRooms([])
-      setListStatus('loading')
-      setListError(null)
-      return
-    }
+    if (authStatus !== 'authenticated') return
+    const key = `${authStatus}:${reloadToken}`
     let active = true
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
-    setListStatus('loading')
-    setListError(null)
     listRooms(controller.signal)
       .then((result) => {
         if (!active) return
-        setApiRooms(result)
-        setListStatus('ready')
+        setRoomList({ key, rooms: result, status: 'ready', error: null })
       })
       .catch((error: unknown) => {
         if (!active) return
-        setApiRooms([])
-        setListStatus('error')
         if (error instanceof ApiError && error.status === 401) {
           void refreshAuth()
+          setRoomList({ key, rooms: [], status: 'error', error: null })
           return
         }
-        setListError(errorMessage(error, '无法连接放映室服务，请稍后重试'))
+        setRoomList({
+          key,
+          rooms: [],
+          status: 'error',
+          error: errorMessage(error, '无法连接放映室服务，请稍后重试'),
+        })
       })
       .finally(() => {
         window.clearTimeout(timer)
@@ -170,9 +199,11 @@ export function RoomsPage() {
 
   const openCreate = () => {
     if (!defaultAnime) return
-    setAnimeSlug(defaultAnime.slug)
-    setEpisode(firstEpisode(defaultAnime))
-    setName(`${defaultAnime.title} · 一起看`)
+    setForm({
+      animeSlug: defaultAnime.slug,
+      episode: firstEpisode(defaultAnime),
+      name: `${defaultAnime.title} · 一起看`,
+    })
     setOpen(true)
   }
 
@@ -184,9 +215,11 @@ export function RoomsPage() {
   const changeAnime = (slug: string) => {
     const anime = findAnime(slug)
     if (!anime) return
-    setAnimeSlug(anime.slug)
-    setEpisode(firstEpisode(anime))
-    setName(`${anime.title} · 一起看`)
+    setForm({
+      animeSlug: anime.slug,
+      episode: firstEpisode(anime),
+      name: `${anime.title} · 一起看`,
+    })
   }
 
   const createRoom = async () => {
@@ -455,7 +488,9 @@ export function RoomsPage() {
               id="room-episode"
               className="select"
               value={episode}
-              onChange={(event) => setEpisode(Number(event.target.value))}
+              onChange={(event) =>
+                setForm((prev) => ({ ...prev, episode: Number(event.target.value) }))
+              }
             >
               {availableEpisodes.map((item) => (
                 <option key={item.number} value={item.number}>
@@ -472,7 +507,7 @@ export function RoomsPage() {
               className="input"
               maxLength={26}
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
             />
           </div>
         </div>

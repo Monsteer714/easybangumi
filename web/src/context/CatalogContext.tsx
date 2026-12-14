@@ -76,8 +76,12 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     mountedRef.current = true
-    void refresh()
+    let active = true
+    queueMicrotask(() => {
+      if (active) void refresh()
+    })
     return () => {
+      active = false
       mountedRef.current = false
       requestId.current += 1
       abortRef.current?.abort()

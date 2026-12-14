@@ -305,7 +305,7 @@ function isTagSegment(value: string): boolean {
 
 function cleanTitle(raw: string): string {
   let value = raw
-  value = value.replace(/[\[({]([^\])}]{0,80})[\]})]/g, (_full, inner: string) =>
+  value = value.replace(/[[({]([^\])}]{0,80})[\]})]/g, (_full, inner: string) =>
     isTagSegment(inner) ? ' ' : ` ${inner} `,
   )
   value = value.replace(

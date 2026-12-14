@@ -16,6 +16,7 @@ import { SessionGuard } from '../auth/session.guard'
 import { ZodValidationPipe } from '../common/zod-validation.pipe'
 import { AcquisitionsService } from './acquisitions.service'
 import {
+  BatchTasksSchema,
   ConfirmMatchSchema,
   CreateFeedSchema,
   CreateMagnetSchema,
@@ -28,6 +29,7 @@ import {
   TaskIdParamsSchema,
   TaskListQuerySchema,
   UpdateFeedSchema,
+  type BatchTasksInput,
   type BindRssItemInput,
   type ConfirmMatchInput,
   type CreateFeedInput,
@@ -59,6 +61,12 @@ export class AcquisitionsController {
     @Query(new ZodValidationPipe(TaskListQuerySchema)) query: TaskListQuery,
   ) {
     return this.acquisitions.listTasks(query)
+  }
+
+  @Post('tasks/batch')
+  @HttpCode(HttpStatus.OK)
+  batchTasks(@Body(new ZodValidationPipe(BatchTasksSchema)) body: BatchTasksInput) {
+    return this.acquisitions.batchTasks(body)
   }
 
   @Get('tasks/:id')

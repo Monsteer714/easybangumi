@@ -259,6 +259,15 @@ Implemented:
   `NEEDS_REVIEW`, stays in the unfinished view. A segmented control shows both
   counts and defaults to the unfinished view so completed rows do not crowd the
   active queue.
+- `/manage` also has an opt-in batch selection mode. Selection is scoped to the
+  current view: switching views clears it, and each poll prunes tasks that were
+  deleted, completed, or moved out of view. The toolbar exposes only applicable
+  actions from `pause` / `resume` / `start` / `retry` / `delete`; only delete
+  asks for confirmation. Selections above 100 are sent as sequential 100-id
+  chunks to `POST /api/admin/tasks/batch`; partial failures stay selected and
+  are listed in a result modal. The API returns HTTP 200 with per-task results,
+  not a single all-or-nothing status. See
+  [architecture/task-batch-actions.md](./architecture/task-batch-actions.md).
 - `/manage` also polls `GET /api/admin/system/status` for worker heartbeat,
   queue counts, database/Redis latency, timed-out tasks, and downloads with no
   progress. Tasks below 5% progress are marked `STALLED:` after 30 minutes with

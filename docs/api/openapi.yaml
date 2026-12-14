@@ -2739,6 +2739,164 @@ components:
       required:
         - id
         - paused
+    BatchTaskAction:
+      type: string
+      enum:
+        - pause
+        - resume
+        - start
+        - retry
+        - delete
+    BatchTaskErrorCode:
+      type: string
+      enum:
+        - NOT_FOUND
+        - NO_TORRENT
+        - INVALID_STATE
+        - QB_FAILED
+        - INTERNAL
+    BatchTaskResult:
+      type: object
+      properties:
+        id:
+          type: string
+        action:
+          type: string
+          enum:
+            - pause
+            - resume
+            - start
+            - retry
+            - delete
+        ok:
+          type: boolean
+        code:
+          type: string
+          enum:
+            - NOT_FOUND
+            - NO_TORRENT
+            - INVALID_STATE
+            - QB_FAILED
+            - INTERNAL
+        message:
+          type: string
+        paused:
+          type: boolean
+        state:
+          type: string
+          enum:
+            - QUEUED
+            - SCRAPING
+            - DOWNLOADING
+            - IDENTIFYING
+            - TRANSCODING
+            - SEEDING
+            - READY
+            - FAILED
+            - NEEDS_REVIEW
+        deleted:
+          type: boolean
+        alreadyDone:
+          type: boolean
+      required:
+        - id
+        - action
+        - ok
+    BatchTaskResultSet:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+            - pause
+            - resume
+            - start
+            - retry
+            - delete
+        requested:
+          type: integer
+        succeeded:
+          type: integer
+        failed:
+          type: integer
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              action:
+                type: string
+                enum:
+                  - pause
+                  - resume
+                  - start
+                  - retry
+                  - delete
+              ok:
+                type: boolean
+              code:
+                type: string
+                enum:
+                  - NOT_FOUND
+                  - NO_TORRENT
+                  - INVALID_STATE
+                  - QB_FAILED
+                  - INTERNAL
+              message:
+                type: string
+              paused:
+                type: boolean
+              state:
+                type: string
+                enum:
+                  - QUEUED
+                  - SCRAPING
+                  - DOWNLOADING
+                  - IDENTIFYING
+                  - TRANSCODING
+                  - SEEDING
+                  - READY
+                  - FAILED
+                  - NEEDS_REVIEW
+              deleted:
+                type: boolean
+              alreadyDone:
+                type: boolean
+            required:
+              - id
+              - action
+              - ok
+      required:
+        - action
+        - requested
+        - succeeded
+        - failed
+        - results
+    BatchTasksInput:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+            - pause
+            - resume
+            - start
+            - retry
+            - delete
+        ids:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: ^[a-zA-Z0-9_-]+$
+          minItems: 1
+          maxItems: 100
+      required:
+        - action
+        - ids
     CreateMagnetInput:
       type: object
       properties:
@@ -5022,6 +5180,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskList"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Administrator role required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/admin/tasks/batch:
+    post:
+      tags:
+        - admin
+        - acquisitions
+      summary: Run a batch action on download tasks
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchTasksInput"
+      responses:
+        "200":
+          description: Per-task batch results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchTaskResultSet"
         "400":
           description: Invalid request
           content:

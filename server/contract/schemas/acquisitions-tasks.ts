@@ -5,6 +5,10 @@ import type {
   TaskListResult,
   TaskPauseResult,
 } from '../../src/acquisitions/acquisitions.service'
+import type {
+  BatchTaskResult,
+  BatchTaskResultSet,
+} from '../../src/acquisitions/batch-tasks'
 import { TaskMatchSourceSchema, TaskStateSchema, isoDate, responseSchema } from './common'
 
 export const DownloadStateSchema = z.enum([
@@ -99,6 +103,61 @@ export const TaskPauseResultSchema = responseSchema<TaskPauseResult>()(
   }),
 )
 
+export const BatchTaskActionSchema = z.enum([
+  'pause',
+  'resume',
+  'start',
+  'retry',
+  'delete',
+])
+
+export const BatchTaskErrorCodeSchema = z.enum([
+  'NOT_FOUND',
+  'NO_TORRENT',
+  'INVALID_STATE',
+  'QB_FAILED',
+  'INTERNAL',
+])
+
+export const BatchTaskResultSchema = responseSchema<BatchTaskResult>()(
+  z.object({
+    id: z.string(),
+    action: BatchTaskActionSchema,
+    ok: z.boolean(),
+    code: BatchTaskErrorCodeSchema.optional(),
+    message: z.string().optional(),
+    paused: z.boolean().optional(),
+    state: TaskStateSchema.optional(),
+    deleted: z.boolean().optional(),
+    alreadyDone: z.boolean().optional(),
+  }),
+)
+
+export const BatchTaskResultSetSchema = responseSchema<BatchTaskResultSet>()(
+  z.object({
+    action: BatchTaskActionSchema,
+    requested: z.number().int(),
+    succeeded: z.number().int(),
+    failed: z.number().int(),
+    results: z.array(BatchTaskResultSchema),
+  }),
+)
+
+export const BatchTasksInputSchema = z.object({
+  action: BatchTaskActionSchema,
+  ids: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(128)
+        .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid task id'),
+    )
+    .min(1)
+    .max(100),
+})
+
 export const CreateMagnetInputSchema = z.object({
   magnet: z.string(),
   title: z.string().optional(),
@@ -122,6 +181,11 @@ export const acquisitionTaskSchemas = {
   TaskItem: TaskItemSchema,
   TaskList: TaskListSchema,
   TaskPauseResult: TaskPauseResultSchema,
+  BatchTaskAction: BatchTaskActionSchema,
+  BatchTaskErrorCode: BatchTaskErrorCodeSchema,
+  BatchTaskResult: BatchTaskResultSchema,
+  BatchTaskResultSet: BatchTaskResultSetSchema,
+  BatchTasksInput: BatchTasksInputSchema,
   CreateMagnetInput: CreateMagnetInputSchema,
   ConfirmMatchInput: ConfirmMatchInputSchema,
   TaskListQuery: TaskListQuerySchema,

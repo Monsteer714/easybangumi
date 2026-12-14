@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -12,6 +13,8 @@ import {
   FileVideo,
   HardDrive,
   Inbox,
+  ListChecks,
+  Loader2,
   Magnet,
   Pause,
   Pencil,
@@ -33,6 +36,7 @@ import { Footer } from '../components/Footer'
 import { Modal } from '../components/Modal'
 import { ApiError } from '../api/client'
 import {
+  batchTaskAction,
   bindRssItem,
   confirmMatch,
   createFeed,
@@ -57,6 +61,10 @@ import {
 import type {
   ApiAcquisitionStats,
   ApiBangumiSearchItem,
+  ApiBatchTaskAction,
+  ApiBatchTaskErrorCode,
+  ApiBatchTaskResult,
+  ApiBatchTaskResultSet,
   ApiDownloadSummary,
   ApiDownloadTask,
   ApiRssFeed,
@@ -135,6 +143,144 @@ const STALLED_ERROR_PREFIX = 'STALLED: '
 const TASK_CONTROL_OVERRIDE_MS = 30_000
 
 type TaskControlAction = 'pause' | 'resume' | 'start' | 'retry'
+
+const TASK_BATCH_CHUNK_SIZE = 100
+
+const BATCH_ACTION_ORDER: ApiBatchTaskAction[] = [
+  'pause',
+  'resume',
+  'start',
+  'retry',
+  'delete',
+]
+
+const BATCH_ACTION_LABEL: Record<ApiBatchTaskAction, string> = {
+  pause: '暂停',
+  resume: '继续',
+  start: '开始',
+  retry: '重试',
+  delete: '删除',
+}
+
+const BATCH_ACTION_ICON = {
+  pause: Pause,
+  resume: Play,
+  start: Play,
+  retry: RotateCcw,
+  delete: Trash2,
+}
+
+const BATCH_ACTION_DONE: Record<ApiBatchTaskAction, string> = {
+  pause: '已暂停',
+  resume: '已继续',
+  start: '已开始',
+  retry: '已重新入队',
+  delete: '已删除',
+}
+
+const BATCH_ERROR_LABEL: Record<ApiBatchTaskErrorCode, string> = {
+  NOT_FOUND: '任务不存在或已被删除',
+  NO_TORRENT: '没有关联的 qBittorrent 种子',
+  INVALID_STATE: '当前状态不支持该操作',
+  QB_FAILED: 'qBittorrent 操作失败',
+  INTERNAL: '服务器内部错误',
+}
+
+interface BatchFailureItem {
+  id: string
+  title: string
+  code: ApiBatchTaskErrorCode | null
+  message: string
+}
+
+interface BatchFailureReport {
+  action: ApiBatchTaskAction
+  total: number
+  failures: BatchFailureItem[]
+}
+
+function isTaskPaused(task: DownloadTask): boolean {
+  return task.downloadState
+    ? task.downloadState === 'paused'
+    : Boolean(task.paused) && task.state === 'downloading'
+}
+
+function hasTaskTorrent(task: DownloadTask): boolean {
+  return Boolean(task.torrentState) && !task.downloadStale
+}
+
+function batchActionApplies(task: DownloadTask, action: ApiBatchTaskAction): boolean {
+  if (action === 'delete') return true
+  if (action === 'retry') return task.state === 'failed' || task.state === 'needs_review'
+  if (action === 'start') return Boolean(task.canStart)
+  if (action === 'pause') return hasTaskTorrent(task) && !isTaskPaused(task)
+  return isTaskPaused(task)
+}
+
+function batchFailureMessage(result: ApiBatchTaskResult): string {
+  if (result.message?.trim()) return result.message.trim()
+  if (result.code) return BATCH_ERROR_LABEL[result.code]
+  return '操作失败'
+}
+
+function applyDemoBatchAction(
+  tasks: DownloadTask[],
+  action: ApiBatchTaskAction,
+  ids: string[],
+): DownloadTask[] {
+  const idSet = new Set(ids)
+  return tasks.flatMap((task) => {
+    if (!idSet.has(task.id)) return [task]
+    if (action === 'delete') return []
+    if (action === 'pause') {
+      return [
+        {
+          ...task,
+          paused: true,
+          downloadState: task.downloadState ? 'paused' : task.downloadState,
+          detail: '已暂停（演示）',
+          speed: undefined,
+          eta: undefined,
+        },
+      ]
+    }
+    if (action === 'resume') {
+      const downloadState: DownloadTask['downloadState'] =
+        task.downloadState === 'paused'
+          ? task.state === 'seeding'
+            ? 'seeding'
+            : task.state === 'downloading'
+              ? 'downloading'
+              : 'queued'
+          : task.downloadState
+      return [
+        {
+          ...task,
+          paused: false,
+          downloadState,
+          detail: '继续下载（演示）',
+        },
+      ]
+    }
+    return [
+      {
+        ...task,
+        state: 'scraping',
+        progress: 0,
+        paused: false,
+        canStart: false,
+        timedOut: false,
+        stalled: false,
+        downloadState: null,
+        torrentState: null,
+        downloadStale: false,
+        speed: undefined,
+        eta: undefined,
+        detail: action === 'retry' ? '已重新入队（演示）' : '已开始，等待 worker（演示）',
+      },
+    ]
+  })
+}
 
 const DEMO_CONTROL_HINT: Record<TaskControlAction, string> = {
   pause: '演示模式：暂停由 worker 模拟',
@@ -350,6 +496,15 @@ export function ManagePage() {
   const [taskDeleteTarget, setTaskDeleteTarget] = useState<DownloadTask | null>(null)
   const [taskDeleteBusy, setTaskDeleteBusy] = useState(false)
   const [taskControlBusy, setTaskControlBusy] = useState<Record<string, boolean>>({})
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set())
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(
+    null,
+  )
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
+  const [batchFailureReport, setBatchFailureReport] = useState<BatchFailureReport | null>(
+    null,
+  )
   const [rssSyncing, setRssSyncing] = useState(false)
   const [bangumiSearchFor, setBangumiSearchFor] = useState<string | null>(null)
   const [bangumiQuery, setBangumiQuery] = useState('')
@@ -371,6 +526,9 @@ export function ManagePage() {
   isAdminRef.current = isAdmin
   const pauseOverrides = useRef<Map<string, TaskPauseOverride>>(new Map())
   const deletedTaskIds = useRef<Set<string>>(new Set())
+  const batchBusyRef = useRef(false)
+  const selectAllRef = useRef<HTMLInputElement | null>(null)
+  const batchBusy = batchProgress !== null
 
   useEffect(() => {
     mountedRef.current = true
@@ -394,6 +552,7 @@ export function ManagePage() {
 
   const refresh = useCallback(async () => {
     if (!mountedRef.current) return
+    if (batchBusyRef.current) return
     if (!isAdminRef.current) {
       setSource(DEMO_MODE ? 'demo' : 'unavailable')
       clearApiData()
@@ -465,13 +624,20 @@ export function ManagePage() {
       return
     }
     void refresh()
-    const interval = window.setInterval(() => void refresh(), 10_000)
+    const interval = window.setInterval(() => {
+      if (!batchBusyRef.current) void refresh()
+    }, 10_000)
     return () => {
       window.clearInterval(interval)
       requestId.current += 1
       requestRef.current?.abort()
     }
   }, [isAdmin, refresh, clearApiData])
+
+  useEffect(() => {
+    setSelectedTaskIds(new Set())
+    setBatchDeleteOpen(false)
+  }, [source])
 
   useEffect(() => {
     if (!DEMO_MODE || source === 'api') return
@@ -543,6 +709,43 @@ export function ManagePage() {
         : taskQueueView === 'ingested'
           ? { title: '暂无已入库任务', detail: '转码完成并入库后会出现在这里。' }
           : { title: '暂无未完成任务', detail: '所有任务都已完成入库。' }
+  const visibleTaskIds = visibleTasks.map((task) => task.id)
+  const visibleTaskIdsKey = visibleTaskIds.join('\n')
+  const visibleIdSet = new Set(visibleTaskIds)
+  const selectedVisibleTasks = visibleTasks.filter((task) => selectedTaskIds.has(task.id))
+  const selectedCount = selectedVisibleTasks.length
+  const allVisibleSelected =
+    visibleTasks.length > 0 && selectedCount === visibleTasks.length
+  const someVisibleSelected = selectedCount > 0 && !allVisibleSelected
+  const batchActionOptions = BATCH_ACTION_ORDER.map((action) => ({
+    action,
+    label: BATCH_ACTION_LABEL[action],
+    icon: BATCH_ACTION_ICON[action],
+    count: selectedVisibleTasks.filter((task) => batchActionApplies(task, action)).length,
+  })).filter((option) => option.count > 0)
+
+  useEffect(() => {
+    if (!batchMode) return
+    setSelectedTaskIds((prev) => {
+      let changed = false
+      const next = new Set<string>()
+      for (const id of prev) {
+        if (visibleIdSet.has(id)) {
+          next.add(id)
+        } else {
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [batchMode, visibleTaskIdsKey])
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleSelected
+    }
+  }, [someVisibleSelected, batchMode])
+
   const apiCandidates = apiTasks.filter((task) => task.state === 'NEEDS_REVIEW')
   const candidateTask = apiCandidates[0]
   const candidate: ScrapeCandidate | null =
@@ -1011,6 +1214,7 @@ export function ManagePage() {
       return
     }
     if (taskControlBusy[task.id]) return
+    if (batchBusyRef.current) return
     setTaskControlBusy((prev) => ({ ...prev, [task.id]: true }))
     try {
       if (action === 'pause') {
@@ -1047,6 +1251,217 @@ export function ManagePage() {
         return next
       })
     }
+  }
+
+  const toggleBatchMode = () => {
+    if (batchBusyRef.current) return
+    setBatchMode((prev) => !prev)
+    setSelectedTaskIds(new Set())
+    setBatchDeleteOpen(false)
+  }
+
+  const changeTaskQueueView = (view: TaskQueueView) => {
+    if (view === taskQueueView) return
+    setTaskQueueView(view)
+    setSelectedTaskIds(new Set())
+    setBatchDeleteOpen(false)
+  }
+
+  const toggleTaskSelection = (id: string) => {
+    if (batchBusyRef.current) return
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectAllVisible = () => {
+    if (batchBusyRef.current) return
+    setSelectedTaskIds((prev) => {
+      const allSelected =
+        visibleTaskIds.length > 0 && visibleTaskIds.every((id) => prev.has(id))
+      return allSelected ? new Set() : new Set(visibleTaskIds)
+    })
+  }
+
+  const applyBatchSuccesses = (
+    action: ApiBatchTaskAction,
+    succeeded: Set<string>,
+  ) => {
+    if (succeeded.size === 0) return
+    if (action === 'delete') {
+      for (const id of succeeded) {
+        deletedTaskIds.current.add(id)
+        pauseOverrides.current.delete(id)
+      }
+      setApiTasks((prev) => prev.filter((task) => !succeeded.has(task.id)))
+      return
+    }
+    if (action === 'pause' || action === 'resume') {
+      const paused = action === 'pause'
+      for (const id of succeeded) {
+        pauseOverrides.current.set(id, {
+          paused,
+          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+        })
+      }
+      setApiTasks((prev) =>
+        prev.map((task) => (succeeded.has(task.id) ? { ...task, paused } : task)),
+      )
+      return
+    }
+    setApiTasks((prev) =>
+      prev.map((task) =>
+        succeeded.has(task.id)
+          ? {
+              ...task,
+              state: 'QUEUED' as const,
+              paused: false,
+              progress: 0,
+              error: null,
+              downloadState: null,
+              downloadProgress: null,
+              downloadSpeedBps: null,
+              downloadEtaSec: null,
+              torrentState: null,
+            }
+          : task,
+      ),
+    )
+  }
+
+  const executeBatch = async (action: ApiBatchTaskAction, rawIds: string[]) => {
+    if (batchBusyRef.current) return
+    const ids = Array.from(new Set(rawIds))
+    if (ids.length === 0) return
+    const requestedIdSet = new Set(ids)
+    const titles = new Map(visibleTasks.map((task) => [task.id, task.title] as const))
+
+    batchBusyRef.current = true
+    setBatchFailureReport(null)
+    setBatchDeleteOpen(false)
+    setBatchProgress({ done: 0, total: ids.length })
+
+    if (source !== 'api') {
+      if (!DEMO_MODE) {
+        batchBusyRef.current = false
+        setBatchProgress(null)
+        apiUnavailable()
+        return
+      }
+      setDemoTasks((prev) => applyDemoBatchAction(prev, action, ids))
+      setSelectedTaskIds((prev) => {
+        const next = new Set(prev)
+        for (const id of ids) next.delete(id)
+        return next
+      })
+      batchBusyRef.current = false
+      setBatchProgress(null)
+      toast(
+        `演示模式：${BATCH_ACTION_DONE[action]} ${ids.length} 个任务（仅本地）`,
+        'info',
+      )
+      return
+    }
+
+    requestId.current += 1
+    requestRef.current?.abort()
+
+    const succeededIds = new Set<string>()
+    const failures: BatchFailureItem[] = []
+    let requestFailed = false
+
+    try {
+      for (let offset = 0; offset < ids.length; offset += TASK_BATCH_CHUNK_SIZE) {
+        const chunk = ids.slice(offset, offset + TASK_BATCH_CHUNK_SIZE)
+        const result: ApiBatchTaskResultSet = await batchTaskAction({
+          action,
+          ids: chunk,
+        })
+        if (!mountedRef.current) return
+        const succeededInChunk = new Set<string>()
+        for (const item of result.results) {
+          if (item.ok) {
+            succeededIds.add(item.id)
+            succeededInChunk.add(item.id)
+          } else {
+            failures.push({
+              id: item.id,
+              title: titles.get(item.id) ?? item.id,
+              code: item.code ?? null,
+              message: batchFailureMessage(item),
+            })
+          }
+        }
+        applyBatchSuccesses(action, succeededInChunk)
+        setBatchProgress({
+          done: Math.min(offset + chunk.length, ids.length),
+          total: ids.length,
+        })
+      }
+    } catch (error) {
+      requestFailed = true
+      if (mountedRef.current) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          void refreshAuth()
+        }
+        toast(
+          `批量操作失败：${apiErrorMessage(error)}；部分操作可能已生效`,
+          'info',
+        )
+      }
+    } finally {
+      batchBusyRef.current = false
+      if (mountedRef.current) {
+        setBatchProgress(null)
+        const failureIds = new Set(failures.map((item) => item.id))
+        const processedIds = new Set([...succeededIds, ...failureIds])
+        setSelectedTaskIds((prev) => {
+          const next = new Set<string>()
+          for (const id of prev) {
+            if (!requestedIdSet.has(id)) {
+              next.add(id)
+            } else if (failureIds.has(id)) {
+              next.add(id)
+            } else if (requestFailed && !processedIds.has(id)) {
+              next.add(id)
+            }
+          }
+          return next
+        })
+        if (failures.length > 0) {
+          setBatchFailureReport({ action, total: ids.length, failures })
+        } else if (!requestFailed) {
+          toast(`${BATCH_ACTION_DONE[action]} ${ids.length} 个任务`)
+        }
+        void refresh()
+      }
+    }
+  }
+
+  const handleBatchAction = (action: ApiBatchTaskAction) => {
+    if (batchBusyRef.current || selectedCount === 0) return
+    if (action === 'delete') {
+      setBatchDeleteOpen(true)
+      return
+    }
+    const ids = selectedVisibleTasks
+      .filter((task) => batchActionApplies(task, action))
+      .map((task) => task.id)
+    if (ids.length === 0) return
+    void executeBatch(action, ids)
+  }
+
+  const confirmBatchDelete = () => {
+    if (batchBusyRef.current) return
+    const ids = selectedVisibleTasks.map((task) => task.id)
+    if (ids.length === 0) {
+      setBatchDeleteOpen(false)
+      return
+    }
+    void executeBatch('delete', ids)
   }
 
   const confirmDeleteTask = async () => {
@@ -1472,26 +1887,92 @@ export function ManagePage() {
             <Server size={12} /> {DEMO_MODE ? '4 个 worker · CPU 32%' : 'Worker 队列'}
           </span>
         </div>
-        <div className="task-filter" role="group" aria-label="任务队列筛选">
+        <div className="task-panel__controls">
+          <div className="task-filter" role="group" aria-label="任务队列筛选">
+            <button
+              type="button"
+              className={cx('task-filter__option', taskQueueView === 'pending' && 'is-active')}
+              aria-pressed={taskQueueView === 'pending'}
+              onClick={() => changeTaskQueueView('pending')}
+            >
+              未完成
+              <span className="task-filter__count">{pendingTasks.length}</span>
+            </button>
+            <button
+              type="button"
+              className={cx('task-filter__option', taskQueueView === 'ingested' && 'is-active')}
+              aria-pressed={taskQueueView === 'ingested'}
+              onClick={() => changeTaskQueueView('ingested')}
+            >
+              已入库
+              <span className="task-filter__count">{ingestedTasks.length}</span>
+            </button>
+          </div>
           <button
             type="button"
-            className={cx('task-filter__option', taskQueueView === 'pending' && 'is-active')}
-            aria-pressed={taskQueueView === 'pending'}
-            onClick={() => setTaskQueueView('pending')}
+            className={cx('task-batch-toggle', batchMode && 'is-active')}
+            aria-pressed={batchMode}
+            onClick={toggleBatchMode}
+            disabled={batchBusy}
           >
-            未完成
-            <span className="task-filter__count">{pendingTasks.length}</span>
-          </button>
-          <button
-            type="button"
-            className={cx('task-filter__option', taskQueueView === 'ingested' && 'is-active')}
-            aria-pressed={taskQueueView === 'ingested'}
-            onClick={() => setTaskQueueView('ingested')}
-          >
-            已入库
-            <span className="task-filter__count">{ingestedTasks.length}</span>
+            <ListChecks size={14} />
+            批量选择
           </button>
         </div>
+        {batchMode && (
+          <div className="batch-bar" role="group" aria-label="批量任务操作">
+            <div className="batch-bar__head">
+              <label className="batch-bar__all">
+                <input
+                  ref={selectAllRef}
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                  disabled={batchBusy || visibleTasks.length === 0}
+                />
+                全选当前视图
+              </label>
+              <span className="batch-bar__count" aria-live="polite">
+                已选 {selectedCount} / 共 {visibleTasks.length}
+              </span>
+              {source !== 'api' && DEMO_MODE && (
+                <span className="batch-bar__demo">演示模式：批量操作仅修改本地任务</span>
+              )}
+              {batchBusy && batchProgress && (
+                <span className="batch-bar__progress" role="status" aria-live="polite">
+                  <Loader2 size={13} className="spin" />
+                  处理中 {batchProgress.done} / {batchProgress.total}
+                </span>
+              )}
+            </div>
+            <div className="batch-actions">
+              {batchActionOptions.length === 0 ? (
+                <span className="batch-actions__hint">选择任务后可执行批量操作</span>
+              ) : (
+                batchActionOptions.map((option) => {
+                  const Icon = option.icon
+                  return (
+                    <button
+                      key={option.action}
+                      type="button"
+                      className={cx(
+                        'batch-action',
+                        option.action === 'delete' && 'is-danger',
+                      )}
+                      aria-label={`批量${option.label} ${option.count} 个任务`}
+                      disabled={batchBusy}
+                      onClick={() => handleBatchAction(option.action)}
+                    >
+                      <Icon size={13} />
+                      {option.label}
+                      <span className="batch-action__count">{option.count}</span>
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        )}
         <div className="task-list">
           {visibleTasks.map((task) => {
             const anime = task.animeSlug
@@ -1514,6 +1995,7 @@ export function ManagePage() {
             const canPause = !paused && pausable
             const canResume = paused
             const canStart = !paused && Boolean(task.canStart)
+            const selected = selectedTaskIds.has(task.id)
             const stateLabel = task.timedOut
               ? '超时'
               : task.stalled
@@ -1524,7 +2006,21 @@ export function ManagePage() {
                     ? DOWNLOAD_STATE_LABEL[downloadState]
                     : STATE_LABEL[task.state]
             return (
-              <article key={task.id} className="task-row">
+              <article
+                key={task.id}
+                className={cx('task-row', selected && 'is-selected')}
+              >
+                {batchMode && (
+                  <label className="task-row__checkbox">
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => toggleTaskSelection(task.id)}
+                      disabled={batchBusy}
+                      aria-label={`选择任务：${task.title}`}
+                    />
+                  </label>
+                )}
                 <div className="task-row__cover">
                   {anime ? <img src={anime.cover} alt="" /> : <Magnet size={18} />}
                 </div>
@@ -1585,7 +2081,7 @@ export function ManagePage() {
                         type="button"
                         className="task-row__action"
                         aria-label="继续任务"
-                        disabled={controlBusy}
+                        disabled={controlBusy || batchBusy}
                         onClick={() => void runTaskControl(task, 'resume')}
                       >
                         <Play size={14} />
@@ -1596,7 +2092,7 @@ export function ManagePage() {
                         type="button"
                         className="task-row__action"
                         aria-label="开始任务"
-                        disabled={controlBusy}
+                        disabled={controlBusy || batchBusy}
                         onClick={() => void runTaskControl(task, 'start')}
                       >
                         <Play size={14} />
@@ -1607,7 +2103,7 @@ export function ManagePage() {
                         type="button"
                         className="task-row__action"
                         aria-label="暂停任务"
-                        disabled={controlBusy}
+                        disabled={controlBusy || batchBusy}
                         onClick={() => void runTaskControl(task, 'pause')}
                       >
                         <Pause size={14} />
@@ -1618,7 +2114,7 @@ export function ManagePage() {
                         type="button"
                         className="task-row__action"
                         aria-label="重试任务"
-                        disabled={controlBusy}
+                        disabled={controlBusy || batchBusy}
                         onClick={() => void runTaskControl(task, 'retry')}
                       >
                         <RotateCcw size={14} />
@@ -1628,7 +2124,7 @@ export function ManagePage() {
                       type="button"
                       className="task-row__action is-danger"
                       aria-label="删除任务"
-                      disabled={controlBusy}
+                      disabled={controlBusy || batchBusy}
                       onClick={() => setTaskDeleteTarget(task)}
                     >
                       <Trash2 size={14} />
@@ -2235,6 +2731,91 @@ export function ManagePage() {
             disabled={taskDeleteBusy}
           >
             {taskDeleteBusy ? '删除中…' : '删除任务'}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={batchDeleteOpen}
+        onClose={() => {
+          if (!batchBusy) setBatchDeleteOpen(false)
+        }}
+        title="删除选中的下载任务"
+        width={460}
+      >
+        <div className="batch-confirm">
+          <p className="task-delete-text">
+            即将删除已选的 {selectedCount} 个任务：
+          </p>
+          <ul className="batch-confirm__list">
+            {selectedVisibleTasks.slice(0, 5).map((task) => (
+              <li key={task.id}>{task.title}</li>
+            ))}
+            {selectedCount > 5 && (
+              <li className="batch-confirm__more">…等 {selectedCount} 个任务</li>
+            )}
+          </ul>
+          <p className="batch-confirm__note">
+            从 qBittorrent 移除种子，保留已下载文件，不可撤销。
+          </p>
+        </div>
+        <div className="modal__actions">
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => setBatchDeleteOpen(false)}
+            disabled={batchBusy}
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={confirmBatchDelete}
+            disabled={batchBusy || selectedCount === 0}
+          >
+            {batchBusy ? '删除中…' : '删除任务'}
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(batchFailureReport)}
+        onClose={() => setBatchFailureReport(null)}
+        title="部分任务未完成"
+        subtitle={
+          batchFailureReport
+            ? `${batchFailureReport.failures.length} / ${batchFailureReport.total} 个任务${BATCH_ACTION_LABEL[batchFailureReport.action]}失败`
+            : undefined
+        }
+        width={520}
+      >
+        {batchFailureReport && (
+          <div className="batch-result">
+            <div className="batch-result__summary">
+              <AlertTriangle size={16} />
+              <p>失败任务仍保持选中。成功任务已生效，不会自动重试。</p>
+            </div>
+            <ul className="batch-result__list">
+              {batchFailureReport.failures.map((failure) => (
+                <li key={failure.id}>
+                  <div>
+                    <strong>{failure.title}</strong>
+                    <span>{failure.message}</span>
+                  </div>
+                  <small>{failure.code ?? 'INTERNAL'}</small>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="modal__actions">
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => setBatchFailureReport(null)}
+          >
+            知道了
           </button>
         </div>
       </Modal>

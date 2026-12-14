@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import type { ApiDownloadSummary, ApiDownloadTask, ApiTaskList } from '../api/types'
+import type {
+  ApiBatchTaskResult,
+  ApiBatchTaskResultSet,
+  ApiBatchTasksInput,
+  ApiDownloadSummary,
+  ApiDownloadTask,
+  ApiTaskList,
+} from '../api/types'
 import { ManagePage } from './ManagePage'
 
 const api = vi.hoisted(() => ({
@@ -15,6 +22,7 @@ const api = vi.hoisted(() => ({
   pauseTask: vi.fn(),
   resumeTask: vi.fn(),
   retryTask: vi.fn(),
+  batchTaskAction: vi.fn(),
   createMagnet: vi.fn(),
   createFeed: vi.fn(),
   updateFeed: vi.fn(),
@@ -39,8 +47,14 @@ const contexts = vi.hoisted(() => ({
     refresh: vi.fn(),
   },
   toast: vi.fn(),
+  runtime: { demoMode: false },
 }))
 
+vi.mock('../lib/runtime', () => ({
+  get DEMO_MODE() {
+    return contexts.runtime.demoMode
+  },
+}))
 vi.mock('../api/admin', () => api)
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => contexts.auth,
@@ -112,6 +126,60 @@ function taskList(
   }
 }
 
+function primeApi(items: ApiDownloadTask[]) {
+  api.listTasks.mockReset()
+  api.batchTaskAction.mockReset()
+  api.getAcquisitionStats.mockResolvedValue({
+    total: items.length,
+    byState: {
+      QUEUED: 0,
+      SCRAPING: 0,
+      DOWNLOADING: 0,
+      IDENTIFYING: 0,
+      TRANSCODING: 0,
+      SEEDING: 0,
+      READY: 0,
+      FAILED: 0,
+      NEEDS_REVIEW: 0,
+    },
+    feeds: { total: 0, active: 0 },
+  })
+  api.getSystemStatus.mockResolvedValue(null)
+  api.listFeeds.mockResolvedValue([])
+  api.listRssItems.mockResolvedValue({
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 20,
+    totalPages: 0,
+  })
+  api.listTasks.mockResolvedValue(taskList(items))
+}
+
+function batchResult(
+  action: ApiBatchTaskResultSet['action'],
+  ids: string[],
+  failures: Record<string, string> = {},
+): ApiBatchTaskResultSet {
+  const results: ApiBatchTaskResult[] = ids.map((id) => {
+    if (failures[id]) {
+      return { id, action, ok: false, code: 'QB_FAILED', message: failures[id] }
+    }
+    if (action === 'delete') return { id, action, ok: true, deleted: true }
+    if (action === 'pause') return { id, action, ok: true, paused: true }
+    if (action === 'resume') return { id, action, ok: true, paused: false }
+    return { id, action, ok: true, state: 'QUEUED' }
+  })
+  const failed = results.filter((result) => !result.ok).length
+  return {
+    action,
+    requested: ids.length,
+    succeeded: ids.length - failed,
+    failed,
+    results,
+  }
+}
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -123,6 +191,7 @@ function renderPage() {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
 })
 
 describe('ManagePage download task UI', () => {
@@ -436,5 +505,497 @@ describe('ManagePage download task UI', () => {
     expect(waitingRow).not.toBeNull()
     expect(within(waitingRow as HTMLElement).getByText('下载中')).toBeInTheDocument()
     expect(screen.queryByText('Active Task')).not.toBeInTheDocument()
+  })
+})
+
+describe('ManagePage batch task actions', () => {
+  it('enters and exits batch selection mode with per-row checkboxes', async () => {
+    primeApi([
+      task({ id: 'batch-a', title: 'Batch Task A' }),
+      task({ id: 'batch-b', title: 'Batch Task B' }),
+    ])
+
+    renderPage()
+    expect(await screen.findByText('Batch Task A')).toBeInTheDocument()
+    expect(document.querySelectorAll('.task-row__checkbox')).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+
+    expect(screen.getByRole('group', { name: '批量任务操作' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.task-row__checkbox')).toHaveLength(2)
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Batch Task A' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('已选 0 / 共 2')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+
+    expect(document.querySelectorAll('.task-row__checkbox')).toHaveLength(0)
+    expect(screen.queryByRole('group', { name: '批量任务操作' })).not.toBeInTheDocument()
+  })
+
+  it('selects all visible tasks and shows the indeterminate state', async () => {
+    primeApi([
+      task({ id: 'select-a', title: 'Select Task A' }),
+      task({ id: 'select-b', title: 'Select Task B' }),
+    ])
+
+    renderPage()
+    await screen.findByText('Select Task A')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+
+    const selectAll = screen.getByRole('checkbox', { name: '全选当前视图' })
+    expect(selectAll).not.toBeChecked()
+
+    await userEvent.click(selectAll)
+
+    expect(selectAll).toBeChecked()
+    expect(screen.getByText('已选 2 / 共 2')).toBeInTheDocument()
+
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '选择任务：Select Task A' }),
+    )
+
+    await waitFor(() => expect(selectAll).toBePartiallyChecked())
+    expect(screen.getByText('已选 1 / 共 2')).toBeInTheDocument()
+
+    await userEvent.click(selectAll)
+
+    expect(selectAll).toBeChecked()
+    expect(screen.getByText('已选 2 / 共 2')).toBeInTheDocument()
+  })
+
+  it('clears the selection when switching between pending and ingested views', async () => {
+    primeApi([
+      task({
+        id: 'view-pending',
+        title: 'Pending View Task',
+        downloadState: 'downloading',
+        downloadProgress: 15,
+      }),
+      task({
+        id: 'view-ready',
+        title: 'Ingested View Task',
+        state: 'READY',
+        progress: 100,
+        downloadState: null,
+        torrentState: null,
+      }),
+    ])
+
+    renderPage()
+    await screen.findByText('Pending View Task')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '选择任务：Pending View Task' }),
+    )
+    expect(screen.getByText('已选 1 / 共 1')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /已入库/ }))
+
+    expect(screen.getByText('Ingested View Task')).toBeInTheDocument()
+    expect(screen.getByText('已选 0 / 共 1')).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Ingested View Task' }),
+    ).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: /未完成/ }))
+
+    expect(screen.getByText('Pending View Task')).toBeInTheDocument()
+    expect(screen.getByText('已选 0 / 共 1')).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Pending View Task' }),
+    ).not.toBeChecked()
+  })
+
+  it('shows only applicable batch actions with their counts', async () => {
+    primeApi([
+      task({
+        id: 'running',
+        title: 'Running Torrent',
+        downloadState: 'downloading',
+        downloadProgress: 35,
+        torrentState: 'downloading',
+      }),
+      task({
+        id: 'paused',
+        title: 'Paused Torrent',
+        downloadState: 'paused',
+        downloadProgress: 70,
+        torrentState: 'stoppedDL',
+        paused: true,
+      }),
+      task({
+        id: 'failed',
+        title: 'Failed Task',
+        state: 'FAILED',
+        error: 'ffmpeg failed',
+        progress: 20,
+        downloadState: null,
+        torrentState: null,
+      }),
+      task({
+        id: 'queued',
+        title: 'Queued Task',
+        state: 'QUEUED',
+        progress: 0,
+        downloadState: null,
+        torrentState: null,
+      }),
+    ])
+
+    renderPage()
+    await screen.findByText('Running Torrent')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+
+    expect(screen.getByRole('button', { name: '批量暂停 1 个任务' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '批量继续 1 个任务' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '批量开始 1 个任务' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '批量重试 1 个任务' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '批量删除 4 个任务' })).toBeEnabled()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: '选择任务：Failed Task' }),
+    )
+
+    expect(screen.queryByRole('button', { name: /批量暂停/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /批量继续/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /批量开始/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批量重试 1 个任务' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '批量删除 1 个任务' })).toBeEnabled()
+  })
+
+  it('only confirms batch delete and deletes the selected rows after confirmation', async () => {
+    const tasks = Array.from({ length: 6 }, (_, index) =>
+      task({ id: `delete-${index}`, title: `Delete Task ${index}` }),
+    )
+    primeApi(tasks)
+
+    renderPage()
+    await screen.findByText('Delete Task 0')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('button', { name: '批量删除 6 个任务' }))
+
+    const dialog = await screen.findByRole('dialog', {
+      name: '删除选中的下载任务',
+    })
+    expect(
+      within(dialog).getByText(
+        /从 qBittorrent 移除种子，保留已下载文件，不可撤销/,
+      ),
+    ).toBeInTheDocument()
+    for (let index = 0; index < 5; index += 1) {
+      expect(within(dialog).getByText(`Delete Task ${index}`)).toBeInTheDocument()
+    }
+    expect(within(dialog).queryByText('Delete Task 5')).not.toBeInTheDocument()
+    expect(within(dialog).getByText('…等 6 个任务')).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+
+    expect(screen.queryByRole('dialog', { name: '删除选中的下载任务' })).not.toBeInTheDocument()
+    expect(api.batchTaskAction).not.toHaveBeenCalled()
+
+    await userEvent.click(screen.getByRole('button', { name: '批量删除 6 个任务' }))
+    const confirmDialog = await screen.findByRole('dialog', {
+      name: '删除选中的下载任务',
+    })
+
+    api.batchTaskAction.mockImplementation(
+      async ({ action, ids }: ApiBatchTasksInput) => batchResult(action, ids),
+    )
+    api.listTasks.mockResolvedValue(taskList([]))
+
+    await userEvent.click(
+      within(confirmDialog).getByRole('button', { name: '删除任务' }),
+    )
+
+    await waitFor(() =>
+      expect(api.batchTaskAction).toHaveBeenCalledWith({
+        action: 'delete',
+        ids: tasks.map((item) => item.id),
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Delete Task 0')).not.toBeInTheDocument(),
+    )
+    expect(await screen.findByText('暂无未完成任务')).toBeInTheDocument()
+    expect(screen.getByText('已选 0 / 共 0')).toBeInTheDocument()
+    expect(contexts.toast).toHaveBeenCalledWith('已删除 6 个任务')
+  })
+
+  it('chunks more than 100 ids into sequential batch requests', async () => {
+    const bulkTasks = Array.from({ length: 101 }, (_, index) =>
+      task({ id: `bulk-${index}`, title: `Bulk Task ${index}` }),
+    )
+    primeApi(bulkTasks)
+    const chunkSizes: number[] = []
+    api.batchTaskAction.mockImplementation(
+      async ({ action, ids }: ApiBatchTasksInput) => {
+        chunkSizes.push(ids.length)
+        return batchResult(action, ids)
+      },
+    )
+
+    renderPage()
+    await screen.findByText('Bulk Task 0')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('button', { name: '批量删除 101 个任务' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: '删除选中的下载任务',
+    })
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '删除任务' }),
+    )
+
+    await waitFor(() => expect(api.batchTaskAction).toHaveBeenCalledTimes(2))
+
+    const firstCall = api.batchTaskAction.mock.calls[0][0] as ApiBatchTasksInput
+    const secondCall = api.batchTaskAction.mock.calls[1][0] as ApiBatchTasksInput
+    expect(firstCall.ids).toHaveLength(100)
+    expect(secondCall.ids).toHaveLength(1)
+    expect(firstCall.ids[0]).toBe('bulk-0')
+    expect(secondCall.ids[0]).toBe('bulk-100')
+    expect(chunkSizes).toEqual([100, 1])
+  })
+
+  it('shows partial failures in a result modal and keeps failed rows selected', async () => {
+    const initialTasks = [
+      task({
+        id: 'retry-ok',
+        title: 'Retry OK Task',
+        state: 'FAILED',
+        progress: 30,
+        error: 'initial failure',
+        downloadState: null,
+        torrentState: null,
+      }),
+      task({
+        id: 'retry-bad',
+        title: 'Retry Failed Task',
+        state: 'FAILED',
+        progress: 10,
+        error: 'initial failure',
+        downloadState: null,
+        torrentState: null,
+      }),
+    ]
+    primeApi(initialTasks)
+    api.listTasks
+      .mockResolvedValueOnce(taskList(initialTasks))
+      .mockResolvedValue(
+        taskList([
+          task({
+            id: 'retry-ok',
+            title: 'Retry OK Task',
+            state: 'QUEUED',
+            progress: 0,
+            downloadState: null,
+            torrentState: null,
+          }),
+          initialTasks[1],
+        ]),
+      )
+    api.batchTaskAction.mockImplementation(
+      async ({ action, ids }: ApiBatchTasksInput) =>
+        batchResult(action, ids, { 'retry-bad': 'Could not reset the task' }),
+    )
+
+    renderPage()
+    await screen.findByText('Retry OK Task')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('button', { name: '批量重试 2 个任务' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '部分任务未完成' })
+    expect(within(dialog).getByText('Retry Failed Task')).toBeInTheDocument()
+    expect(within(dialog).getByText('Could not reset the task')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Retry OK Task')).not.toBeInTheDocument()
+    expect(api.batchTaskAction).toHaveBeenCalledWith({
+      action: 'retry',
+      ids: ['retry-ok', 'retry-bad'],
+    })
+
+    await waitFor(() =>
+      expect(screen.getByText('已选 1 / 共 2')).toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Retry Failed Task' }),
+    ).toBeChecked()
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Retry OK Task' }),
+    ).not.toBeChecked()
+  })
+
+  it('prunes selected ids that disappear from the visible view on polling refresh', async () => {
+    const tasks = [
+      task({ id: 'poll-a', title: 'Polling Task A' }),
+      task({ id: 'poll-b', title: 'Polling Task B' }),
+    ]
+    primeApi(tasks)
+    const pollHandlers: Array<() => void> = []
+    const intervalSpy = vi
+      .spyOn(window, 'setInterval')
+      .mockImplementation((handler: TimerHandler, timeout?: number) => {
+        if (timeout === 10_000 && typeof handler === 'function') {
+          pollHandlers.push(handler as () => void)
+        }
+        return 999_999 as unknown as ReturnType<typeof window.setInterval>
+      })
+
+    renderPage()
+    await screen.findByText('Polling Task A')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    expect(screen.getByText('已选 2 / 共 2')).toBeInTheDocument()
+
+    api.listTasks.mockResolvedValue(taskList([tasks[0]]))
+    await act(async () => {
+      pollHandlers[0]?.()
+    })
+
+    await waitFor(() =>
+      expect(screen.getByText('已选 1 / 共 1')).toBeInTheDocument(),
+    )
+    expect(screen.queryByText('Polling Task B')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Polling Task A' }),
+    ).toBeChecked()
+    intervalSpy.mockRestore()
+  })
+
+  it('disables selection and row actions while a batch request is running', async () => {
+    primeApi([
+      task({
+        id: 'busy-pause',
+        title: 'Busy Pause Task',
+        downloadState: 'downloading',
+        downloadProgress: 45,
+        torrentState: 'downloading',
+      }),
+    ])
+    let resolveBatch: (value: ApiBatchTaskResultSet) => void = () => {}
+    api.batchTaskAction.mockImplementation(
+      () =>
+        new Promise<ApiBatchTaskResultSet>((resolve) => {
+          resolveBatch = resolve
+        }),
+    )
+
+    renderPage()
+    await screen.findByText('Busy Pause Task')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('button', { name: '批量暂停 1 个任务' }))
+
+    expect(await screen.findByText('处理中 0 / 1')).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Busy Pause Task' }),
+    ).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '全选当前视图' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '批量暂停 1 个任务' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '暂停任务' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '批量选择' })).toBeDisabled()
+
+    await userEvent.click(screen.getByRole('button', { name: '批量暂停 1 个任务' }))
+    expect(api.batchTaskAction).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveBatch(batchResult('pause', ['busy-pause']))
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByText('处理中 0 / 1')).not.toBeInTheDocument(),
+    )
+    await waitFor(() =>
+      expect(screen.getByText('已选 0 / 共 1')).toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole('checkbox', { name: '选择任务：Busy Pause Task' }),
+    ).toBeEnabled()
+    expect(contexts.toast).toHaveBeenCalledWith('已暂停 1 个任务')
+  })
+
+  it('refreshes and keeps the selection when the batch request fails', async () => {
+    primeApi([
+      task({
+        id: 'error-pause',
+        title: 'Error Pause Task',
+        downloadState: 'downloading',
+        downloadProgress: 25,
+        torrentState: 'downloading',
+      }),
+    ])
+    api.batchTaskAction.mockRejectedValue(new Error('network down'))
+
+    renderPage()
+    await screen.findByText('Error Pause Task')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('button', { name: '批量暂停 1 个任务' }))
+
+    await waitFor(() =>
+      expect(contexts.toast).toHaveBeenCalledWith(
+        expect.stringContaining('部分操作可能已生效'),
+        'info',
+      ),
+    )
+    expect(screen.queryByText(/处理中/)).not.toBeInTheDocument()
+    expect(screen.getByText('已选 1 / 共 1')).toBeInTheDocument()
+    expect(api.listTasks.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('ManagePage demo batch actions', () => {
+  it('applies batch delete to local demo tasks without calling the API', async () => {
+    contexts.runtime.demoMode = true
+    contexts.auth.user = { id: 'demo-user', name: 'Demo', role: 'USER' }
+
+    try {
+      renderPage()
+
+      expect(
+        await screen.findByText('[ANi] 药屋少女的呢喃 第三季 - 10 [1080p]'),
+      ).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+
+      expect(
+        screen.getByText('演示模式：批量操作仅修改本地任务'),
+      ).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+      expect(screen.getByText('已选 2 / 共 2')).toBeInTheDocument()
+
+      await userEvent.click(
+        screen.getByRole('button', { name: '批量删除 2 个任务' }),
+      )
+      const dialog = await screen.findByRole('dialog', {
+        name: '删除选中的下载任务',
+      })
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: '删除任务' }),
+      )
+
+      expect(await screen.findByText('暂无未完成任务')).toBeInTheDocument()
+      expect(screen.getByText('已选 0 / 共 0')).toBeInTheDocument()
+      expect(contexts.toast).toHaveBeenCalledWith(
+        '演示模式：已删除 2 个任务（仅本地）',
+        'info',
+      )
+      expect(api.batchTaskAction).not.toHaveBeenCalled()
+      expect(api.deleteTask).not.toHaveBeenCalled()
+      expect(api.listTasks).not.toHaveBeenCalled()
+
+      await userEvent.click(screen.getByRole('button', { name: /已入库/ }))
+
+      expect(
+        screen.getByText('葬送的芙莉莲 / Sousou no Frieren 全 28 话'),
+      ).toBeInTheDocument()
+    } finally {
+      contexts.runtime.demoMode = false
+      contexts.auth.user = { id: 'u1', name: 'Admin', role: 'ADMIN' }
+    }
   })
 })

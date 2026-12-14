@@ -11,6 +11,7 @@ import type {
   ApiTaskList,
 } from '../api/types'
 import { ManagePage } from './ManagePage'
+import { makeRssFeed } from '../test/factories'
 
 const api = vi.hoisted(() => ({
   listTasks: vi.fn(),
@@ -997,5 +998,82 @@ describe('ManagePage demo batch actions', () => {
       contexts.runtime.demoMode = false
       contexts.auth.user = { id: 'u1', name: 'Admin', role: 'ADMIN' }
     }
+  })
+})
+
+describe('ManagePage RSS feed mapping', () => {
+  it('renders aggregate feeds, masks the token, and shows an unsynced state', async () => {
+    primeApi([])
+    api.listFeeds.mockResolvedValue([
+      makeRssFeed({
+        kind: 'AGGREGATE',
+        lastSyncAt: null,
+        active: true,
+      }),
+    ])
+
+    renderPage()
+
+    const row = (await screen.findByText('Mikan 本季追番')).closest('.rss-row')
+    expect(row).not.toBeNull()
+    expect(
+      within(row as HTMLElement).getByText(
+        'https://mikanani.me/RSS/MyBangumi?token=••••••',
+      ),
+    ).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText(/聚合 · 自动/)).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText('订阅中')).toBeInTheDocument()
+    expect(within(row as HTMLElement).getByText('未同步')).toBeInTheDocument()
+  })
+
+  it('shows single-feed metadata, paused state, and the last error over the sync time', async () => {
+    primeApi([])
+    api.listFeeds.mockResolvedValue([
+      makeRssFeed({
+        name: '单番订阅',
+        kind: 'SINGLE',
+        active: false,
+        lastSyncAt: new Date().toISOString(),
+        lastError: '同步失败：HTTP 502',
+      }),
+    ])
+
+    renderPage()
+
+    expect(await screen.findByText('单番订阅')).toBeInTheDocument()
+    expect(screen.getByText(/单番 · 自动/)).toBeInTheDocument()
+    expect(screen.getByText('已暂停')).toBeInTheDocument()
+    expect(screen.getByText('同步失败：HTTP 502')).toBeInTheDocument()
+  })
+
+  it('pauses an active feed and refreshes the list', async () => {
+    primeApi([])
+    api.listFeeds.mockResolvedValue([makeRssFeed({ active: true })])
+    api.updateFeed.mockResolvedValue(makeRssFeed({ active: false }))
+
+    renderPage()
+    const row = (await screen.findByText('Mikan 本季追番')).closest('.rss-row')
+    expect(row).not.toBeNull()
+
+    await userEvent.click(within(row as HTMLElement).getByRole('button', { name: '暂停' }))
+
+    expect(api.updateFeed).toHaveBeenCalledWith('feed-1', { active: false })
+    expect(contexts.toast).toHaveBeenCalledWith('订阅已暂停')
+    await waitFor(() => expect(api.listFeeds).toHaveBeenCalledTimes(2))
+  })
+
+  it('enables a paused feed', async () => {
+    primeApi([])
+    api.listFeeds.mockResolvedValue([makeRssFeed({ active: false })])
+    api.updateFeed.mockResolvedValue(makeRssFeed({ active: true }))
+
+    renderPage()
+    const row = (await screen.findByText('Mikan 本季追番')).closest('.rss-row')
+    expect(row).not.toBeNull()
+
+    await userEvent.click(within(row as HTMLElement).getByRole('button', { name: '启用' }))
+
+    expect(api.updateFeed).toHaveBeenCalledWith('feed-1', { active: true })
+    expect(contexts.toast).toHaveBeenCalledWith('订阅已启用')
   })
 })

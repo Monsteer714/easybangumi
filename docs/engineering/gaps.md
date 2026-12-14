@@ -15,9 +15,11 @@
 | 检查 | 结果 |
 | --- | --- |
 | `cd server && npm run typecheck` | 通过 |
-| `cd server && npm test` | 32 个测试文件、483 个测试通过 |
+| `cd server && npm test` | 557 个单测通过 |
+| `cd server && npm run test:integration` | 18 个 PG/Redis 集成测试通过 |
 | `cd server && npm run build` | 通过 |
 | `cd web && npm run typecheck` | 通过 |
+| `cd web && npm test` | 11 个测试文件、83 个测试通过 |
 | `cd web && npm run build` | 通过；Vite 提示存在大于 500 kB 的 chunk |
 | `GET /api/health` | `200` |
 | `GET /api/admin/system/status` | DB/Redis 正常，worker 在线，acquisition/transcode 队列 `wait=0` |
@@ -53,9 +55,9 @@
 | --- | --- | --- | --- |
 | 需求与范围 | L2 | L3 | 边界文档清楚，缺少需求到测试的追踪 |
 | 架构与设计 | L2 | L3 | 架构/解析器/API 文档完整，缺少 ADR 和威胁模型 |
-| 后端代码质量 | L2 | L3 | strict TS、483 测试；缺少 lint/coverage/真实依赖集成测试 |
-| 前端代码质量 | L1 | L3 | 只有 typecheck/build；无组件测试、无 Error Boundary |
-| 测试体系 | L1–L2 | L3 | 单元测试强，E2E/集成/前端/可访问性缺失 |
+| 后端代码质量 | L2 | L3 | strict TS、557 单测 + 18 集成测试；缺少 lint/coverage |
+| 前端代码质量 | L2 | L3 | 83 个 Vitest 测试覆盖映射、Context、播放/管理/主要页面；无 E2E、视觉回归、a11y、Error Boundary |
+| 测试体系 | L2 | L3 | 单测/集成/前端组件测试已有；E2E、可访问性、coverage 阈值缺失 |
 | CI/CD | L1 | L3 | 有 PR/push 的 contract/typecheck/test/build；无集成/E2E/发布流水线 |
 | 部署 | L1 | L3 | Compose/Caddy 配置存在，完整运行和 TLS 未验证 |
 | 可观测性 | L1 | L3 | health、status、heartbeat 有；无 metrics/日志聚合/追踪 |
@@ -71,12 +73,13 @@
 
 - **范围边界**：`docs/REQUIREMENTS.md` 明确单档 HLS、字幕简化、不做弹幕等非目标，避免把边界当缺陷。
 - **架构文档**：`docs/ARCHITECTURE.md`、`docs/parser-engine.md`、`docs/frontend-api.md` 覆盖模块、数据模型、API、解析、同步和部署。
-- **后端测试**：32 个 spec 文件、483 个测试；解析器有 golden corpus 和属性测试。
+- **后端测试**：557 个单测 + 18 个 PG/Redis 集成测试；解析器有 golden corpus 和属性测试。
+- **前端测试**：11 个测试文件、83 个 Vitest 测试；覆盖 API 映射、LibraryContext、播放页、管理页和主要页面。
 - **类型安全**：前后端 strict TypeScript，`typecheck` 和 `build` 是明确门槛。
 - **提交审查**：独立 `commit-reviewer` + Git hooks，findings 阻断提交；比一般个人项目严格。
 - **基础安全**：Session/Admin Guard、SSRF 防护、Helmet、SameSite Cookie、Secure Cookie 生产校验、非 root 容器。
 - **基础运维接口**：`/api/health`、`/api/admin/system/status`、worker heartbeat、队列计数、任务停滞/超时计数。
-- **基础 CI**：PR/push 自动执行 OpenAPI 生成物校验、前后端 typecheck、后端测试和 build；`main` 已要求 PR、required checks 和 squash-only 合并；集成/E2E/nightly 尚未加入。
+- **基础 CI**：PR/push 自动执行 OpenAPI 生成物校验、前后端 typecheck、后端单测/集成测试、前端测试和 build；`main` 已要求 PR、required checks 和 squash-only 合并；集成/E2E/nightly 尚未加入。
 - **部署骨架**：多阶段 Dockerfile、Postgres/Redis healthcheck、API healthcheck、Caddy 配置、Prisma migrations。
 
 ## 4. 缺口矩阵
@@ -101,8 +104,8 @@
 
 | ID | 现状（证据） | 缺口/风险 | 影响 | 优先级 | 下一步与验收 |
 | --- | --- | --- | --- | --- | --- |
-| TEST-01 | server 有 483 个测试 | 测试以 mock Prisma/Redis/网络为主 | 真实 SQL、迁移、Redis/BullMQ 行为可能未被覆盖 | P1 | 增加 PostgreSQL/Redis 集成测试套件，使用临时库/容器 |
-| TEST-02 | web 无 test script | 登录、目录、播放、管理页没有组件/单元测试 | 前端回归只能靠手工浏览器检查 | P0 | 引入 Vitest + Testing Library，覆盖关键状态和 API 映射 |
+| TEST-01 | server 有 557 个单测 + 18 个集成测试 | 单测仍以 mock Prisma/Redis/网络为主 | 真实 SQL、迁移、Redis/BullMQ 行为可能未被覆盖 | P1 | 继续扩大 PostgreSQL/Redis 集成覆盖 |
+| TEST-02 | web 有 Vitest + Testing Library，83 个测试 | 测试不覆盖真实浏览器媒体、Socket.IO 和 E2E | 跨页面旅程和真实链路仍靠手工检查 | P1 | 补 Playwright smoke、a11y 和视觉回归 |
 | TEST-03 | 临时 Playwright 脚本在仓库外 | 无提交到仓库的 E2E smoke | 关键用户旅程没有可重复自动验证 | P0 | 提交 Playwright：登录、首页、详情、播放、Review 绑定、任务确认 |
 | TEST-04 | 无 coverage 配置 | 不知道真实覆盖率，也没有阈值 | 测试数量增长但关键路径可能漏测 | P1 | 配置 coverage，先记录基线，再设渐进阈值 |
 | TEST-05 | 无 ESLint/Prettier | 风格和常见错误依赖人/评审 | 评审噪音、易漏掉未使用变量/危险模式 | P1 | 加 ESLint + Prettier，CI 强制 `--check` |
@@ -113,7 +116,7 @@
 
 | ID | 现状（证据） | 缺口/风险 | 影响 | 优先级 | 下一步与验收 |
 | --- | --- | --- | --- | --- | --- |
-| CI-01 | 有 `.github/workflows/ci.yml`：server `openapi:check → prisma generate → typecheck → test → build`，web `api:check → typecheck → build`；`main` 已启用 branch protection、required checks 和 squash-only 合并 | 无 Postgres/Redis 集成测试、Docker build、夜间 external/E2E | 代码和契约回归已自动阻断；环境/真实链路回归仍靠人工 | P1 | 增加集成测试、Docker build、nightly；继续补前端测试和覆盖率 |
+| CI-01 | 有 `.github/workflows/ci.yml`：server `openapi:check → prisma generate → typecheck → test → integration → build`，web `api:check → typecheck → test → build`；`main` 已启用 branch protection、required checks 和 squash-only 合并 | 无 Docker build、夜间 external/E2E | 代码和契约回归已自动阻断；环境/真实链路回归仍靠人工 | P1 | 增加 Docker build、nightly、E2E 和覆盖率 |
 | CI-02 | 只有本地 compose 配置 | 无 staging 环境 | 无法在接近生产的环境做发布前验证 | P0 | 建 staging compose/Caddy，跑完整 smoke 后再发布 |
 | CI-03 | 无镜像构建/扫描流水线 | 镜像是否可复现、是否有漏洞未自动检查 | 供应链风险 | P1 | CI 构建镜像、tag、可选 Trivy/Grype 扫描 |
 | CI-04 | commit 审查是本地 gate | 只覆盖 OpenCode shell 提交，可被 `--no-verify` 或未安装 hooks 的 checkout 绕过 | 不能当作组织级强制审查 | P1 | CI 上补 required checks；理解并记录 gate 边界 |
@@ -175,8 +178,8 @@
    - 验收：CI 中可重复运行，失败附截图/视频
 
 4. **前端测试**
-   - 关键 context/API 映射/播放器状态/管理页表单
-   - 验收：至少覆盖登录、目录加载、播放错误、Review 绑定
+   - 已完成：映射、Context、播放页、管理页和主要页面 smoke
+   - 后续：Playwright 登录/目录/播放错误/Review 绑定
 
 5. **备份与恢复**
    - PostgreSQL 定时 dump、媒体保留策略、恢复演练

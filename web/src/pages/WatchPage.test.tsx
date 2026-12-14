@@ -1,0 +1,361 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ApiPlaybackResponse, ApiSubtitleTrack, ApiUser } from '../api/types'
+import { ApiError } from '../api/client'
+import type { AuthStatus } from '../context/AuthContext'
+import type { ProgressEntry } from '../types'
+import { WatchPage } from './WatchPage'
+import {
+  makeAnime,
+  makeEpisode,
+  makePlaybackReady,
+  makeProgress,
+} from '../test/factories'
+import { deferred } from '../test/deferred'
+
+interface CapturedPlayerProps {
+  src: string
+  startTime?: number
+  subtitles?: ApiSubtitleTrack[]
+  sourceLabel?: string
+  onProgress?: (seconds: number, duration: number) => void
+  onEnded?: () => void
+  onPause?: () => void
+  onSeeked?: (time: number) => void
+}
+
+const playerState = vi.hoisted(() => ({
+  props: null as CapturedPlayerProps | null,
+}))
+
+const playbackApi = vi.hoisted(() => ({
+  getPlaybackByAnimeEpisode: vi.fn(),
+}))
+
+const catalogApi = vi.hoisted(() => ({
+  getAnime: vi.fn(),
+}))
+
+const libraryApi = vi.hoisted(() => ({
+  saveProgress: vi.fn(),
+}))
+
+const auth = vi.hoisted(() => ({
+  status: 'authenticated' as AuthStatus,
+  user: { id: 'u1', username: 'admin', name: 'Admin', role: 'ADMIN' } as ApiUser,
+  refresh: vi.fn(),
+}))
+
+const library = vi.hoisted(() => ({
+  followed: false,
+  progress: null as ProgressEntry | null,
+  watched: false,
+  toggleFollow: vi.fn(() => true),
+  saveProgress: vi.fn(),
+}))
+
+const catalog = vi.hoisted(() => ({
+  items: [] as ReturnType<typeof makeAnime>[],
+}))
+
+const toast = vi.hoisted(() => vi.fn())
+
+vi.mock('../api/playback', () => playbackApi)
+vi.mock('../api/catalog', () => catalogApi)
+vi.mock('../api/library', () => libraryApi)
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    user: auth.status === 'authenticated' ? auth.user : null,
+    status: auth.status,
+    refresh: auth.refresh,
+  }),
+}))
+
+vi.mock('../context/LibraryContext', () => ({
+  useLibrary: () => ({
+    isFollowed: () => library.followed,
+    toggleFollow: library.toggleFollow,
+    saveProgress: library.saveProgress,
+    progressFor: () => library.progress,
+    isEpisodeWatched: () => library.watched,
+  }),
+}))
+
+vi.mock('../context/CatalogContext', () => ({
+  useCatalog: () => ({ items: catalog.items }),
+}))
+
+vi.mock('../context/ToastContext', () => ({
+  useToast: () => ({ toast }),
+}))
+
+vi.mock('../components/player/VideoPlayer', async () => {
+  const React = await import('react')
+  return {
+    VideoPlayer: (props: CapturedPlayerProps) => {
+      playerState.props = props
+      return React.createElement('div', {
+        'data-testid': 'player',
+        'data-src': props.src,
+        'data-start': props.startTime === undefined ? undefined : String(props.startTime),
+        'data-source-label': props.sourceLabel,
+      })
+    },
+  }
+})
+
+function renderWatch(path = '/watch/frieren/1') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/watch/:slug/:ep" element={<WatchPage />} />
+        <Route path="/login" element={<div>login page</div>} />
+        <Route path="/anime/:slug" element={<div>anime page</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+function animeWithEpisodes(count = 12) {
+  return makeAnime({
+    airedEpisodes: count,
+    totalEpisodes: 28,
+    episodes: Array.from({ length: count }, (_, index) =>
+      makeEpisode({ number: index + 1, title: `第 ${index + 1} 话` }),
+    ),
+  })
+}
+
+beforeEach(() => {
+  playbackApi.getPlaybackByAnimeEpisode.mockReset()
+  playbackApi.getPlaybackByAnimeEpisode.mockResolvedValue(makePlaybackReady())
+  catalogApi.getAnime.mockReset()
+  catalogApi.getAnime.mockRejectedValue(new Error('detail unavailable'))
+  libraryApi.saveProgress.mockReset().mockResolvedValue({})
+  auth.status = 'authenticated'
+  auth.user = { id: 'u1', username: 'admin', name: 'Admin', role: 'ADMIN' }
+  auth.refresh.mockReset()
+  library.followed = false
+  library.progress = null
+  library.watched = false
+  library.toggleFollow.mockReset().mockReturnValue(true)
+  library.saveProgress.mockReset()
+  playerState.props = null
+  toast.mockReset()
+  catalog.items = [animeWithEpisodes()]
+})
+
+describe('WatchPage playback source', () => {
+  it('asks anonymous visitors to sign in without requesting playback', async () => {
+    auth.status = 'anonymous'
+
+    renderWatch()
+
+    expect(await screen.findByText('登录后观看')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute(
+      'href',
+      '/login?from=%2Fwatch%2Ffrieren%2F1',
+    )
+    expect(playbackApi.getPlaybackByAnimeEpisode).not.toHaveBeenCalled()
+  })
+
+  it('shows a loading gate while the playback request is pending', async () => {
+    playbackApi.getPlaybackByAnimeEpisode.mockReturnValue(
+      deferred<ApiPlaybackResponse>().promise,
+    )
+
+    renderWatch()
+
+    expect(await screen.findByText('正在读取片源')).toBeInTheDocument()
+  })
+
+  it('passes the HLS source, subtitles, and source label to the player', async () => {
+    const subtitles: ApiSubtitleTrack[] = [
+      { src: 'http://media.local/subtitles/1.vtt', label: '简体中文', lang: 'zh' },
+    ]
+    playbackApi.getPlaybackByAnimeEpisode.mockResolvedValue(
+      makePlaybackReady({ hlsUrl: 'http://media.local/hls.m3u8', subtitles }),
+    )
+
+    renderWatch()
+
+    const player = await screen.findByTestId('player')
+    expect(player).toHaveAttribute('data-src', 'http://media.local/hls.m3u8')
+    expect(player).toHaveAttribute('data-source-label', 'API HLS · 1080P')
+    expect(playerState.props?.subtitles).toEqual(subtitles)
+    expect(playbackApi.getPlaybackByAnimeEpisode).toHaveBeenCalledWith(
+      'frieren',
+      1,
+      expect.anything(),
+    )
+  })
+
+  it('uses a direct source when the API does not provide HLS', async () => {
+    playbackApi.getPlaybackByAnimeEpisode.mockResolvedValue(
+      makePlaybackReady({ hlsUrl: null, directUrl: 'http://media.local/direct.mp4' }),
+    )
+
+    renderWatch()
+
+    const player = await screen.findByTestId('player')
+    expect(player).toHaveAttribute('data-src', 'http://media.local/direct.mp4')
+    expect(player).toHaveAttribute('data-source-label', 'API 直连 · 1080P')
+  })
+
+  it('shows the unavailable gate when a ready response has no usable URL', async () => {
+    playbackApi.getPlaybackByAnimeEpisode.mockResolvedValue(
+      makePlaybackReady({ hlsUrl: null, directUrl: null }),
+    )
+
+    renderWatch()
+
+    expect(await screen.findByText('暂无可播放片源')).toBeInTheDocument()
+    expect(screen.queryByTestId('player')).not.toBeInTheDocument()
+  })
+
+  it('retries a processing source and plays once it becomes ready', async () => {
+    playbackApi.getPlaybackByAnimeEpisode
+      .mockResolvedValueOnce({ ready: false, reason: 'processing' })
+      .mockResolvedValueOnce(makePlaybackReady())
+
+    renderWatch()
+
+    expect(await screen.findByText('这一集正在处理')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '重新检查' }))
+
+    const player = await screen.findByTestId('player')
+    expect(player).toHaveAttribute('data-src', 'http://media.local/hls/frieren/1/master.m3u8')
+    expect(playbackApi.getPlaybackByAnimeEpisode).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows the failed gate when media processing failed', async () => {
+    playbackApi.getPlaybackByAnimeEpisode.mockResolvedValue({
+      ready: false,
+      reason: 'failed',
+      error: 'ffmpeg exited with code 1',
+    })
+
+    renderWatch()
+
+    expect(await screen.findByText('媒体处理失败')).toBeInTheDocument()
+  })
+
+  it('locks an unaired episode without requesting playback', async () => {
+    renderWatch('/watch/frieren/99')
+
+    expect(await screen.findByText('这一话还没有播出')).toBeInTheDocument()
+    expect(playbackApi.getPlaybackByAnimeEpisode).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the session when playback returns 401', async () => {
+    playbackApi.getPlaybackByAnimeEpisode.mockRejectedValue(
+      new ApiError(401, 'unauthorized', null),
+    )
+
+    renderWatch()
+
+    expect(await screen.findByText('暂无可播放片源')).toBeInTheDocument()
+    await waitFor(() => expect(auth.refresh).toHaveBeenCalledTimes(1))
+  })
+
+  it('ignores a stale response after switching episodes', async () => {
+    const first = deferred<ApiPlaybackResponse>()
+    const second = deferred<ApiPlaybackResponse>()
+
+    playbackApi.getPlaybackByAnimeEpisode.mockImplementation(
+      (_slug: string, episode: number) => (episode === 1 ? first.promise : second.promise),
+    )
+
+    renderWatch()
+
+    await userEvent.click(screen.getByRole('link', { name: /02/ }))
+    second.resolve(makePlaybackReady({ hlsUrl: 'http://media.local/hls/2.m3u8' }))
+
+    const player = await screen.findByTestId('player')
+    expect(player).toHaveAttribute('data-src', 'http://media.local/hls/2.m3u8')
+
+    first.resolve(makePlaybackReady({ hlsUrl: 'http://media.local/hls/1.m3u8' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('player')).toHaveAttribute(
+        'data-src',
+        'http://media.local/hls/2.m3u8',
+      ),
+    )
+  })
+
+  it('throttles progress writes but forces the final completed write', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    act(() => {
+      playerState.props?.onProgress?.(20, 1440)
+    })
+
+    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 1, 20, 1440)
+    expect(libraryApi.saveProgress).toHaveBeenCalledWith(
+      'ep-1',
+      {
+        positionSec: 20,
+        durationSec: 1440,
+        completed: false,
+        clientUpdatedAt: expect.any(String),
+      },
+      expect.anything(),
+    )
+
+    act(() => {
+      playerState.props?.onProgress?.(30, 1440)
+    })
+    expect(library.saveProgress).toHaveBeenCalledTimes(2)
+    expect(libraryApi.saveProgress).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      playerState.props?.onEnded?.()
+    })
+    expect(libraryApi.saveProgress).toHaveBeenLastCalledWith(
+      'ep-1',
+      {
+        positionSec: 1440,
+        durationSec: 1440,
+        completed: true,
+        clientUpdatedAt: expect.any(String),
+      },
+      expect.anything(),
+    )
+  })
+
+  it('resumes from saved progress and resets near-complete episodes', async () => {
+    library.progress = makeProgress({ seconds: 100, duration: 1440 })
+
+    const first = renderWatch()
+    expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '100')
+    first.unmount()
+
+    library.progress = makeProgress({ seconds: 1400, duration: 1440 })
+    renderWatch()
+
+    expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '0')
+  })
+
+  it('toggles follow from the episode header', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    await userEvent.click(screen.getByRole('button', { name: '追番' }))
+
+    expect(library.toggleFollow).toHaveBeenCalledWith('frieren')
+    expect(toast).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders the empty detail state when neither catalog nor API has the anime', async () => {
+    catalog.items = []
+    catalogApi.getAnime.mockRejectedValue(new Error('missing'))
+
+    renderWatch('/watch/missing/1')
+
+    expect(await screen.findByText('找不到这部番')).toBeInTheDocument()
+  })
+})

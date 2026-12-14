@@ -120,7 +120,7 @@ PR 描述使用 [.github/pull_request_template.md](./.github/pull_request_templa
 | 改动 | 最低验证 |
 | --- | --- |
 | Server 代码 | `cd server && npm run typecheck && npm test && npm run build` |
-| Web 代码 | `cd web && npm run typecheck && npm run build` |
+| Web 代码 | `cd web && npm run typecheck && npm test && npm run build` |
 | API 契约 / DTO | `cd server && npm run openapi:check`；`cd web && npm run api:check` |
 | 数据库 schema | `cd server && npx prisma validate`；在空库执行 `npm run prisma:deploy`；确认迁移可重复 |
 | 播放 / 媒体 | 浏览器实际播放；HLS/直连请求返回 200；Range 返回 206 |

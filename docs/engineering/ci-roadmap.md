@@ -1,6 +1,6 @@
 # CI 优先级路线
 
-> 更新日期：2026-12-11
+> 更新日期：2026-12-14
 > 关联文档：[工程现状与缺口矩阵](./gaps.md)
 > 标准：以可持续交付为目标的软件工程实践，而不是“本机能跑”。
 
@@ -21,13 +21,15 @@ Server
   npm run prisma:generate
   npm run openapi:check
   npm run typecheck
-  npm test                 # 32 个 spec 文件，483 个测试
+  npm test                 # 557 个单测
+  npm run test:integration # 18 个 PG/Redis 集成测试
   npm run build
 
 Web
   npm ci
   npm run api:check
   npm run typecheck
+  npm test                 # 83 个 Vitest 测试
   npm run build
 ```
 
@@ -37,13 +39,13 @@ Web
 - PR 上并发取消旧 run
 - OpenAPI 生成物和前端生成类型的漂移检查
 - controller 路由覆盖、`$ref` 解析、代表性 payload 解析
-- 后端单测和前后端构建
+- 后端单测/集成测试、前端 Vitest 测试和前后端构建
 - `main` 的 branch protection、required checks、squash-only 合并
 
 关键限制：
 
-- 测试以 mock Prisma/Redis/网络为主，没有真实数据库和队列。
-- 没有前端测试、lint、coverage、E2E、Docker、安全扫描和发布流水线。
+- 前端测试覆盖数据映射、Context、播放页和主要页面，但不覆盖真实浏览器媒体、Socket.IO 和 E2E。
+- 没有 lint、coverage、E2E、Docker、安全扫描和发布流水线。
 
 ## 2. P0 · 让 CI 真正成为门槛
 
@@ -51,7 +53,7 @@ Web
 | --- | --- | --- | --- |
 | P0-1 | 开启 branch protection | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main`；只允许 Squash and merge | Done |
 | P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1) |
-| P0-3 | 前端测试 | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务映射；`web` 有 `npm test` 并进入 CI | Planned |
+| P0-3 | 前端测试 | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI | Done |
 | P0-4 | ESLint / Prettier | 前后端有 lint/format 配置；CI 执行 `lint` 和 `format:check`；失败阻断 | Planned |
 | P0-5 | coverage 基线 | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值 | Planned |
 
@@ -82,18 +84,22 @@ CI 的 `server` job 现在会：
 - 启动 `postgres:16-alpine` 和 `redis:7-alpine` service containers
 - 对空库执行 `prisma migrate deploy`
 - 执行 `prisma migrate diff --exit-code` 检查漂移
-- 运行 15 个集成测试，覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度和系统状态
+- 运行 18 个集成测试，覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度和系统状态
 
 尚未覆盖：catalog/playback/API 级 E2E、RSS 同步幂等、房间/目录级联、BullMQ 重试/保留策略。这些列为后续迭代，不在 Phase 1。
 
 ### P0-3 补充
 
-优先覆盖“API 数据到页面视图”的映射，而不是一开始追求组件覆盖率：
+已完成，当前 `web` 共 11 个测试文件、83 个测试：
 
-- `mapCatalogItems` / `mapAnimeDetail`
-- `LibraryContext` 的合并、乐观更新、回滚
-- `WatchPage` 的 playback 状态机
-- `ManagePage` 的任务/RSS 映射与状态文案
+- `api/client.test.ts`：URL/query、JSON body、204、错误解析、非 JSON
+- `data/apiCatalog.test.ts`：状态枚举、字段回退、seed 合并、占位集数、详情排序/时长/日期
+- `context/LibraryContext.test.tsx`：本地/服务端模式、乐观更新、ID 解析、回滚、401、进度、已看、竞态
+- `pages/WatchPage.test.tsx`：登录/加载/处理中/失败/无片源、HLS/直连、未播出、重试、401、切集竞态、进度上报、续播
+- `pages/ManagePage.test.tsx`：任务状态、删除、批量操作、RSS 映射/token 脱敏/启停
+- `HomePage` / `BrowsePage` / `AnimePage` / `LibraryPage` / `LoginPage` / `NotFoundPage`：页面级 smoke
+
+仍未覆盖：`RoomPage` / `RoomsPage` 的 Socket.IO 同步、`VideoPlayer` 的 HLS/字幕/全屏/PiP、视觉回归和 a11y。这些留给 P1-7 / P2-13 / P2-15。
 
 ## 3. P1 · 真实链路和交付物
 
@@ -124,7 +130,7 @@ PR 层只跑 mock/fixture，保证快和稳定；真实栈 Playwright 放到 P2 
 
 1. **P0-1 branch protection**：先把现有 CI 变成真实门槛。
 2. **P0-2 Postgres/Redis 集成测试**：覆盖最容易被 mock 掩盖的迁移和真实查询问题。
-3. **P0-4 ESLint/Prettier + P0-3 前端测试**：补齐静态质量和前端回归。
+3. **P0-4 ESLint/Prettier**：补齐静态质量门槛。
 4. **P0-5 coverage**：记录基线，不急着提高阈值。
 5. **P1-6 Docker build + P1-9 运行时契约**：验证交付物和真实响应。
 6. **P1-7 Playwright smoke + P1-8 安全扫描**：建立 PR 验收层。

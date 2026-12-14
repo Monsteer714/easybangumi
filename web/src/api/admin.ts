@@ -2,6 +2,8 @@ import { apiFetch } from './client'
 import type {
   ApiAcquisitionStats,
   ApiBangumiSearchResult,
+  ApiBatchTasksInput,
+  ApiBatchTaskResultSet,
   ApiBindRssItemInput,
   ApiCatalogImportResult,
   ApiConfirmMatchInput,
@@ -39,6 +41,17 @@ export function createMagnet(
   signal?: AbortSignal,
 ): Promise<ApiTask> {
   return apiFetch<ApiTask>('/admin/acquisitions', {
+    method: 'POST',
+    json: input,
+    signal,
+  })
+}
+
+export function batchTaskAction(
+  input: ApiBatchTasksInput,
+  signal?: AbortSignal,
+): Promise<ApiBatchTaskResultSet> {
+  return apiFetch<ApiBatchTaskResultSet>('/admin/tasks/batch', {
     method: 'POST',
     json: input,
     signal,

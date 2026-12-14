@@ -1552,6 +1552,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/tasks/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run a batch action on download tasks */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["BatchTasksInput"];
+                };
+            };
+            responses: {
+                /** @description Per-task batch results */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BatchTaskResultSet"];
+                    };
+                };
+                /** @description Invalid request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description Administrator role required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/tasks/{id}": {
         parameters: {
             query?: never;
@@ -4018,6 +4085,50 @@ export interface components {
         TaskPauseResult: {
             id: string;
             paused: boolean;
+        };
+        /** @enum {string} */
+        BatchTaskAction: "pause" | "resume" | "start" | "retry" | "delete";
+        /** @enum {string} */
+        BatchTaskErrorCode: "NOT_FOUND" | "NO_TORRENT" | "INVALID_STATE" | "QB_FAILED" | "INTERNAL";
+        BatchTaskResult: {
+            id: string;
+            /** @enum {string} */
+            action: "pause" | "resume" | "start" | "retry" | "delete";
+            ok: boolean;
+            /** @enum {string} */
+            code?: "NOT_FOUND" | "NO_TORRENT" | "INVALID_STATE" | "QB_FAILED" | "INTERNAL";
+            message?: string;
+            paused?: boolean;
+            /** @enum {string} */
+            state?: "QUEUED" | "SCRAPING" | "DOWNLOADING" | "IDENTIFYING" | "TRANSCODING" | "SEEDING" | "READY" | "FAILED" | "NEEDS_REVIEW";
+            deleted?: boolean;
+            alreadyDone?: boolean;
+        };
+        BatchTaskResultSet: {
+            /** @enum {string} */
+            action: "pause" | "resume" | "start" | "retry" | "delete";
+            requested: number;
+            succeeded: number;
+            failed: number;
+            results: {
+                id: string;
+                /** @enum {string} */
+                action: "pause" | "resume" | "start" | "retry" | "delete";
+                ok: boolean;
+                /** @enum {string} */
+                code?: "NOT_FOUND" | "NO_TORRENT" | "INVALID_STATE" | "QB_FAILED" | "INTERNAL";
+                message?: string;
+                paused?: boolean;
+                /** @enum {string} */
+                state?: "QUEUED" | "SCRAPING" | "DOWNLOADING" | "IDENTIFYING" | "TRANSCODING" | "SEEDING" | "READY" | "FAILED" | "NEEDS_REVIEW";
+                deleted?: boolean;
+                alreadyDone?: boolean;
+            }[];
+        };
+        BatchTasksInput: {
+            /** @enum {string} */
+            action: "pause" | "resume" | "start" | "retry" | "delete";
+            ids: string[];
         };
         CreateMagnetInput: {
             magnet: string;

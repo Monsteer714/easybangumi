@@ -17,10 +17,8 @@ import {
   Users,
 } from 'lucide-react'
 import type { Anime, DanmakuItem } from '../types'
-import type { ApiPlaybackReady } from '../api/types'
 import { ApiError } from '../api/client'
 import { getAnime as fetchAnimeDetail } from '../api/catalog'
-import { getPlaybackByAnimeEpisode } from '../api/playback'
 import { saveProgress as saveProgressApi } from '../api/library'
 import { useCatalog } from '../context/CatalogContext'
 import { mapAnimeDetail } from '../data/apiCatalog'
@@ -29,6 +27,7 @@ import { FRIENDS, mockComments, mockDanmaku } from '../data/mock'
 import { useAuth } from '../context/AuthContext'
 import { useLibrary } from '../context/LibraryContext'
 import { useToast } from '../context/ToastContext'
+import { usePlaybackSource, type PlaybackSourceState } from '../hooks/usePlaybackSource'
 import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoPlayer'
 import { Avatar } from '../components/Avatar'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
@@ -147,60 +146,21 @@ function WatchContent({
   const [extraDanmaku, setExtraDanmaku] = useState<DanmakuItem[]>([])
   const [danmakuText, setDanmakuText] = useState('')
   const [comment, setComment] = useState('')
-  const [playback, setPlayback] = useState<ApiPlaybackReady | null>(null)
-  const [playbackAttempt, setPlaybackAttempt] = useState(0)
-  const [mediaState, setMediaState] = useState<
-    'demo' | 'loading' | 'api' | 'processing' | 'failed' | 'unavailable' | 'auth'
-  >(DEMO_MODE ? 'demo' : 'loading')
   const lastApiSave = useRef(0)
   const userId = user?.id
   const episode = Number.isFinite(episodeNumber)
     ? anime.episodes.find((item) => item.number === episodeNumber)
     : undefined
   const available = episode ? isEpisodeAvailable(anime, episode.number) : false
-
-  useEffect(() => {
-    setPlayback(null)
-    if (!episode || !available) {
-      setMediaState(DEMO_MODE ? 'demo' : 'unavailable')
-      return
-    }
-    if (status === 'loading') {
-      setMediaState('loading')
-      return
-    }
-    if (!userId) {
-      setMediaState(DEMO_MODE ? 'demo' : 'auth')
-      return
-    }
-    let active = true
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 8_000)
-    setMediaState('loading')
-    getPlaybackByAnimeEpisode(anime.slug, episodeNumber, controller.signal)
-      .then((result) => {
-        if (!active) return
-        if (result.ready && (result.hlsUrl || result.directUrl)) {
-          setPlayback(result)
-          setMediaState('api')
-          return
-        }
-        setPlayback(null)
-        setMediaState(result.ready ? 'unavailable' : result.reason)
-      })
-      .catch((error) => {
-        if (!active) return
-        setPlayback(null)
-        setMediaState('unavailable')
-        if (error instanceof ApiError && error.status === 401) void refresh()
-      })
-      .finally(() => window.clearTimeout(timer))
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [anime.slug, episodeNumber, userId, status, refresh, available, playbackAttempt])
+  const { state: mediaState, playback, retry } = usePlaybackSource({
+    slug: anime.slug,
+    episodeNumber,
+    available,
+    authStatus: status,
+    userId,
+    demoMode: DEMO_MODE,
+    refresh,
+  })
 
   const saved = progressFor(anime.slug, episodeNumber)
   const [initialStart, setInitialStart] = useState(0)
@@ -404,7 +364,7 @@ function WatchContent({
             <WatchSourceGate
               state={mediaState}
               loginHref={`/login?from=${encodeURIComponent(`/watch/${anime.slug}/${episode.number}`)}`}
-              onRetry={() => setPlaybackAttempt((value) => value + 1)}
+              onRetry={retry}
             />
           )}
 
@@ -659,21 +619,12 @@ function WatchContent({
   )
 }
 
-type SourceGateState =
-  | 'demo'
-  | 'loading'
-  | 'api'
-  | 'processing'
-  | 'failed'
-  | 'unavailable'
-  | 'auth'
-
 function WatchSourceGate({
   state,
   loginHref,
   onRetry,
 }: {
-  state: SourceGateState
+  state: PlaybackSourceState
   loginHref: string
   onRetry: () => void
 }) {

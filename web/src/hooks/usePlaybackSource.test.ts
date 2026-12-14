@@ -202,9 +202,7 @@ describe('usePlaybackSource', () => {
   it('re-requests the episode on retry', async () => {
     const payload = readyPlayback()
     const processing: ApiPlaybackResponse = { ready: false, reason: 'processing' }
-    api.getPlaybackByAnimeEpisode
-      .mockResolvedValueOnce(processing)
-      .mockResolvedValueOnce(payload)
+    api.getPlaybackByAnimeEpisode.mockResolvedValueOnce(processing).mockResolvedValueOnce(payload)
     const { result } = renderSource(makeInput())
 
     await waitFor(() => expect(result.current.state).toBe('processing'))

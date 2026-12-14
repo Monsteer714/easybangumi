@@ -11,13 +11,7 @@ import type {
 import { QUEUE_NAMES } from '../../src/jobs/contracts'
 import { JobsService } from '../../src/jobs/jobs.service'
 import type { PrismaService } from '../../src/prisma/prisma.service'
-import {
-  createFeed,
-  createPrisma,
-  createRssItem,
-  createTask,
-  resetDatabase,
-} from './helpers'
+import { createFeed, createPrisma, createRssItem, createTask, resetDatabase } from './helpers'
 
 let prisma: PrismaService
 let jobs: JobsService
@@ -66,9 +60,7 @@ function makeAcquisitions() {
     getTorrent: vi.fn(async (hash: string) => makeTorrent(hash, 'downloading')),
     pauseTorrent: vi.fn(async (_hash: string): Promise<void> => undefined),
     resumeTorrent: vi.fn(async (_hash: string): Promise<void> => undefined),
-    deleteTorrent: vi.fn(
-      async (_hash: string, _deleteFiles?: boolean): Promise<void> => undefined,
-    ),
+    deleteTorrent: vi.fn(async (_hash: string, _deleteFiles?: boolean): Promise<void> => undefined),
   }
   const service = new AcquisitionsService(
     prisma,
@@ -157,9 +149,7 @@ describe('Acquisitions batch integration', () => {
     expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith('a'.repeat(40), false)
     expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith('b'.repeat(40), false)
 
-    await expect(
-      prisma.downloadTask.findUnique({ where: { id: deleted.id } }),
-    ).resolves.toBeNull()
+    await expect(prisma.downloadTask.findUnique({ where: { id: deleted.id } })).resolves.toBeNull()
     const ignoredItem = await prisma.rssItem.findUniqueOrThrow({
       where: { id: deletedItem.id },
     })
@@ -167,9 +157,7 @@ describe('Acquisitions batch integration', () => {
     expect(ignoredItem.taskId).toBeNull()
     expect(ignoredItem.error).toBe('Task deleted by admin')
 
-    await expect(
-      prisma.downloadTask.findUnique({ where: { id: kept.id } }),
-    ).resolves.not.toBeNull()
+    await expect(prisma.downloadTask.findUnique({ where: { id: kept.id } })).resolves.not.toBeNull()
     const untouchedItem = await prisma.rssItem.findUniqueOrThrow({
       where: { id: keptItem.id },
     })

@@ -1,4 +1,9 @@
-import { Injectable, UnauthorizedException, type CanActivate, type ExecutionContext } from '@nestjs/common'
+import {
+  Injectable,
+  UnauthorizedException,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common'
 import type { FastifyRequest } from 'fastify'
 import type { AuthUser } from '../common/auth-user'
 import { env } from '../common/env'
@@ -6,7 +11,9 @@ import { AuthService } from './auth.service'
 
 export type AuthenticatedRequest = FastifyRequest & { user?: AuthUser }
 
-export function getSessionToken(request: Pick<FastifyRequest, 'cookies' | 'headers'>): string | null {
+export function getSessionToken(
+  request: Pick<FastifyRequest, 'cookies' | 'headers'>,
+): string | null {
   const parsedCookie = request.cookies?.[env.SESSION_COOKIE]
   if (typeof parsedCookie === 'string' && parsedCookie.length > 0) {
     return parsedCookie

@@ -137,29 +137,29 @@ server/test/integration/*.spec.ts
 
 ## P0 · 必须实现
 
-| # | 链路 | 真实依赖 | 关键断言 |
-| --- | --- | --- | --- |
-| P0-1 | 空库迁移 | PG | `migrate deploy` 成功；`_prisma_migrations` 无失败/回滚记录；关键表可读写 |
-| P0-2 | schema 漂移 | PG | `migrate diff --exit-code` 返回 0 |
-| P0-3 | 并发创建相同 infohash | PG + Redis | 两个 `createMagnet` 并发只产生一行；返回同一任务；固定 job id 只产生一个 job |
-| P0-4 | 删除任务成功 | PG + Redis | 任务删除；关联 `RssItem` 变 `IGNORED` 且 `taskId=null`；waiting acquire/transcode job 移除；取消标记存在 |
-| P0-5 | 删除任务 qB 失败 | PG + Redis | 任务保留；RSS 不变；取消标记被清除 |
-| P0-6 | 僵尸转码回收 | PG | `updatedAt` 超过 6 小时的 `TRANSCODING` 变 `QUEUED`；新鲜任务不变；QUEUED 重新入队 acquire |
-| P0-7 | 陈旧转码 delivery | PG | 任务为 `QUEUED/READY` 时，旧 `processTranscode` 不调用转码、不写状态 |
-| P0-8 | 并发写回转码状态 | PG | 旧转码完成前任务已被新尝试写成 `READY`，旧 `updateMany` 不覆盖 |
-| P0-9 | BullMQ 固定 job id | Redis | 同一 taskId 连续入队两次只有一个 job；job data 正确 |
-| P0-10 | 取消 waiting job + TTL | Redis | `cancelTask` 设置标记、移除 waiting job；TTL 在 10 分钟内；`clearTaskCancellation` 可清除 |
-| P0-11 | 跨连接可见性 | Redis | 连接 A 写取消标记，连接 B 能读到，模拟 API/Worker 两进程 |
+| #     | 链路                   | 真实依赖   | 关键断言                                                                                                 |
+| ----- | ---------------------- | ---------- | -------------------------------------------------------------------------------------------------------- |
+| P0-1  | 空库迁移               | PG         | `migrate deploy` 成功；`_prisma_migrations` 无失败/回滚记录；关键表可读写                                |
+| P0-2  | schema 漂移            | PG         | `migrate diff --exit-code` 返回 0                                                                        |
+| P0-3  | 并发创建相同 infohash  | PG + Redis | 两个 `createMagnet` 并发只产生一行；返回同一任务；固定 job id 只产生一个 job                             |
+| P0-4  | 删除任务成功           | PG + Redis | 任务删除；关联 `RssItem` 变 `IGNORED` 且 `taskId=null`；waiting acquire/transcode job 移除；取消标记存在 |
+| P0-5  | 删除任务 qB 失败       | PG + Redis | 任务保留；RSS 不变；取消标记被清除                                                                       |
+| P0-6  | 僵尸转码回收           | PG         | `updatedAt` 超过 6 小时的 `TRANSCODING` 变 `QUEUED`；新鲜任务不变；QUEUED 重新入队 acquire               |
+| P0-7  | 陈旧转码 delivery      | PG         | 任务为 `QUEUED/READY` 时，旧 `processTranscode` 不调用转码、不写状态                                     |
+| P0-8  | 并发写回转码状态       | PG         | 旧转码完成前任务已被新尝试写成 `READY`，旧 `updateMany` 不覆盖                                           |
+| P0-9  | BullMQ 固定 job id     | Redis      | 同一 taskId 连续入队两次只有一个 job；job data 正确                                                      |
+| P0-10 | 取消 waiting job + TTL | Redis      | `cancelTask` 设置标记、移除 waiting job；TTL 在 10 分钟内；`clearTaskCancellation` 可清除                |
+| P0-11 | 跨连接可见性           | Redis      | 连接 A 写取消标记，连接 B 能读到，模拟 API/Worker 两进程                                                 |
 
 ## P1 · 本 issue 一并实现
 
-| # | 链路 | 真实依赖 | 关键断言 |
-| --- | --- | --- | --- |
-| P1-1 | active job 不被移除 | Redis/BullMQ | active job 仍在；标记存在；Worker 释放后正常完成 |
-| P1-2 | 邀请码并发注册 | PG | 同一邀请码并发注册只成功一个；只创建一个用户；邀请只消费一次 |
-| P1-3 | Session 过期 | PG | 过期 session 被拒绝并删除；有效 session 继续可用 |
-| P1-4 | 观看进度并发/旧写入 | PG | 同一 `(userId, episodeId)` 只有一行；旧 `clientUpdatedAt` 不覆盖新进度 |
-| P1-5 | 系统状态 + 心跳 | PG + Redis | `database.ok` / `redis.ok`；心跳可读；过期/缺失时 Worker 离线 |
+| #    | 链路                | 真实依赖     | 关键断言                                                               |
+| ---- | ------------------- | ------------ | ---------------------------------------------------------------------- |
+| P1-1 | active job 不被移除 | Redis/BullMQ | active job 仍在；标记存在；Worker 释放后正常完成                       |
+| P1-2 | 邀请码并发注册      | PG           | 同一邀请码并发注册只成功一个；只创建一个用户；邀请只消费一次           |
+| P1-3 | Session 过期        | PG           | 过期 session 被拒绝并删除；有效 session 继续可用                       |
+| P1-4 | 观看进度并发/旧写入 | PG           | 同一 `(userId, episodeId)` 只有一行；旧 `clientUpdatedAt` 不覆盖新进度 |
+| P1-5 | 系统状态 + 心跳     | PG + Redis   | `database.ok` / `redis.ok`；心跳可读；过期/缺失时 Worker 离线          |
 
 ## P2 · 后续迭代，不在本 issue
 

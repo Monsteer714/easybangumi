@@ -172,7 +172,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setBuffered(0)
     setPlaying(false)
 
-    const useFallback = () => {
+    const applyFallback = () => {
       if (fallbackHref) {
         if (video.src === fallbackHref) {
           setError(true)
@@ -201,7 +201,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         const { default: HlsPlayer } = await import('hls.js')
         if (cancelled) return
         if (!HlsPlayer.isSupported()) {
-          useFallback()
+          applyFallback()
           return
         }
         hls = new HlsPlayer({ enableWorker: true, maxBufferLength: 40 })
@@ -211,10 +211,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           if (!data.fatal) return
           hls?.destroy()
           hls = null
-          useFallback()
+          applyFallback()
         })
       } catch {
-        if (!cancelled) useFallback()
+        if (!cancelled) applyFallback()
       }
     }
 
@@ -227,7 +227,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeAttribute('src')
       video.load()
     }
-  }, [src, fallbackSrc, retryKey])
+  }, [src, fallbackHref, retryKey])
 
   useEffect(() => {
     const video = videoRef.current
@@ -317,7 +317,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeEventListener('ratechange', onRate)
       video.removeEventListener('error', onError)
     }
-  }, [startTime, fallbackSrc])
+  }, [startTime, fallbackHref])
 
   // Progress can arrive after the media metadata (hard reload + auth bootstrap).
   // Apply the first non-zero resume value once, without resetting a video that
@@ -344,36 +344,15 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [startTime])
 
   useEffect(() => {
-    if (
-      focusWithin ||
-      !started ||
-      settingsOpen ||
-      seeking ||
-      ended ||
-      error ||
-      waiting
-    ) {
+    if (focusWithin || !started || settingsOpen || seeking || ended || error || waiting) {
       setControlsVisible(true)
       return
     }
     // Paused controls linger briefly so pausing still shows the center play
     // affordance, then both hide after two seconds of inactivity.
-    const timer = window.setTimeout(
-      () => setControlsVisible(false),
-      playing ? 2700 : 2000,
-    )
+    const timer = window.setTimeout(() => setControlsVisible(false), playing ? 2700 : 2000)
     return () => window.clearTimeout(timer)
-  }, [
-    activity,
-    ended,
-    error,
-    focusWithin,
-    playing,
-    seeking,
-    settingsOpen,
-    started,
-    waiting,
-  ])
+  }, [activity, ended, error, focusWithin, playing, seeking, settingsOpen, started, waiting])
 
   useEffect(() => {
     setSelectedSubtitle((current) => {
@@ -520,12 +499,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       resetRateBoost()
     }
     // toggleFullscreen 读取的都是 ref，不需要额外依赖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
+    const video = videoRef.current
     return () => {
-      const video = videoRef.current
       if (video && video.currentTime > 3) {
         handlers.current.onProgress?.(video.currentTime, video.duration)
       }
@@ -705,9 +683,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             <Play size={26} fill="currentColor" />
           </span>
           {startTime > 2 && !hideResumeHint && (
-            <span className="player__poster-resume">
-              从 {formatTime(startTime)} 继续播放
-            </span>
+            <span className="player__poster-resume">从 {formatTime(startTime)} 继续播放</span>
           )}
           <span className="player__poster-text">
             <strong>{title}</strong>
@@ -720,7 +696,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         <div className="player__error">
           <strong>片源暂时无法加载</strong>
           <span>检查网络连接，或切换备用片源重试。</span>
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => setRetryKey((k) => k + 1)}>
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            onClick={() => setRetryKey((k) => k + 1)}
+          >
             重新加载
           </button>
         </div>
@@ -734,7 +714,12 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       )}
 
       {showControls && !playbackLocked && started && !playing && !waiting && !ended && !error && (
-        <button type="button" className="player__center-play" onClick={togglePlay} aria-label="播放">
+        <button
+          type="button"
+          className="player__center-play"
+          onClick={togglePlay}
+          aria-label="播放"
+        >
           <Play size={26} fill="currentColor" />
         </button>
       )}
@@ -808,8 +793,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         </div>
 
         <div className="player__control-row">
-          <button type="button" className="player__btn" onClick={togglePlay} disabled={playbackLocked} aria-label={playing ? '暂停' : '播放'}>
-            {playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
+          <button
+            type="button"
+            className="player__btn"
+            onClick={togglePlay}
+            disabled={playbackLocked}
+            aria-label={playing ? '暂停' : '播放'}
+          >
+            {playing ? (
+              <Pause size={19} fill="currentColor" />
+            ) : (
+              <Play size={19} fill="currentColor" />
+            )}
           </button>
           <button
             type="button"
@@ -886,7 +881,13 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           )}
 
           {onNext && (
-            <button type="button" className="player__btn" onClick={onNext} title={nextLabel} aria-label={nextLabel}>
+            <button
+              type="button"
+              className="player__btn"
+              onClick={onNext}
+              title={nextLabel}
+              aria-label={nextLabel}
+            >
               <SkipForward size={18} />
             </button>
           )}

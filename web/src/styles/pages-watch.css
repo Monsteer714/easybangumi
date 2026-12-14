@@ -49,8 +49,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
   grid-template-areas:
-    "main aside"
-    "comments aside";
+    'main aside'
+    'comments aside';
   gap: 16px;
   align-items: start;
 }
@@ -82,8 +82,7 @@
   border-radius: 17px;
   text-align: center;
   background:
-    radial-gradient(circle at 50% 20%, rgba(255, 107, 157, 0.1), transparent 45%),
-    #040508;
+    radial-gradient(circle at 50% 20%, rgba(255, 107, 157, 0.1), transparent 45%), #040508;
 }
 
 .player-gate__icon {
@@ -368,9 +367,9 @@
 .watch-page.is-wide .watch-layout {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    "main"
-    "aside"
-    "comments";
+    'main'
+    'aside'
+    'comments';
   gap: 14px;
 }
 
@@ -378,7 +377,7 @@
   position: static;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  grid-template-areas: "episodes party";
+  grid-template-areas: 'episodes party';
   align-items: start;
   gap: 16px;
 }
@@ -411,16 +410,16 @@
   .watch-page .watch-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "main"
-      "aside"
-      "comments";
+      'main'
+      'aside'
+      'comments';
   }
 
   .watch-page .watch-aside {
     position: static;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
-    grid-template-areas: "episodes party";
+    grid-template-areas: 'episodes party';
     gap: 16px;
   }
 }
@@ -435,9 +434,9 @@
 @media (max-width: 880px) {
   .watch-layout {
     grid-template-areas:
-      "main"
-      "aside"
-      "comments";
+      'main'
+      'aside'
+      'comments';
   }
 
   .player__wide {
@@ -456,8 +455,8 @@
   .watch-page.is-wide .watch-aside {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "episodes"
-      "party";
+      'episodes'
+      'party';
   }
 
   .watch-page.is-wide .watch-eps__list {
@@ -742,12 +741,6 @@
   margin-top: 18px;
 }
 
-
-
-
-
-
-
 .rooms-join {
   display: flex;
   align-items: center;
@@ -789,21 +782,6 @@
 .rooms-join button:hover {
   background: rgba(255, 107, 157, 0.18);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 .rooms-grid {
   display: grid;
@@ -859,15 +837,6 @@
   font-size: 9px;
 }
 
-
-
-
-
-
-
-
-
-
 .field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -894,4 +863,3 @@
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
-

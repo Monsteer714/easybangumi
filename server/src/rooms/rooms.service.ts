@@ -245,7 +245,10 @@ export class RoomsService {
     return this.snapshot(await this.requireRoom(room.id))
   }
 
-  async leave(roomIdOrCode: string, userId: string): Promise<{ roomId: string; userId: string; left: true }> {
+  async leave(
+    roomIdOrCode: string,
+    userId: string,
+  ): Promise<{ roomId: string; userId: string; left: true }> {
     const room = await this.requireRoom(roomIdOrCode)
     await this.prisma.roomMember.deleteMany({
       where: { roomId: room.id, userId },
@@ -420,7 +423,9 @@ export class RoomsService {
   }
 
   private defaultRoomName(episode: { number: number; anime: { titleCn: string } }): string {
-    const number = Number.isInteger(episode.number) ? String(episode.number) : String(episode.number)
+    const number = Number.isInteger(episode.number)
+      ? String(episode.number)
+      : String(episode.number)
     return `${episode.anime.titleCn} · 第 ${number} 话`.slice(0, 80)
   }
 

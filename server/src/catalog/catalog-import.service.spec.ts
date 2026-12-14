@@ -17,22 +17,22 @@ const ANIME = {
   coverPath: '/media/covers/bgm-400602.jpg',
 }
 
-function makeService(options: {
-  alias?: unknown
-  aliases?: unknown[]
-  local?: unknown[]
-  search?: unknown[]
-  subject?: unknown
-  existingAnime?: unknown
-  episode?: unknown
-  anime?: unknown
-} = {}) {
+function makeService(
+  options: {
+    alias?: unknown
+    aliases?: unknown[]
+    local?: unknown[]
+    search?: unknown[]
+    subject?: unknown
+    existingAnime?: unknown
+    episode?: unknown
+    anime?: unknown
+  } = {},
+) {
   const animeUpdates: unknown[] = []
   const prisma = {
     animeAlias: {
-      findMany: vi.fn(async () =>
-        options.aliases ?? (options.alias ? [options.alias] : []),
-      ),
+      findMany: vi.fn(async () => options.aliases ?? (options.alias ? [options.alias] : [])),
       createMany: vi.fn(async () => ({ count: 0 })),
     },
     anime: {

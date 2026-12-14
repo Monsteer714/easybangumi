@@ -1,8 +1,5 @@
 import { normalizeReleaseText } from './normalize'
-import {
-  scanReleaseSegments,
-  type ReleaseSegment,
-} from './segment'
+import { scanReleaseSegments, type ReleaseSegment } from './segment'
 import type { MediaType, ParsedRelease, ReleaseKind } from './types'
 
 const MAX_SCAN_LENGTH = 4096
@@ -21,8 +18,7 @@ const SEASON_EPISODE_WORD_PATTERN =
 const SEASON_EPISODE_DASH_PATTERN =
   /(?<![A-Za-z0-9])Season\s*(\d{1,2})\s*[-–—~:]\s*(?:EP?|E)\s*(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?/i
 const CHINESE_SEASON_PATTERN = /第\s*(\d{1,2})\s*[季期]/i
-const ORDINAL_SEASON_PATTERN =
-  /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+Season(?![A-Za-z0-9])/i
+const ORDINAL_SEASON_PATTERN = /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+Season(?![A-Za-z0-9])/i
 const NAMED_SEASON_PATTERN = /(?<![A-Za-z0-9])Season\s*(\d{1,2})(?![A-Za-z0-9])/i
 const SHORT_SEASON_PATTERN = /(?<![A-Za-z0-9])S(\d{1,2})(?![A-Za-z0-9])/i
 
@@ -31,33 +27,26 @@ const EP_RANGE_PATTERN =
   /(?<![A-Za-z0-9./])(?:EP|E)\s*(\d{1,4}(?:\.\d+)?)\s*[-~–—]\s*(?:EP|E)\s*(\d{1,4}(?:\.\d+)?)(?:\s*v(\d{1,3}))?(?:\s*[话話集])?/i
 const RANGE_PATTERN =
   /(?<![\d./])(?:第\s*)?(\d{1,4}(?:\.\d+)?)\s*[-~–—]\s*(?:第\s*)?(\d{1,4}(?:\.\d+)?)(?:\s*v(\d{1,3}))?(?:\s*[话話集])?/i
-const CHINESE_EPISODE_PATTERN =
-  /第\s*(\d{1,4}(?:\.\d+)?)\s*[话話集](?:\s*v(\d{1,3}))?/i
+const CHINESE_EPISODE_PATTERN = /第\s*(\d{1,4}(?:\.\d+)?)\s*[话話集](?:\s*v(\d{1,3}))?/i
 const EPISODE_TOKEN_PATTERN =
   /(?<![A-Za-z0-9])(?:EP|Episode)\s*[._ -]?\s*(\d{1,4}(?:\.\d+)?)(?:\s*v(\d{1,3}))?(?![A-Za-z0-9])/i
 const STAR_NUMBER_PATTERN = /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?$/i
-const STAR_GROUP_PATTERN = /^\s*([^\[\]()★]{1,60}字幕[组組])\s*★/
-const BRACKET_EPISODE_PATTERN =
-  /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?(?:[_\s-]+(.+))?$/
+const STAR_GROUP_PATTERN = /^\s*([^[\]()★]{1,60}字幕[组組])\s*★/
+const BRACKET_EPISODE_PATTERN = /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?(?:[_\s-]+(.+))?$/
 
-const DATE_PATTERN =
-  /(?<!\d)((?:19|20)\d{2})([-./])(\d{1,2})\2(\d{1,2})(?!\d)/g
+const DATE_PATTERN = /(?<!\d)((?:19|20)\d{2})([-./])(\d{1,2})\2(\d{1,2})(?!\d)/g
 const COMPACT_DATE_PATTERN = /(?<!\d)((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/g
-const SIZE_PATTERN =
-  /(?<![\d.])(\d+(?:\.\d+)?)\s*(GB|GiB|MB|MiB|TB)(?![A-Za-z])/gi
+const SIZE_PATTERN = /(?<![\d.])(\d+(?:\.\d+)?)\s*(GB|GiB|MB|MiB|TB)(?![A-Za-z])/gi
 const RECRUIT_PATTERN = /字幕组招募|字幕組招募|招募|招新/g
 
-const DIMENSION_PATTERN =
-  /(?<![\dA-Za-z])(\d{3,4})\s*[xX×]\s*(\d{3,4})\s*[pP]?(?![\dA-Za-z])/g
+const DIMENSION_PATTERN = /(?<![\dA-Za-z])(\d{3,4})\s*[xX×]\s*(\d{3,4})\s*[pP]?(?![\dA-Za-z])/g
 const PROGRESSIVE_PATTERN = /(?<![\dA-Za-z])(\d{3,4})\s*[pP](?![\dA-Za-z])/g
 const FOUR_K_PATTERN = /(?<![\dA-Za-z])4[kK](?![\dA-Za-z])/g
 const VERSION_PATTERN = /(?<![A-Za-z0-9])v(\d{1,3})(?![A-Za-z0-9])/gi
 const YEAR_PATTERN = /(?<!\d)((?:18|19|20)\d{2})(?!\d)/g
 
-const RESOLUTION_EXACT_PATTERN =
-  /^(?:\d{3,4}[pP]|4[kK]|\d{3,4}\s*[xX×]\s*\d{3,4}\s*[pP]?)$/
-const SXXE_EXACT_PATTERN =
-  /^S\d{1,2}[ ._-]?E\d{1,4}(?:\.\d+)?(?:v\d{1,3})?$/i
+const RESOLUTION_EXACT_PATTERN = /^(?:\d{3,4}[pP]|4[kK]|\d{3,4}\s*[xX×]\s*\d{3,4}\s*[pP]?)$/
+const SXXE_EXACT_PATTERN = /^S\d{1,2}[ ._-]?E\d{1,4}(?:\.\d+)?(?:v\d{1,3})?$/i
 const SEASON_EXACT_PATTERN =
   /^(?:第\s*\d{1,2}\s*[季期]|Season\s*\d{1,2}|\d{1,2}(?:st|nd|rd|th)\s+Season|S\d{1,2})$/i
 const EPISODE_MARKER_EXACT_PATTERN =
@@ -68,12 +57,10 @@ const MEDIA_EXACT_PATTERN =
   /^(?:movie|film|剧场版|劇場版|gekijouban|gekijōban|ova|oad|sp|special|特别篇|特別篇|番外篇|pv|cm|ncop|nced|op|ed)$/i
 const MEDIA_COMPACT_EXACT_PATTERN =
   /^(?:(?:OVA|OAD|SP|PV|CM|NCOP|NCED|OP|ED)\d{1,4}(?:v\d{1,3})?|Special\d{1,4})$/i
-const BATCH_EXACT_PATTERN =
-  /^(?:complete|complete\s+batch|batch|collection|合集|全集|全话|全話)$/i
+const BATCH_EXACT_PATTERN = /^(?:complete|complete\s+batch|batch|collection|合集|全集|全话|全話)$/i
 const SUBTITLE_EXACT_PATTERN =
   /^(?:简繁内封|简繁内嵌|简繁字幕|简繁|繁體中文|繁体中文|简体中文|繁中|简中|内封|内嵌|多语字幕|multiple\s*subtitle|multi-?sub|chs|cht|gb|big5|sc|tc|tcsc|scjp|chs\s*[&+|]\s*cht)$/i
-const CJK_SUBTITLE_TAG_PATTERN =
-  /^[简簡繁日英中字幕体體双雙语語内內封嵌外挂掛多国國]+$/
+const CJK_SUBTITLE_TAG_PATTERN = /^[简簡繁日英中字幕体體双雙语語内內封嵌外挂掛多国國]+$/
 const HASH_EXACT_PATTERN = /^[0-9A-Fa-f]{8,}$/
 const SIZE_EXACT_PATTERN = /^\d+(?:\.\d+)?\s*(?:GB|GiB|MB|MiB|TB)$/i
 const PURE_NUMERIC_PATTERN = /^[\d\s._\-–—~:/]+$/
@@ -272,7 +259,10 @@ interface VisibleText {
 }
 
 function withGlobal(pattern: RegExp): RegExp {
-  return new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`)
+  return new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
+  )
 }
 
 function isValidEpisode(value: number): boolean {
@@ -419,7 +409,7 @@ function mediaFromExact(value: string): MediaType | null {
 
 function cleanTitlePiece(value: string): string {
   return value
-    .replace(/[\[\](){}]/g, ' ')
+    .replace(/[[\](){}]/g, ' ')
     .replace(/_+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s\-–—~:：,，.。;；★|/\\"'“”‘’《》「」『』]+/, '')
@@ -551,7 +541,8 @@ class ReleaseParser {
     const titles = this.extractTitles(fallbackTitle)
     if (!titles) return null
 
-    const mediaType = this.mediaType ?? (this.episode != null || this.episodeEnd != null ? 'episode' : 'unknown')
+    const mediaType =
+      this.mediaType ?? (this.episode != null || this.episodeEnd != null ? 'episode' : 'unknown')
     const releaseKind =
       this.releaseKind === 'single' && this.episodeEnd != null ? 'range' : this.releaseKind
 
@@ -842,12 +833,7 @@ class ReleaseParser {
       const end = Number(match[2])
       if (!isValidEpisode(start) || !isValidEpisode(end) || end <= start) return
       this.consume(match.index, match.index + match[0].length)
-      this.applyRange(
-        start,
-        end,
-        'range',
-        match[3] != null ? Number(match[3]) : undefined,
-      )
+      this.applyRange(start, end, 'range', match[3] != null ? Number(match[3]) : undefined)
     })
 
     this.forEachAvailable(CHINESE_EPISODE_PATTERN, (match) => {
@@ -901,9 +887,10 @@ class ReleaseParser {
     }
 
     const visible = this.visibleText()
-    const cjkMovie = /^\s*(?:剧场版|劇場版)(?=$|[\s\[\]()★:：\-–—~]|[\u3400-\u4dbf\u4e00-\u9fff])|^\s*(?:Gekijouban|Gekijōban)(?=$|[\s\[\]()★:：\-–—~])/i.exec(
-      visible.text,
-    )
+    const cjkMovie =
+      /^\s*(?:剧场版|劇場版)(?=$|[\s[\]()★:：\-–—~]|[\u3400-\u4dbf\u4e00-\u9fff])|^\s*(?:Gekijouban|Gekijōban)(?=$|[\s[\]()★:：\-–—~])/i.exec(
+        visible.text,
+      )
     if (cjkMovie) {
       const marker = cjkMovie[0].trim()
       const markerOffset = cjkMovie[0].indexOf(marker)
@@ -1247,8 +1234,7 @@ class ReleaseParser {
 
   private isInsideEnclosed(start: number, end: number): boolean {
     return this.segments.some(
-      (segment) =>
-        segment.enclosed && segment.innerStart <= start && segment.innerEnd >= end,
+      (segment) => segment.enclosed && segment.innerStart <= start && segment.innerEnd >= end,
     )
   }
 
@@ -1298,7 +1284,7 @@ class ReleaseParser {
 
   private hasTrailingEpisodeAtEnd(): boolean {
     const pattern =
-      /(?:^|[\s._\-–—~])(\d{1,4}(?:\.\d+)?)(?:v\d{1,3})?(?=\s*(?:[\[(][^)\]]*[)\]])*\s*(?:\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts|flv|wmv|rmvb|ogm))?\s*$)/i
+      /(?:^|[\s._\-–—~])(\d{1,4}(?:\.\d+)?)(?:v\d{1,3})?(?=\s*(?:[[(][^)\]]*[)\]])*\s*(?:\.(?:mkv|mp4|avi|mov|webm|m4v|ts|m2ts|flv|wmv|rmvb|ogm))?\s*$)/i
     const match = pattern.exec(this.text)
     return match != null && isValidEpisode(Number(match[1]))
   }
@@ -1307,8 +1293,7 @@ class ReleaseParser {
     if (this.mediaType === 'movie' || this.episode != null) return
 
     const visible = this.visibleText()
-    const pattern =
-      /(?:^|[\s._\-–—~])(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?[^\p{L}\p{N}]*$/u
+    const pattern = /(?:^|[\s._\-–—~])(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?[^\p{L}\p{N}]*$/u
     const match = pattern.exec(visible.text)
     if (!match) return
 
@@ -1351,11 +1336,7 @@ class ReleaseParser {
       for (const piece of splitScriptRuns(part)) {
         const cleaned = cleanTitlePiece(piece)
         if (!cleaned) continue
-        const language = KANA_CHARS.test(cleaned)
-          ? 'ja'
-          : HAN_CHARS.test(cleaned)
-            ? 'zh'
-            : 'en'
+        const language = KANA_CHARS.test(cleaned) ? 'ja' : HAN_CHARS.test(cleaned) ? 'zh' : 'en'
         if (!fields[language].includes(cleaned)) fields[language].push(cleaned)
       }
     }

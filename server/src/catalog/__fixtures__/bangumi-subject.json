@@ -43,10 +43,7 @@
     { "key": "动画制作", "value": "MADHOUSE" },
     {
       "key": "别名",
-      "value": [
-        { "v": "Frieren: Beyond Journey's End" },
-        { "v": "葬送的芙莉莲" }
-      ]
+      "value": [{ "v": "Frieren: Beyond Journey's End" }, { "v": "葬送的芙莉莲" }]
     },
     { "key": "原作", "value": "漫画" }
   ]

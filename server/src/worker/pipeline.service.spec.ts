@@ -51,17 +51,15 @@ function makePipeline(prisma = makePrisma()) {
   }
   const identify = {
     identify: vi.fn(),
-    parseReleaseName: vi.fn(
-      (): ParsedRelease => ({
-        title: '',
-        normalizedTitle: '',
-        season: null,
-        episode: null,
-        resolution: null,
-        group: null,
-        year: null,
-      }),
-    ),
+    parseReleaseName: vi.fn((): ParsedRelease => ({
+      title: '',
+      normalizedTitle: '',
+      season: null,
+      episode: null,
+      resolution: null,
+      group: null,
+      year: null,
+    })),
   }
   const catalog = {
     resolveByTitle: vi.fn(),
@@ -86,8 +84,9 @@ function makePipeline(prisma = makePrisma()) {
       cancelledTaskIds.delete(taskId)
     }),
     isTaskCancelled: vi.fn(async (taskId: string) => cancelledTaskIds.has(taskId)),
-    getCancelledTaskIds: vi.fn(async (taskIds: string[]) =>
-      new Set(taskIds.filter((taskId) => cancelledTaskIds.has(taskId))),
+    getCancelledTaskIds: vi.fn(
+      async (taskIds: string[]) =>
+        new Set(taskIds.filter((taskId) => cancelledTaskIds.has(taskId))),
     ),
   }
   const qbSnapshot = {
@@ -183,9 +182,7 @@ function torrent(overrides: Record<string, unknown> = {}) {
  * tasks on every tick, so a plain findUnique mock is not enough.
  */
 function makeStatefulPipeline(initialTasks: Array<Record<string, unknown>>) {
-  const tasks = new Map(
-    initialTasks.map((task) => [String(task.id), { ...task }]),
-  )
+  const tasks = new Map(initialTasks.map((task) => [String(task.id), { ...task }]))
   const prisma = makePrisma()
   prisma.downloadTask.findUnique.mockImplementation(
     async (args: { where: { id: string } }) => tasks.get(args.where.id) ?? null,
@@ -222,17 +219,12 @@ function makeStatefulPipeline(initialTasks: Array<Record<string, unknown>>) {
   return { ...makePipeline(prisma), tasks }
 }
 
-async function runMonitor(
-  pipeline: PipelineService,
-  ticks = 1,
-  advanceMs = 5_000,
-): Promise<void> {
+async function runMonitor(pipeline: PipelineService, ticks = 1, advanceMs = 5_000): Promise<void> {
   for (let index = 0; index < ticks; index += 1) {
     await pipeline.monitorDownloads()
     if (advanceMs > 0) await vi.advanceTimersByTimeAsync(advanceMs)
   }
 }
-
 
 describe('downloadStallReason', () => {
   const base = {
@@ -251,30 +243,18 @@ describe('downloadStallReason', () => {
   })
 
   it('keeps waiting before the no-seed window', () => {
-    expect(
-      downloadStallReason(base, noSeedMs - 1, noSeedMs, stallMs),
-    ).toBeNull()
+    expect(downloadStallReason(base, noSeedMs - 1, noSeedMs, stallMs)).toBeNull()
   })
 
   it('fails a below-5% torrent with no seeds after the no-seed window', () => {
-    expect(
-      downloadStallReason(
-        { ...base, progress: 0.03 },
-        noSeedMs,
-        noSeedMs,
-        stallMs,
-      ),
-    ).toMatch(/No seeds after 30 minutes \(progress 3%\)/)
+    expect(downloadStallReason({ ...base, progress: 0.03 }, noSeedMs, noSeedMs, stallMs)).toMatch(
+      /No seeds after 30 minutes \(progress 3%\)/,
+    )
   })
 
   it('keeps waiting while data is flowing', () => {
     expect(
-      downloadStallReason(
-        { ...base, dlspeed: 1_024 },
-        60 * 60_000,
-        noSeedMs,
-        stallMs,
-      ),
+      downloadStallReason({ ...base, dlspeed: 1_024 }, 60 * 60_000, noSeedMs, stallMs),
     ).toBeNull()
   })
 
@@ -300,19 +280,16 @@ describe('downloadStallReason', () => {
     ).toMatch(/No progress for 60 minutes \(progress 4%\)/)
   })
 
-  it.each([0.05, 0.08, 0.4])(
-    'never fails a torrent at or above 5%% progress (%s)',
-    (progress) => {
-      expect(
-        downloadStallReason(
-          { ...base, progress, num_seeds: 2, num_complete: 5 },
-          24 * 60 * 60_000,
-          noSeedMs,
-          stallMs,
-        ),
-      ).toBeNull()
-    },
-  )
+  it.each([0.05, 0.08, 0.4])('never fails a torrent at or above 5%% progress (%s)', (progress) => {
+    expect(
+      downloadStallReason(
+        { ...base, progress, num_seeds: 2, num_complete: 5 },
+        24 * 60 * 60_000,
+        noSeedMs,
+        stallMs,
+      ),
+    ).toBeNull()
+  })
 
   it('never aborts a complete torrent', () => {
     expect(
@@ -327,23 +304,13 @@ describe('downloadStallReason', () => {
 
   it('keeps qBittorrent-queued downloads waiting for an active slot', () => {
     expect(
-      downloadStallReason(
-        { ...base, state: 'queuedDL' },
-        60 * 60_000,
-        noSeedMs,
-        stallMs,
-      ),
+      downloadStallReason({ ...base, state: 'queuedDL' }, 60 * 60_000, noSeedMs, stallMs),
     ).toBeNull()
   })
 
   it('keeps qBittorrent checks from being treated as a dead download', () => {
     expect(
-      downloadStallReason(
-        { ...base, state: 'checkingDL' },
-        60 * 60_000,
-        noSeedMs,
-        stallMs,
-      ),
+      downloadStallReason({ ...base, state: 'checkingDL' }, 60 * 60_000, noSeedMs, stallMs),
     ).toBeNull()
   })
 
@@ -351,12 +318,7 @@ describe('downloadStallReason', () => {
     'keeps a user-paused torrent (%s) from being treated as dead',
     (state) => {
       expect(
-        downloadStallReason(
-          { ...base, progress: 0.4, state },
-          60 * 60_000,
-          noSeedMs,
-          stallMs,
-        ),
+        downloadStallReason({ ...base, progress: 0.4, state }, 60 * 60_000, noSeedMs, stallMs),
       ).toBeNull()
     },
   )
@@ -673,10 +635,9 @@ describe('PipelineService', () => {
         eta: 0,
         save_path: dir,
       })
-      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } =
-        makeStatefulPipeline([
-          queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
-        ])
+      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } = makeStatefulPipeline([
+        queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+      ])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([
@@ -737,9 +698,7 @@ describe('PipelineService', () => {
         save_path: dir,
       })
       const { pipeline, prisma, tasks, qbittorrent, identify, catalog, jobs } =
-        makeStatefulPipeline([
-          queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
-        ])
+        makeStatefulPipeline([queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash })])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([
@@ -805,9 +764,7 @@ describe('PipelineService', () => {
         save_path: dir,
       })
       const { pipeline, prisma, tasks, qbittorrent, identify, catalog, jobs } =
-        makeStatefulPipeline([
-          queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
-        ])
+        makeStatefulPipeline([queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash })])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([
@@ -841,9 +798,7 @@ describe('PipelineService', () => {
         state: TaskState.NEEDS_REVIEW,
         needsReview: true,
       })
-      expect(tasks.get('task-1')?.error).toContain(
-        'Episode 24 is outside 冰之城墙 第二季',
-      )
+      expect(tasks.get('task-1')?.error).toContain('Episode 24 is outside 冰之城墙 第二季')
     } finally {
       if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT
       else process.env.DOWNLOAD_ROOT = previousRoot
@@ -866,10 +821,9 @@ describe('PipelineService', () => {
         eta: 0,
         save_path: dir,
       })
-      const { pipeline, tasks, qbittorrent, identify, catalog, jobs } =
-        makeStatefulPipeline([
-          queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
-        ])
+      const { pipeline, tasks, qbittorrent, identify, catalog, jobs } = makeStatefulPipeline([
+        queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+      ])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([
@@ -889,16 +843,14 @@ describe('PipelineService', () => {
         confidence: 0,
         needsReview: true,
       })
-      catalog.resolveByTitle
-        .mockResolvedValueOnce(null)
-        .mockResolvedValue({
-          animeId: 'anime-2',
-          slug: 'bgm-2',
-          titleCn: 'New Anime',
-          confidence: 0.85,
-          imported: true,
-          source: 'bangumi',
-        })
+      catalog.resolveByTitle.mockResolvedValueOnce(null).mockResolvedValue({
+        animeId: 'anime-2',
+        slug: 'bgm-2',
+        titleCn: 'New Anime',
+        confidence: 0.85,
+        imported: true,
+        source: 'bangumi',
+      })
       catalog.ensureEpisode.mockResolvedValue({
         id: 'episode-9',
         number: 1,
@@ -943,16 +895,15 @@ describe('PipelineService', () => {
         eta: 0,
         save_path: dir,
       })
-      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } =
-        makeStatefulPipeline([
-          queuedTask({
-            state: TaskState.DOWNLOADING,
-            infohash: media.hash,
-            matchSource: 'RSS_BOUND',
-            animeId: 'anime-1',
-            episodeId: 'episode-2',
-          }),
-        ])
+      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } = makeStatefulPipeline([
+        queuedTask({
+          state: TaskState.DOWNLOADING,
+          infohash: media.hash,
+          matchSource: 'RSS_BOUND',
+          animeId: 'anime-1',
+          episodeId: 'episode-2',
+        }),
+      ])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([
@@ -1005,16 +956,15 @@ describe('PipelineService', () => {
         eta: 0,
         save_path: dir,
       })
-      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } =
-        makeStatefulPipeline([
-          queuedTask({
-            state: TaskState.DOWNLOADING,
-            infohash: media.hash,
-            matchSource: 'MANUAL',
-            animeId: 'anime-1',
-            episodeId: 'episode-2',
-          }),
-        ])
+      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } = makeStatefulPipeline([
+        queuedTask({
+          state: TaskState.DOWNLOADING,
+          infohash: media.hash,
+          matchSource: 'MANUAL',
+          animeId: 'anime-1',
+          episodeId: 'episode-2',
+        }),
+      ])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([
@@ -1067,17 +1017,16 @@ describe('PipelineService', () => {
         eta: 0,
         save_path: dir,
       })
-      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } =
-        makeStatefulPipeline([
-          queuedTask({
-            state: TaskState.DOWNLOADING,
-            infohash: media.hash,
-            needsReview: true,
-            animeId: 'anime-1',
-            episodeId: 'episode-1',
-            savePath: '/downloads/old.mkv',
-          }),
-        ])
+      const { pipeline, prisma, tasks, qbittorrent, identify, jobs } = makeStatefulPipeline([
+        queuedTask({
+          state: TaskState.DOWNLOADING,
+          infohash: media.hash,
+          needsReview: true,
+          animeId: 'anime-1',
+          episodeId: 'episode-1',
+          savePath: '/downloads/old.mkv',
+        }),
+      ])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.listTorrents.mockResolvedValue([media])
       qbittorrent.getFiles.mockResolvedValue([

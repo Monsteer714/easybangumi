@@ -27,7 +27,12 @@ export function Avatar({
   const initial = name.trim().slice(0, 1).toUpperCase() || '?'
   return (
     <span
-      className={cx('avatar', size === 'sm' && 'avatar--sm', size === 'lg' && 'avatar--lg', className)}
+      className={cx(
+        'avatar',
+        size === 'sm' && 'avatar--sm',
+        size === 'lg' && 'avatar--lg',
+        className,
+      )}
       style={style}
       title={name}
     >

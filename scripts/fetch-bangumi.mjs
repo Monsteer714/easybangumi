@@ -164,8 +164,6 @@ async function download(url, dest) {
   await writeFile(dest, buf)
 }
 
-const pad = (n) => String(n).padStart(2, '0')
-
 function seasonOf(date) {
   const m = Number(date?.slice(5, 7))
   if (!m) return ''
@@ -244,11 +242,14 @@ for (const pick of PICKS) {
     slug: pick.slug,
     title: subject.name_cn || subject.name,
     titleJa: subject.name || '',
-    titleRomaji: (subject.infobox?.find((x) => x.key === '别名')?.value ?? [])
-      .map((v) => (typeof v === 'string' ? v : v.v))
-      .find((v) => /^[A-Za-z]/.test(v)) || '',
+    titleRomaji:
+      (subject.infobox?.find((x) => x.key === '别名')?.value ?? [])
+        .map((v) => (typeof v === 'string' ? v : v.v))
+        .find((v) => /^[A-Za-z]/.test(v)) || '',
     cover: `/covers/${coverName}`,
-    synopsis: String(subject.summary ?? '').replace(/\r\n/g, '\n').trim(),
+    synopsis: String(subject.summary ?? '')
+      .replace(/\r\n/g, '\n')
+      .trim(),
     date,
     year: Number(date.slice(0, 4)) || null,
     season: seasonOf(date),
@@ -273,7 +274,14 @@ for (const pick of PICKS) {
 }
 
 items.sort((a, b) => {
-  const order = ['kusuriya-s3', 'edgerunners-2', 'frieren', 'bocchi-the-rock', 'ao-no-hako-s2', 'dungeon-meshi']
+  const order = [
+    'kusuriya-s3',
+    'edgerunners-2',
+    'frieren',
+    'bocchi-the-rock',
+    'ao-no-hako-s2',
+    'dungeon-meshi',
+  ]
   const ai = order.indexOf(a.slug)
   const bi = order.indexOf(b.slug)
   return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi)

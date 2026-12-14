@@ -22,7 +22,8 @@ export function AnimeCard({
   const ratio =
     entry?.status === 'done' ? 100 : progress ? percent(progress.seconds, progress.duration) : 0
 
-  const badge = anime.status === 'airing' ? `更新 ${anime.airedEpisodes}` : `全 ${anime.totalEpisodes} 话`
+  const badge =
+    anime.status === 'airing' ? `更新 ${anime.airedEpisodes}` : `全 ${anime.totalEpisodes} 话`
 
   const onFollow = () => {
     const next = toggleFollow(anime.slug)
@@ -35,7 +36,9 @@ export function AnimeCard({
         <Link className="anime-card__hit" to={`/anime/${anime.slug}`} aria-label={anime.title}>
           <img src={anime.cover} alt={anime.title} loading="lazy" />
         </Link>
-        <span className={cx('anime-card__badge', anime.status === 'airing' && 'is-live')}>{badge}</span>
+        <span className={cx('anime-card__badge', anime.status === 'airing' && 'is-live')}>
+          {badge}
+        </span>
         <span className="anime-card__rating">
           <Star size={10} fill="currentColor" />
           {ratingLabel(anime.rating)}

@@ -241,7 +241,6 @@ export function runProcess(command: string, args: string[], timeoutMs: number): 
     const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''
     let settled = false
-    let timer: ReturnType<typeof setTimeout>
 
     const finish = (error?: Error): void => {
       if (settled) return
@@ -251,7 +250,7 @@ export function runProcess(command: string, args: string[], timeoutMs: number): 
       else resolvePromise()
     }
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL')
       } catch {
@@ -274,7 +273,9 @@ export function runProcess(command: string, args: string[], timeoutMs: number): 
         return
       }
       const detail = stderr.trim()
-      finish(new Error(`${command} exited with code ${code ?? 'null'}${detail ? `: ${detail}` : ''}`))
+      finish(
+        new Error(`${command} exited with code ${code ?? 'null'}${detail ? `: ${detail}` : ''}`),
+      )
     })
   })
 }
@@ -373,7 +374,10 @@ export class TranscodeService {
       // static file server that may run as a different user.
       await chmod(outputDir, 0o755)
       const masterPath = join(outputDir, 'master.m3u8')
-      await this.runner.runFfmpeg(buildHlsArgs(sourcePath, outputDir, masterPath), TRANSCODE_TIMEOUT_MS)
+      await this.runner.runFfmpeg(
+        buildHlsArgs(sourcePath, outputDir, masterPath),
+        TRANSCODE_TIMEOUT_MS,
+      )
       await access(masterPath)
       const sizeBytes = await directorySize(outputDir)
       await publishDirectory(outputDir, join(hlsRoot, episodeId))

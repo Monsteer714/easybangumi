@@ -95,6 +95,12 @@ const STATE_LABEL: Record<DownloadTask['state'], string> = {
 
 type TaskQueueView = 'pending' | 'ingested'
 
+type ManageSource = 'demo' | 'api' | 'loading' | 'unavailable'
+
+function nowMs(): number {
+  return Date.now()
+}
+
 function isIngestedTask(task: DownloadTask): boolean {
   return task.state === 'seeding' || task.state === 'done'
 }
@@ -146,13 +152,7 @@ type TaskControlAction = 'pause' | 'resume' | 'start' | 'retry'
 
 const TASK_BATCH_CHUNK_SIZE = 100
 
-const BATCH_ACTION_ORDER: ApiBatchTaskAction[] = [
-  'pause',
-  'resume',
-  'start',
-  'retry',
-  'delete',
-]
+const BATCH_ACTION_ORDER: ApiBatchTaskAction[] = ['pause', 'resume', 'start', 'retry', 'delete']
 
 const BATCH_ACTION_LABEL: Record<ApiBatchTaskAction, string> = {
   pause: '暂停',
@@ -298,9 +298,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
   const dbSpeedBps = task.speedBps === null ? null : Number(task.speedBps)
   const error = task.error
   const downloadPhase =
-    task.state === 'QUEUED' ||
-    task.state === 'DOWNLOADING' ||
-    task.state === 'SEEDING'
+    task.state === 'QUEUED' || task.state === 'DOWNLOADING' || task.state === 'SEEDING'
   const downloadStale = downloadPhase && Boolean(task.downloadStale)
   const hasDownloadOverlay = downloadPhase && !downloadStale
   const reportedDownloadState = hasDownloadOverlay ? task.downloadState : null
@@ -313,8 +311,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
           : task.state === 'SEEDING'
             ? 'seeding'
             : 'downloading'
-        : (reportedDownloadState ??
-          (task.state === 'QUEUED' ? 'queued' : null))
+        : (reportedDownloadState ?? (task.state === 'QUEUED' ? 'queued' : null))
   const downloadProgress = hasDownloadOverlay ? task.downloadProgress : null
   const downloadSpeedBps = hasDownloadOverlay ? task.downloadSpeedBps : null
   const downloadEtaSec = hasDownloadOverlay ? task.downloadEtaSec : null
@@ -326,9 +323,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
     (error?.startsWith(TIMEOUT_ERROR_PREFIX) ||
       Boolean(
         error &&
-          /(no seeds|made no progress|did not appear in qbittorrent|timed out after)/i.test(
-            error,
-          ),
+        /(no seeds|made no progress|did not appear in qbittorrent|timed out after)/i.test(error),
       ))
   const detail = stalled
     ? error?.startsWith(STALLED_ERROR_PREFIX)
@@ -338,7 +333,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
       ? error!.slice(TIMEOUT_ERROR_PREFIX.length)
       : paused
         ? '已暂停，点击继续恢复下载'
-        : error ??
+        : (error ??
           (downloadState === 'queued'
             ? task.torrentState
               ? 'qBittorrent 队列等待中'
@@ -355,7 +350,7 @@ function mapApiTask(task: ApiDownloadTask): DownloadTask {
                       ? '入库完成'
                       : task.state === 'SEEDING'
                         ? '已入库，正在做种'
-                        : 'Worker 处理中')
+                        : 'Worker 处理中'))
   const progress = downloadProgress ?? task.progress
   const speedBps = downloadSpeedBps ?? dbSpeedBps
   const etaSec = downloadEtaSec ?? task.etaSec
@@ -429,10 +424,7 @@ function safeBangumiImage(raw: string | null): string | undefined {
   try {
     const url = new URL(raw)
     if (url.protocol !== 'https:') return undefined
-    if (
-      url.hostname !== 'bgm.tv' &&
-      !url.hostname.endsWith('.bgm.tv')
-    ) {
+    if (url.hostname !== 'bgm.tv' && !url.hostname.endsWith('.bgm.tv')) {
       return undefined
     }
     return url.toString()
@@ -448,13 +440,16 @@ function uptimeLabel(seconds: number): string {
 }
 
 export function ManagePage() {
-  const { toast } = useToast()
-  const { user, refresh: refreshAuth } = useAuth()
-  const { items, apiIdFor, refresh: refreshCatalog } = useCatalog()
+  const { user } = useAuth()
   const isAdmin = user?.role === 'ADMIN'
-  const [demoTasks, setDemoTasks] = useState<DownloadTask[]>(() =>
-    DEMO_MODE ? initialTasks : [],
-  )
+  return <ManagePageContent key={isAdmin ? 'admin' : 'guest'} isAdmin={isAdmin} />
+}
+
+function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
+  const { toast } = useToast()
+  const { refresh: refreshAuth } = useAuth()
+  const { items, apiIdFor, refresh: refreshCatalog } = useCatalog()
+  const [demoTasks, setDemoTasks] = useState<DownloadTask[]>(() => (DEMO_MODE ? initialTasks : []))
   const [apiTasks, setApiTasks] = useState<ApiDownloadTask[]>([])
   const [feeds, setFeeds] = useState<FeedView[]>(() => (DEMO_MODE ? demoFeedViews() : []))
   const [stats, setStats] = useState<ApiAcquisitionStats | null>(null)
@@ -466,12 +461,8 @@ export function ManagePage() {
     Record<string, { animeId: string; episode: string }>
   >({})
   const [reviewBusy, setReviewBusy] = useState<string | null>(null)
-  const [reviewRememberOffsets, setReviewRememberOffsets] = useState<
-    Record<string, boolean>
-  >({})
-  const [source, setSource] = useState<'demo' | 'api' | 'loading' | 'unavailable'>(
-    DEMO_MODE ? 'demo' : 'loading',
-  )
+  const [reviewRememberOffsets, setReviewRememberOffsets] = useState<Record<string, boolean>>({})
+  const [source, setSource] = useState<ManageSource>(DEMO_MODE ? 'demo' : 'loading')
   const [magnet, setMagnet] = useState('')
   const [feedName, setFeedName] = useState('')
   const [feedUrl, setFeedUrl] = useState('')
@@ -497,14 +488,17 @@ export function ManagePage() {
   const [taskDeleteBusy, setTaskDeleteBusy] = useState(false)
   const [taskControlBusy, setTaskControlBusy] = useState<Record<string, boolean>>({})
   const [batchMode, setBatchMode] = useState(false)
-  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set())
-  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(
-    null,
-  )
-  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false)
-  const [batchFailureReport, setBatchFailureReport] = useState<BatchFailureReport | null>(
-    null,
-  )
+  const [selectedTaskIdsState, setSelectedTaskIdsState] = useState<{
+    source: ManageSource
+    visibleKey: string
+    ids: Set<string>
+  }>(() => ({ source, visibleKey: '', ids: new Set<string>() }))
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null)
+  const [batchDeleteState, setBatchDeleteState] = useState<{
+    source: ManageSource
+    open: boolean
+  }>(() => ({ source, open: false }))
+  const [batchFailureReport, setBatchFailureReport] = useState<BatchFailureReport | null>(null)
   const [rssSyncing, setRssSyncing] = useState(false)
   const [bangumiSearchFor, setBangumiSearchFor] = useState<string | null>(null)
   const [bangumiQuery, setBangumiQuery] = useState('')
@@ -516,14 +510,10 @@ export function ManagePage() {
   const [demoCandidate, setDemoCandidate] = useState<ScrapeCandidate | null>(
     DEMO_MODE ? (scrapeCandidates[0] ?? null) : null,
   )
-  const [taskReviewAnimeId, setTaskReviewAnimeId] = useState('')
-  const [taskReviewEpisode, setTaskReviewEpisode] = useState('')
   const counter = useRef(0)
   const requestRef = useRef<AbortController | null>(null)
   const requestId = useRef(0)
   const mountedRef = useRef(true)
-  const isAdminRef = useRef(isAdmin)
-  isAdminRef.current = isAdmin
   const pauseOverrides = useRef<Map<string, TaskPauseOverride>>(new Map())
   const deletedTaskIds = useRef<Set<string>>(new Set())
   const batchBusyRef = useRef(false)
@@ -553,11 +543,7 @@ export function ManagePage() {
   const refresh = useCallback(async () => {
     if (!mountedRef.current) return
     if (batchBusyRef.current) return
-    if (!isAdminRef.current) {
-      setSource(DEMO_MODE ? 'demo' : 'unavailable')
-      clearApiData()
-      return
-    }
+    if (!isAdmin) return
     const id = ++requestId.current
     requestRef.current?.abort()
     const controller = new AbortController()
@@ -574,16 +560,15 @@ export function ManagePage() {
         }
         return { items, downloads: first.downloads }
       }
-      const [taskResult, feedResult, statsResult, reviewResult, statusResult] =
-        await Promise.all([
-          loadTasks(),
-          listFeeds(controller.signal),
-          getAcquisitionStats(controller.signal),
-          listRssItems({ state: 'NEEDS_REVIEW', pageSize: 20 }, controller.signal),
-          getSystemStatus(controller.signal).catch(() => null),
-        ])
+      const [taskResult, feedResult, statsResult, reviewResult, statusResult] = await Promise.all([
+        loadTasks(),
+        listFeeds(controller.signal),
+        getAcquisitionStats(controller.signal),
+        listRssItems({ state: 'NEEDS_REVIEW', pageSize: 20 }, controller.signal),
+        getSystemStatus(controller.signal).catch(() => null),
+      ])
       const taskItems = taskResult.items
-      if (!mountedRef.current || id !== requestId.current || !isAdminRef.current) return
+      if (!mountedRef.current || id !== requestId.current || !isAdmin) return
       const now = Date.now()
       setApiTasks(
         taskItems
@@ -615,14 +600,10 @@ export function ManagePage() {
     } finally {
       window.clearTimeout(timer)
     }
-  }, [refreshAuth, clearApiData])
+  }, [refreshAuth, clearApiData, isAdmin])
 
   useEffect(() => {
-    if (!isAdmin) {
-      setSource(DEMO_MODE ? 'demo' : 'unavailable')
-      clearApiData()
-      return
-    }
+    if (!isAdmin) return
     void refresh()
     const interval = window.setInterval(() => {
       if (!batchBusyRef.current) void refresh()
@@ -632,12 +613,7 @@ export function ManagePage() {
       requestId.current += 1
       requestRef.current?.abort()
     }
-  }, [isAdmin, refresh, clearApiData])
-
-  useEffect(() => {
-    setSelectedTaskIds(new Set())
-    setBatchDeleteOpen(false)
-  }, [source])
+  }, [isAdmin, refresh])
 
   useEffect(() => {
     if (!DEMO_MODE || source === 'api') return
@@ -712,10 +688,36 @@ export function ManagePage() {
   const visibleTaskIds = visibleTasks.map((task) => task.id)
   const visibleTaskIdsKey = visibleTaskIds.join('\n')
   const visibleIdSet = new Set(visibleTaskIds)
+  if (selectedTaskIdsState.source !== source) {
+    setSelectedTaskIdsState({ source, visibleKey: visibleTaskIdsKey, ids: new Set<string>() })
+  } else if (selectedTaskIdsState.visibleKey !== visibleTaskIdsKey) {
+    setSelectedTaskIdsState({
+      source,
+      visibleKey: visibleTaskIdsKey,
+      ids: new Set([...selectedTaskIdsState.ids].filter((id) => visibleIdSet.has(id))),
+    })
+  }
+  if (batchDeleteState.source !== source) {
+    setBatchDeleteState({ source, open: false })
+  }
+  const selectedTaskIds = selectedTaskIdsState.ids
+  const batchDeleteOpen = batchDeleteState.source === source && batchDeleteState.open
+  const setSelectedTaskIds = (update: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+    setSelectedTaskIdsState((prev) => {
+      const baseIds =
+        prev.source === source && prev.visibleKey === visibleTaskIdsKey
+          ? prev.ids
+          : new Set<string>()
+      const nextIds = typeof update === 'function' ? update(baseIds) : update
+      return { source, visibleKey: visibleTaskIdsKey, ids: nextIds }
+    })
+  }
+  const setBatchDeleteOpen = (open: boolean) => {
+    setBatchDeleteState({ source, open })
+  }
   const selectedVisibleTasks = visibleTasks.filter((task) => selectedTaskIds.has(task.id))
   const selectedCount = selectedVisibleTasks.length
-  const allVisibleSelected =
-    visibleTasks.length > 0 && selectedCount === visibleTasks.length
+  const allVisibleSelected = visibleTasks.length > 0 && selectedCount === visibleTasks.length
   const someVisibleSelected = selectedCount > 0 && !allVisibleSelected
   const batchActionOptions = BATCH_ACTION_ORDER.map((action) => ({
     action,
@@ -723,22 +725,6 @@ export function ManagePage() {
     icon: BATCH_ACTION_ICON[action],
     count: selectedVisibleTasks.filter((task) => batchActionApplies(task, action)).length,
   })).filter((option) => option.count > 0)
-
-  useEffect(() => {
-    if (!batchMode) return
-    setSelectedTaskIds((prev) => {
-      let changed = false
-      const next = new Set<string>()
-      for (const id of prev) {
-        if (visibleIdSet.has(id)) {
-          next.add(id)
-        } else {
-          changed = true
-        }
-      }
-      return changed ? next : prev
-    })
-  }, [batchMode, visibleTaskIdsKey])
 
   useEffect(() => {
     if (selectAllRef.current) {
@@ -766,18 +752,32 @@ export function ManagePage() {
   const candidateAnime = candidate?.animeSlug
     ? items.find((anime) => anime.slug === candidate.animeSlug)
     : undefined
-
-  useEffect(() => {
-    if (!candidateTask) {
-      setTaskReviewAnimeId('')
-      setTaskReviewEpisode('')
-      return
-    }
-    setTaskReviewAnimeId(candidateTask.animeId ?? '')
-    setTaskReviewEpisode(
-      candidateTask.matchedEpisode != null ? String(candidateTask.matchedEpisode) : '',
-    )
-  }, [candidateTask?.id, candidateTask?.animeId, candidateTask?.matchedEpisode])
+  const taskReviewKey = candidateTask
+    ? `${candidateTask.id}\u0000${candidateTask.animeId ?? ''}\u0000${candidateTask.matchedEpisode ?? ''}`
+    : ''
+  const [taskReviewDraft, setTaskReviewDraft] = useState<{
+    key: string
+    animeId: string
+    episode: string
+  } | null>(null)
+  if (!candidateTask && taskReviewDraft !== null) {
+    setTaskReviewDraft(null)
+  }
+  const taskReviewDraftMatches = taskReviewDraft !== null && taskReviewDraft.key === taskReviewKey
+  const taskReviewAnimeId = taskReviewDraftMatches
+    ? taskReviewDraft.animeId
+    : (candidateTask?.animeId ?? '')
+  const taskReviewEpisode = taskReviewDraftMatches
+    ? taskReviewDraft.episode
+    : candidateTask?.matchedEpisode != null
+      ? String(candidateTask.matchedEpisode)
+      : ''
+  const setTaskReviewAnimeId = (value: string) => {
+    setTaskReviewDraft({ key: taskReviewKey, animeId: value, episode: taskReviewEpisode })
+  }
+  const setTaskReviewEpisode = (value: string) => {
+    setTaskReviewDraft({ key: taskReviewKey, animeId: taskReviewAnimeId, episode: value })
+  }
 
   const apiErrorMessage = (error: unknown) =>
     error instanceof ApiError ? error.message : 'API 请求失败'
@@ -790,10 +790,7 @@ export function ManagePage() {
   }
 
   const apiUnavailable = () => {
-    toast(
-      DEMO_MODE ? '后端管理 API 不可用，当前是演示数据' : '后端管理 API 不可用',
-      'info',
-    )
+    toast(DEMO_MODE ? '后端管理 API 不可用，当前是演示数据' : '后端管理 API 不可用', 'info')
   }
 
   const addMagnet = async () => {
@@ -870,9 +867,7 @@ export function ManagePage() {
     try {
       const queued = await syncFeeds()
       toast(
-        queued.status === 'existing'
-          ? 'RSS 同步已在队列中执行'
-          : 'RSS 同步已加入后台队列',
+        queued.status === 'existing' ? 'RSS 同步已在队列中执行' : 'RSS 同步已加入后台队列',
         'info',
       )
       for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -930,8 +925,7 @@ export function ManagePage() {
         name: feedName.trim() || 'Mikan 订阅',
         url,
         kind: feedKind,
-        animeId:
-          feedKind === 'SINGLE' && feedAnimeId ? feedAnimeId : undefined,
+        animeId: feedKind === 'SINGLE' && feedAnimeId ? feedAnimeId : undefined,
         autoImport: feedAutoImport,
         episodeOffset: Number.parseInt(feedOffset, 10) || 0,
       })
@@ -1063,10 +1057,7 @@ export function ManagePage() {
     void runBangumiSearch(query)
   }
 
-  const chooseBangumiResult = async (
-    item: ApiRssItem,
-    result: ApiBangumiSearchItem,
-  ) => {
+  const chooseBangumiResult = async (item: ApiRssItem, result: ApiBangumiSearchItem) => {
     const episode = item.episode != null ? String(item.episode) : ''
     const bind = (animeId: string) =>
       setReviewBindings((prev) => ({
@@ -1083,10 +1074,7 @@ export function ManagePage() {
 
     setBangumiImporting(result.bangumiId)
     try {
-      const imported = await importBangumi(
-        result.bangumiId,
-        AbortSignal.timeout(150_000),
-      )
+      const imported = await importBangumi(result.bangumiId, AbortSignal.timeout(150_000))
       await refreshCatalog()
       bind(imported.anime.id)
       setBangumiResults((prev) =>
@@ -1103,9 +1091,7 @@ export function ManagePage() {
       )
       setBangumiSearchFor(null)
       toast(
-        imported.created
-          ? '已导入 Bangumi 条目，点击绑定创建任务'
-          : '条目已存在，点击绑定创建任务',
+        imported.created ? '已导入 Bangumi 条目，点击绑定创建任务' : '条目已存在，点击绑定创建任务',
       )
     } catch (error) {
       handleApiError(error)
@@ -1221,7 +1207,7 @@ export function ManagePage() {
         await pauseTask(task.id)
         pauseOverrides.current.set(task.id, {
           paused: true,
-          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+          expiresAt: nowMs() + TASK_CONTROL_OVERRIDE_MS,
         })
         setApiTasks((prev) =>
           prev.map((item) => (item.id === task.id ? { ...item, paused: true } : item)),
@@ -1231,7 +1217,7 @@ export function ManagePage() {
         await resumeTask(task.id)
         pauseOverrides.current.set(task.id, {
           paused: false,
-          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+          expiresAt: nowMs() + TASK_CONTROL_OVERRIDE_MS,
         })
         setApiTasks((prev) =>
           prev.map((item) => (item.id === task.id ? { ...item, paused: false } : item)),
@@ -1280,16 +1266,12 @@ export function ManagePage() {
   const toggleSelectAllVisible = () => {
     if (batchBusyRef.current) return
     setSelectedTaskIds((prev) => {
-      const allSelected =
-        visibleTaskIds.length > 0 && visibleTaskIds.every((id) => prev.has(id))
+      const allSelected = visibleTaskIds.length > 0 && visibleTaskIds.every((id) => prev.has(id))
       return allSelected ? new Set() : new Set(visibleTaskIds)
     })
   }
 
-  const applyBatchSuccesses = (
-    action: ApiBatchTaskAction,
-    succeeded: Set<string>,
-  ) => {
+  const applyBatchSuccesses = (action: ApiBatchTaskAction, succeeded: Set<string>) => {
     if (succeeded.size === 0) return
     if (action === 'delete') {
       for (const id of succeeded) {
@@ -1304,7 +1286,7 @@ export function ManagePage() {
       for (const id of succeeded) {
         pauseOverrides.current.set(id, {
           paused,
-          expiresAt: Date.now() + TASK_CONTROL_OVERRIDE_MS,
+          expiresAt: nowMs() + TASK_CONTROL_OVERRIDE_MS,
         })
       }
       setApiTasks((prev) =>
@@ -1359,10 +1341,7 @@ export function ManagePage() {
       })
       batchBusyRef.current = false
       setBatchProgress(null)
-      toast(
-        `演示模式：${BATCH_ACTION_DONE[action]} ${ids.length} 个任务（仅本地）`,
-        'info',
-      )
+      toast(`演示模式：${BATCH_ACTION_DONE[action]} ${ids.length} 个任务（仅本地）`, 'info')
       return
     }
 
@@ -1407,10 +1386,7 @@ export function ManagePage() {
         if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
           void refreshAuth()
         }
-        toast(
-          `批量操作失败：${apiErrorMessage(error)}；部分操作可能已生效`,
-          'info',
-        )
+        toast(`批量操作失败：${apiErrorMessage(error)}；部分操作可能已生效`, 'info')
       }
     } finally {
       batchBusyRef.current = false
@@ -1418,9 +1394,9 @@ export function ManagePage() {
         setBatchProgress(null)
         const failureIds = new Set(failures.map((item) => item.id))
         const processedIds = new Set([...succeededIds, ...failureIds])
-        setSelectedTaskIds((prev) => {
+        setSelectedTaskIdsState((prev) => {
           const next = new Set<string>()
-          for (const id of prev) {
+          for (const id of prev.ids) {
             if (!requestedIdSet.has(id)) {
               next.add(id)
             } else if (failureIds.has(id)) {
@@ -1429,7 +1405,7 @@ export function ManagePage() {
               next.add(id)
             }
           }
-          return next
+          return { ...prev, ids: next }
         })
         if (failures.length > 0) {
           setBatchFailureReport({ action, total: ids.length, failures })
@@ -1496,13 +1472,7 @@ export function ManagePage() {
   const activeCount =
     source === 'api' && stats
       ? (
-          [
-            'QUEUED',
-            'SCRAPING',
-            'DOWNLOADING',
-            'IDENTIFYING',
-            'TRANSCODING',
-          ] as ApiTaskState[]
+          ['QUEUED', 'SCRAPING', 'DOWNLOADING', 'IDENTIFYING', 'TRANSCODING'] as ApiTaskState[]
         ).reduce((sum, state) => sum + stats.byState[state], 0)
       : tasks.filter(
           (task) =>
@@ -1597,7 +1567,9 @@ export function ManagePage() {
 
       <div className="manage-stats">
         <div className="manage-stat">
-          <span className="manage-stat__icon"><HardDrive size={16} /></span>
+          <span className="manage-stat__icon">
+            <HardDrive size={16} />
+          </span>
           <div>
             <span>媒体库空间</span>
             <strong>
@@ -1617,24 +1589,36 @@ export function ManagePage() {
           </div>
         </div>
         <div className="manage-stat">
-          <span className="manage-stat__icon"><Download size={16} /></span>
+          <span className="manage-stat__icon">
+            <Download size={16} />
+          </span>
           <div>
             <span>队列任务</span>
-            <strong>{activeCount} <small>个进行中</small></strong>
+            <strong>
+              {activeCount} <small>个进行中</small>
+            </strong>
           </div>
         </div>
         <div className="manage-stat">
-          <span className="manage-stat__icon"><Search size={16} /></span>
+          <span className="manage-stat__icon">
+            <Search size={16} />
+          </span>
           <div>
             <span>待确认匹配</span>
-            <strong>{needsReviewCount} <small>个低置信度</small></strong>
+            <strong>
+              {needsReviewCount} <small>个低置信度</small>
+            </strong>
           </div>
         </div>
         <div className="manage-stat">
-          <span className="manage-stat__icon"><Activity size={16} /></span>
+          <span className="manage-stat__icon">
+            <Activity size={16} />
+          </span>
           <div>
             <span>已完成入库</span>
-            <strong>{readyCount} <small>话</small></strong>
+            <strong>
+              {readyCount} <small>话</small>
+            </strong>
           </div>
         </div>
       </div>
@@ -1642,98 +1626,91 @@ export function ManagePage() {
       {source === 'api' && (
         <section className="system-panel panel">
           <div className="system-panel__head">
-          <div>
-            <span className="eyebrow">Observability</span>
-            <h2>系统状态</h2>
-          </div>
-          <span
-            className={cx(
-              'system-pill',
-              systemStatus?.worker.online && 'is-online',
-            )}
-          >
-            <i />
-            {systemStatus
-              ? systemStatus.worker.online
-                ? 'Worker 在线'
-                : 'Worker 离线'
-              : '状态不可用'}
-          </span>
-        </div>
-        <div className="system-grid">
-          <div className="system-metric">
-            <span>下载队列</span>
-            <strong>
+            <div>
+              <span className="eyebrow">Observability</span>
+              <h2>系统状态</h2>
+            </div>
+            <span className={cx('system-pill', systemStatus?.worker.online && 'is-online')}>
+              <i />
               {systemStatus
-                ? `${systemStatus.queues.acquisition.active} 进行 / ${systemStatus.queues.acquisition.wait} 等待`
-                : '—'}
-            </strong>
-            <small>
-              {systemStatus
-                ? `${systemStatus.queues.acquisition.failed} 失败`
-                : 'API 不可用'}
-            </small>
+                ? systemStatus.worker.online
+                  ? 'Worker 在线'
+                  : 'Worker 离线'
+                : '状态不可用'}
+            </span>
           </div>
-          <div className="system-metric">
-            <span>任务状态</span>
-            <strong>{systemStatus ? `${systemStatus.tasks.total} 个任务` : '—'}</strong>
-            <small>
-              {systemStatus
-                ? `${systemStatus.tasks.byState.FAILED} 失败 · ${systemStatus.tasks.timedOut} 超时`
-                : '—'}
-            </small>
+          <div className="system-grid">
+            <div className="system-metric">
+              <span>下载队列</span>
+              <strong>
+                {systemStatus
+                  ? `${systemStatus.queues.acquisition.active} 进行 / ${systemStatus.queues.acquisition.wait} 等待`
+                  : '—'}
+              </strong>
+              <small>
+                {systemStatus ? `${systemStatus.queues.acquisition.failed} 失败` : 'API 不可用'}
+              </small>
+            </div>
+            <div className="system-metric">
+              <span>任务状态</span>
+              <strong>{systemStatus ? `${systemStatus.tasks.total} 个任务` : '—'}</strong>
+              <small>
+                {systemStatus
+                  ? `${systemStatus.tasks.byState.FAILED} 失败 · ${systemStatus.tasks.timedOut} 超时`
+                  : '—'}
+              </small>
+            </div>
+            <div className="system-metric">
+              <span>下载状态</span>
+              <strong>
+                {downloads && !downloads.stale
+                  ? `${downloads.downloading} 下载 / ${downloads.queued} 等待`
+                  : '—'}
+              </strong>
+              <small>
+                {downloads && !downloads.stale
+                  ? `${downloads.stalled} 阻塞 · ${downloads.paused} 暂停`
+                  : 'qB 状态不可用'}
+              </small>
+            </div>
+            <div className="system-metric">
+              <span>服务依赖</span>
+              <strong>
+                {systemStatus
+                  ? `${systemStatus.database.ok ? 'DB OK' : 'DB DOWN'} · ${
+                      systemStatus.redis.ok ? 'Redis OK' : 'Redis DOWN'
+                    }`
+                  : '—'}
+              </strong>
+              <small>
+                {systemStatus
+                  ? `DB ${systemStatus.database.latencyMs}ms · Redis ${systemStatus.redis.latencyMs}ms`
+                  : '—'}
+              </small>
+            </div>
+            <div className="system-metric">
+              <span>Worker 心跳</span>
+              <strong>
+                {systemStatus?.worker.heartbeat
+                  ? `${systemStatus.worker.heartbeat.jobsCompleted} 完成 / ${systemStatus.worker.heartbeat.jobsFailed} 失败`
+                  : '—'}
+              </strong>
+              <small>
+                {systemStatus?.worker.ageMs != null
+                  ? `${Math.round(systemStatus.worker.ageMs / 1_000)} 秒前`
+                  : '无心跳'}
+              </small>
+            </div>
+            <div className="system-metric">
+              <span>API</span>
+              <strong>{systemStatus ? `运行 ${uptimeLabel(systemStatus.uptimeSec)}` : '—'}</strong>
+              <small>
+                {systemStatus
+                  ? `RSS ${systemStatus.queues.maintenance.active} 进行 · ${systemStatus.queues.maintenance.wait} 等待`
+                  : '—'}
+              </small>
+            </div>
           </div>
-          <div className="system-metric">
-            <span>下载状态</span>
-            <strong>
-              {downloads && !downloads.stale
-                ? `${downloads.downloading} 下载 / ${downloads.queued} 等待`
-                : '—'}
-            </strong>
-            <small>
-              {downloads && !downloads.stale
-                ? `${downloads.stalled} 阻塞 · ${downloads.paused} 暂停`
-                : 'qB 状态不可用'}
-            </small>
-          </div>
-          <div className="system-metric">
-            <span>服务依赖</span>
-            <strong>
-              {systemStatus
-                ? `${systemStatus.database.ok ? 'DB OK' : 'DB DOWN'} · ${
-                    systemStatus.redis.ok ? 'Redis OK' : 'Redis DOWN'
-                  }`
-                : '—'}
-            </strong>
-            <small>
-              {systemStatus
-                ? `DB ${systemStatus.database.latencyMs}ms · Redis ${systemStatus.redis.latencyMs}ms`
-                : '—'}
-            </small>
-          </div>
-          <div className="system-metric">
-            <span>Worker 心跳</span>
-            <strong>
-              {systemStatus?.worker.heartbeat
-                ? `${systemStatus.worker.heartbeat.jobsCompleted} 完成 / ${systemStatus.worker.heartbeat.jobsFailed} 失败`
-                : '—'}
-            </strong>
-            <small>
-              {systemStatus?.worker.ageMs != null
-                ? `${Math.round(systemStatus.worker.ageMs / 1_000)} 秒前`
-                : '无心跳'}
-            </small>
-          </div>
-          <div className="system-metric">
-            <span>API</span>
-            <strong>{systemStatus ? `运行 ${uptimeLabel(systemStatus.uptimeSec)}` : '—'}</strong>
-            <small>
-              {systemStatus
-                ? `RSS ${systemStatus.queues.maintenance.active} 进行 · ${systemStatus.queues.maintenance.wait} 等待`
-                : '—'}
-            </small>
-          </div>
-        </div>
         </section>
       )}
 
@@ -1763,16 +1740,23 @@ export function ManagePage() {
               }}
               aria-label="磁力链接"
             />
-            <button type="button" className="btn btn--primary btn--sm" onClick={addMagnet} disabled={!magnet.trim()}>
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={addMagnet}
+              disabled={!magnet.trim()}
+            >
               <Plus size={13} /> 加入队列
             </button>
           </div>
           <p className="magnet-card__hint">
-            提交后自动：读取 infohash → 去重 → 下载 → 启发式识别集数 → ffmpeg 生成 HLS → Bangumi 刮削。
-            单条番剧通常 3–8 分钟完成入库。
+            提交后自动：读取 infohash → 去重 → 下载 → 启发式识别集数 → ffmpeg 生成 HLS → Bangumi
+            刮削。 单条番剧通常 3–8 分钟完成入库。
           </p>
           <div className="magnet-card__foot">
-            <span><ShieldCheck size={12} /> 仅接受私网白名单来源</span>
+            <span>
+              <ShieldCheck size={12} /> 仅接受私网白名单来源
+            </span>
             <button type="button" onClick={() => void syncRss()} disabled={rssSyncing}>
               <RefreshCw size={12} /> {rssSyncing ? '同步中…' : '从 RSS 同步'}
             </button>
@@ -1797,7 +1781,9 @@ export function ManagePage() {
                 {candidateAnime ? (
                   <img src={candidateAnime.cover} alt="" />
                 ) : (
-                  <span className="scrape-match__placeholder"><FileVideo size={16} /></span>
+                  <span className="scrape-match__placeholder">
+                    <FileVideo size={16} />
+                  </span>
                 )}
                 <div>
                   <span>匹配到</span>
@@ -1821,9 +1807,7 @@ export function ManagePage() {
                     >
                       <option value="">选择番剧</option>
                       {taskReviewAnimeId &&
-                        !items.some(
-                          (anime) => apiIdFor(anime.slug) === taskReviewAnimeId,
-                        ) && (
+                        !items.some((anime) => apiIdFor(anime.slug) === taskReviewAnimeId) && (
                           <option value={taskReviewAnimeId}>已导入条目</option>
                         )}
                       {items.map((anime) => {
@@ -1851,11 +1835,7 @@ export function ManagePage() {
                 </div>
               )}
               <div className="scrape-actions">
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={ignoreCandidate}
-                >
+                <button type="button" className="btn btn--ghost btn--sm" onClick={ignoreCandidate}>
                   <X size={13} /> 忽略
                 </button>
                 <button
@@ -1955,10 +1935,7 @@ export function ManagePage() {
                     <button
                       key={option.action}
                       type="button"
-                      className={cx(
-                        'batch-action',
-                        option.action === 'delete' && 'is-danger',
-                      )}
+                      className={cx('batch-action', option.action === 'delete' && 'is-danger')}
                       aria-label={`批量${option.label} ${option.count} 个任务`}
                       disabled={batchBusy}
                       onClick={() => handleBatchAction(option.action)}
@@ -2006,10 +1983,7 @@ export function ManagePage() {
                     ? DOWNLOAD_STATE_LABEL[downloadState]
                     : STATE_LABEL[task.state]
             return (
-              <article
-                key={task.id}
-                className={cx('task-row', selected && 'is-selected')}
-              >
+              <article key={task.id} className={cx('task-row', selected && 'is-selected')}>
                 {batchMode && (
                   <label className="task-row__checkbox">
                     <input
@@ -2076,59 +2050,59 @@ export function ManagePage() {
                 </div>
                 <span className="task-row__percent">{Math.round(task.progress)}%</span>
                 <div className="task-row__actions">
-                    {canResume && (
-                      <button
-                        type="button"
-                        className="task-row__action"
-                        aria-label="继续任务"
-                        disabled={controlBusy || batchBusy}
-                        onClick={() => void runTaskControl(task, 'resume')}
-                      >
-                        <Play size={14} />
-                      </button>
-                    )}
-                    {canStart && (
-                      <button
-                        type="button"
-                        className="task-row__action"
-                        aria-label="开始任务"
-                        disabled={controlBusy || batchBusy}
-                        onClick={() => void runTaskControl(task, 'start')}
-                      >
-                        <Play size={14} />
-                      </button>
-                    )}
-                    {canPause && (
-                      <button
-                        type="button"
-                        className="task-row__action"
-                        aria-label="暂停任务"
-                        disabled={controlBusy || batchBusy}
-                        onClick={() => void runTaskControl(task, 'pause')}
-                      >
-                        <Pause size={14} />
-                      </button>
-                    )}
-                    {isRetryable && (
-                      <button
-                        type="button"
-                        className="task-row__action"
-                        aria-label="重试任务"
-                        disabled={controlBusy || batchBusy}
-                        onClick={() => void runTaskControl(task, 'retry')}
-                      >
-                        <RotateCcw size={14} />
-                      </button>
-                    )}
+                  {canResume && (
                     <button
                       type="button"
-                      className="task-row__action is-danger"
-                      aria-label="删除任务"
+                      className="task-row__action"
+                      aria-label="继续任务"
                       disabled={controlBusy || batchBusy}
-                      onClick={() => setTaskDeleteTarget(task)}
+                      onClick={() => void runTaskControl(task, 'resume')}
                     >
-                      <Trash2 size={14} />
+                      <Play size={14} />
                     </button>
+                  )}
+                  {canStart && (
+                    <button
+                      type="button"
+                      className="task-row__action"
+                      aria-label="开始任务"
+                      disabled={controlBusy || batchBusy}
+                      onClick={() => void runTaskControl(task, 'start')}
+                    >
+                      <Play size={14} />
+                    </button>
+                  )}
+                  {canPause && (
+                    <button
+                      type="button"
+                      className="task-row__action"
+                      aria-label="暂停任务"
+                      disabled={controlBusy || batchBusy}
+                      onClick={() => void runTaskControl(task, 'pause')}
+                    >
+                      <Pause size={14} />
+                    </button>
+                  )}
+                  {isRetryable && (
+                    <button
+                      type="button"
+                      className="task-row__action"
+                      aria-label="重试任务"
+                      disabled={controlBusy || batchBusy}
+                      onClick={() => void runTaskControl(task, 'retry')}
+                    >
+                      <RotateCcw size={14} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="task-row__action is-danger"
+                    aria-label="删除任务"
+                    disabled={controlBusy || batchBusy}
+                    onClick={() => setTaskDeleteTarget(task)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               </article>
             )
@@ -2324,8 +2298,7 @@ export function ManagePage() {
                   Number.isFinite(Number(binding.episode))
                     ? Number(binding.episode) - item.episode
                     : null
-                const canRememberOffset =
-                  offsetPreview != null && offsetPreview < 0
+                const canRememberOffset = offsetPreview != null && offsetPreview < 0
                 return (
                   <div className="rss-review__item" key={item.id}>
                     <div className="rss-review__row">
@@ -2346,9 +2319,7 @@ export function ManagePage() {
                         aria-label={`为 ${item.title} 选择番剧`}
                       >
                         <option value="">选择番剧</option>
-                        {bindingMissing && (
-                          <option value={binding.animeId}>已导入条目</option>
-                        )}
+                        {bindingMissing && <option value={binding.animeId}>已导入条目</option>}
                         {items.map((anime) => {
                           const id = apiIdFor(anime.slug)
                           return id ? (
@@ -2516,17 +2487,39 @@ export function ManagePage() {
           </div>
           <div className="pipeline">
             {[
-              { icon: Magnet, title: '解析 infohash', desc: 'DHT / Tracker 获取元数据，重复任务直接跳过。' },
-              { icon: Download, title: 'qBittorrent 下载', desc: '分类保存到 /downloads，完成后触发 worker。' },
-              { icon: Sparkles, title: '文件名识别', desc: '启发式提取番名、季度、集数、字幕组与分辨率。' },
-              { icon: FileVideo, title: 'ffprobe + 转码', desc: '生成单档 HLS 与 WebVTT 字幕；缩略图字段预留。' },
-              { icon: Database, title: 'Bangumi 刮削', desc: '匹配条目、缓存封面、写入排期与分集标题。' },
+              {
+                icon: Magnet,
+                title: '解析 infohash',
+                desc: 'DHT / Tracker 获取元数据，重复任务直接跳过。',
+              },
+              {
+                icon: Download,
+                title: 'qBittorrent 下载',
+                desc: '分类保存到 /downloads，完成后触发 worker。',
+              },
+              {
+                icon: Sparkles,
+                title: '文件名识别',
+                desc: '启发式提取番名、季度、集数、字幕组与分辨率。',
+              },
+              {
+                icon: FileVideo,
+                title: 'ffprobe + 转码',
+                desc: '生成单档 HLS 与 WebVTT 字幕；缩略图字段预留。',
+              },
+              {
+                icon: Database,
+                title: 'Bangumi 刮削',
+                desc: '匹配条目、缓存封面、写入排期与分集标题。',
+              },
             ].map((step, index) => {
               const Icon = step.icon
               return (
                 <div key={step.title} className="pipeline-step">
                   <span className="pipeline-step__index">0{index + 1}</span>
-                  <span className="pipeline-step__icon"><Icon size={14} /></span>
+                  <span className="pipeline-step__icon">
+                    <Icon size={14} />
+                  </span>
                   <div>
                     <strong>{step.title}</strong>
                     <p>{step.desc}</p>
@@ -2555,7 +2548,9 @@ export function ManagePage() {
           真实的下载、转码与刮削由独立的 worker 进程执行（qBittorrent + ffmpeg + Bangumi API），
           前端只负责提交任务和展示状态。详细设计见 <code>docs/ARCHITECTURE.md</code>。
         </p>
-        <span className="demo-note__arrow"><ArrowRight size={14} /></span>
+        <span className="demo-note__arrow">
+          <ArrowRight size={14} />
+        </span>
       </div>
 
       <Modal
@@ -2568,7 +2563,9 @@ export function ManagePage() {
         <div className="feed-editor">
           <div className="field-row">
             <div className="field">
-              <label className="field__label" htmlFor="feed-edit-name">订阅名称</label>
+              <label className="field__label" htmlFor="feed-edit-name">
+                订阅名称
+              </label>
               <input
                 id="feed-edit-name"
                 className="input"
@@ -2578,7 +2575,9 @@ export function ManagePage() {
               />
             </div>
             <div className="field">
-              <label className="field__label" htmlFor="feed-edit-kind">订阅类型</label>
+              <label className="field__label" htmlFor="feed-edit-kind">
+                订阅类型
+              </label>
               <select
                 id="feed-edit-kind"
                 className="select"
@@ -2592,7 +2591,9 @@ export function ManagePage() {
           </div>
 
           <div className="field">
-            <label className="field__label" htmlFor="feed-edit-url">RSS 地址</label>
+            <label className="field__label" htmlFor="feed-edit-url">
+              RSS 地址
+            </label>
             <input
               id="feed-edit-url"
               className="input"
@@ -2606,7 +2607,9 @@ export function ManagePage() {
           </div>
 
           <div className="field">
-            <label className="field__label" htmlFor="feed-edit-anime">绑定番剧（可选）</label>
+            <label className="field__label" htmlFor="feed-edit-anime">
+              绑定番剧（可选）
+            </label>
             <select
               id="feed-edit-anime"
               className="select"
@@ -2744,9 +2747,7 @@ export function ManagePage() {
         width={460}
       >
         <div className="batch-confirm">
-          <p className="task-delete-text">
-            即将删除已选的 {selectedCount} 个任务：
-          </p>
+          <p className="task-delete-text">即将删除已选的 {selectedCount} 个任务：</p>
           <ul className="batch-confirm__list">
             {selectedVisibleTasks.slice(0, 5).map((task) => (
               <li key={task.id}>{task.title}</li>
@@ -2755,9 +2756,7 @@ export function ManagePage() {
               <li className="batch-confirm__more">…等 {selectedCount} 个任务</li>
             )}
           </ul>
-          <p className="batch-confirm__note">
-            从 qBittorrent 移除种子，保留已下载文件，不可撤销。
-          </p>
+          <p className="batch-confirm__note">从 qBittorrent 移除种子，保留已下载文件，不可撤销。</p>
         </div>
         <div className="modal__actions">
           <button
@@ -2771,7 +2770,7 @@ export function ManagePage() {
           <button
             type="button"
             className="btn btn--primary btn--sm"
-            onClick={confirmBatchDelete}
+            onClick={() => confirmBatchDelete()}
             disabled={batchBusy || selectedCount === 0}
           >
             {batchBusy ? '删除中…' : '删除任务'}

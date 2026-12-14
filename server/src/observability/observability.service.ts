@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import { TaskState } from '@prisma/client'
 import { TASK_TIMEOUT_PREFIX } from '../common/task-errors'
-import {
-  WORKER_HEARTBEAT_KEY,
-  type WorkerHeartbeat,
-} from '../common/worker-heartbeat'
+import { WORKER_HEARTBEAT_KEY, type WorkerHeartbeat } from '../common/worker-heartbeat'
 import { JobsService, type QueueSnapshot } from '../jobs/jobs.service'
 import { PrismaService } from '../prisma/prisma.service'
 
@@ -109,9 +106,7 @@ export class ObservabilityService {
 
     const [queues, groups, total, stalledDownloads, timedOut, rawHeartbeat] = await Promise.all([
       this.jobs.getQueueCounts().catch(() => emptyQueues()),
-      this.prisma.downloadTask
-        .groupBy({ by: ['state'], _count: { _all: true } })
-        .catch(() => []),
+      this.prisma.downloadTask.groupBy({ by: ['state'], _count: { _all: true } }).catch(() => []),
       this.prisma.downloadTask.count().catch(() => 0),
       this.prisma.downloadTask
         .count({
@@ -136,9 +131,7 @@ export class ObservabilityService {
     for (const group of groups) byState[group.state] = group._count._all
 
     const heartbeat = parseHeartbeat(rawHeartbeat)
-    const ageMs = heartbeat
-      ? Math.max(0, Date.now() - Date.parse(heartbeat.updatedAt))
-      : null
+    const ageMs = heartbeat ? Math.max(0, Date.now() - Date.parse(heartbeat.updatedAt)) : null
 
     return {
       time: new Date().toISOString(),

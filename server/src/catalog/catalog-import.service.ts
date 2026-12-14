@@ -1,10 +1,19 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import type { AnimeStatus } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
-import { BangumiClient, type BangumiSubject, type BangumiSubjectSearchResult } from './bangumi.client'
+import {
+  BangumiClient,
+  type BangumiSubject,
+  type BangumiSubjectSearchResult,
+} from './bangumi.client'
 import { BangumiService } from './bangumi.service'
 import { normalizeTitle, titleSimilarity } from '../acquisitions/title-similarity'
-import { applyEpisodeOffset, episodeFitsAnime, animeSeason, shouldApplyEpisodeOffset } from '../acquisitions/release/episode'
+import {
+  applyEpisodeOffset,
+  episodeFitsAnime,
+  animeSeason,
+  shouldApplyEpisodeOffset,
+} from '../acquisitions/release/episode'
 
 const AUTO_IMPORT_THRESHOLD = 0.8
 const AUTO_IMPORT_FIRST_RESULT_THRESHOLD = 0.7
@@ -149,29 +158,22 @@ function pickByEpisode<T extends EpisodeMappedCandidate>(
         feedOffset !== 0
           ? feedOffset
           : shouldApplyEpisodeOffset(
-              parsedSeason,
-              candidate.season,
-              episode,
-              candidate.totalEpisodes,
-              candidate.episodeOffset,
-            )
+                parsedSeason,
+                candidate.season,
+                episode,
+                candidate.totalEpisodes,
+                candidate.episodeOffset,
+              )
             ? candidate.episodeOffset
             : 0
-      return episodeFitsAnime(
-        applyEpisodeOffset(episode, offset),
-        candidate.totalEpisodes,
-      )
+      return episodeFitsAnime(applyEpisodeOffset(episode, offset), candidate.totalEpisodes)
     }),
     parsedSeason,
   )
   const fitting = fittingCandidates[0]
   if (fitting) {
-    const hasUnknownTotal = fittingCandidates.some(
-      (candidate) => candidate.totalEpisodes == null,
-    )
-    const hasKnownTotal = fittingCandidates.some(
-      (candidate) => candidate.totalEpisodes != null,
-    )
+    const hasUnknownTotal = fittingCandidates.some((candidate) => candidate.totalEpisodes == null)
+    const hasKnownTotal = fittingCandidates.some((candidate) => candidate.totalEpisodes != null)
     if (hasUnknownTotal && hasKnownTotal) {
       return { candidate: fitting, mismatch: true }
     }
@@ -365,11 +367,7 @@ export class CatalogImportService {
         animeId: entry.anime.id,
         slug: entry.anime.slug,
         titleCn: entry.anime.titleCn,
-        season: animeSeason([
-          entry.anime.titleCn,
-          entry.anime.titleJa,
-          entry.anime.titleRomaji,
-        ]),
+        season: animeSeason([entry.anime.titleCn, entry.anime.titleJa, entry.anime.titleRomaji]),
         episodeOffset: entry.anime.episodeOffset,
         totalEpisodes: entry.anime.totalEpisodes,
       }))
@@ -510,8 +508,7 @@ export class CatalogImportService {
     }
 
     const nextStatus =
-      anime.status === 'FINISHED' &&
-      (anime.totalEpisodes == null || number <= anime.totalEpisodes)
+      anime.status === 'FINISHED' && (anime.totalEpisodes == null || number <= anime.totalEpisodes)
         ? 'AIRING'
         : anime.status
 
@@ -597,9 +594,7 @@ export class CatalogImportService {
 
     const normalized = normalizeTitle(title)
     return rows
-      .filter((anime) =>
-        seasonMatches(season, [anime.titleCn, anime.titleJa, anime.titleRomaji]),
-      )
+      .filter((anime) => seasonMatches(season, [anime.titleCn, anime.titleJa, anime.titleRomaji]))
       .map((anime) => ({
         animeId: anime.id,
         slug: anime.slug,
@@ -633,18 +628,15 @@ export class CatalogImportService {
             feedOffset !== 0
               ? feedOffset
               : shouldApplyEpisodeOffset(
-                  parsedSeason,
-                  candidate.season,
-                  episode,
-                  candidate.totalEpisodes,
-                  candidate.episodeOffset,
-                )
+                    parsedSeason,
+                    candidate.season,
+                    episode,
+                    candidate.totalEpisodes,
+                    candidate.episodeOffset,
+                  )
                 ? candidate.episodeOffset
                 : 0
-          return episodeFitsAnime(
-            applyEpisodeOffset(episode, offset),
-            candidate.totalEpisodes,
-          )
+          return episodeFitsAnime(applyEpisodeOffset(episode, offset), candidate.totalEpisodes)
         }),
         parsedSeason,
       )
@@ -657,9 +649,7 @@ export class CatalogImportService {
         const best = fitting[0]
         // Season preference already chose the season, so ambiguity only
         // matters between entries of that same season.
-        const sameSeason = fitting.filter(
-          (candidate) => candidate.season === best.season,
-        )
+        const sameSeason = fitting.filter((candidate) => candidate.season === best.season)
         if (
           sameSeason.length > 1 &&
           best.confidence - sameSeason[1].confidence < AMBIGUITY_MARGIN
@@ -675,10 +665,7 @@ export class CatalogImportService {
       return { ...candidates[0], episodeMismatch: true }
     }
     const best = candidates[0]
-    if (
-      candidates.length > 1 &&
-      best.confidence - candidates[1].confidence < AMBIGUITY_MARGIN
-    ) {
+    if (candidates.length > 1 && best.confidence - candidates[1].confidence < AMBIGUITY_MARGIN) {
       return null
     }
     return best

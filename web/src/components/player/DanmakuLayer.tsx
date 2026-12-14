@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { DanmakuItem } from '../../types'
 
 interface ActiveDanmaku {
@@ -9,27 +9,18 @@ interface ActiveDanmaku {
   duration: number
 }
 
-export function DanmakuLayer({
-  items,
-  currentTime,
-  playing,
-  enabled,
-}: {
+interface DanmakuTrackProps {
   items: DanmakuItem[]
   currentTime: number
-  playing: boolean
-  enabled: boolean
-}) {
+  shownRef: RefObject<Set<number>>
+  lastTimeRef: RefObject<number>
+}
+
+function DanmakuTrack({ items, currentTime, shownRef, lastTimeRef }: DanmakuTrackProps) {
   const [active, setActive] = useState<ActiveDanmaku[]>([])
-  const shownRef = useRef(new Set<number>())
-  const lastTimeRef = useRef(0)
   const bucket = Math.floor(currentTime * 2) / 2
 
   useEffect(() => {
-    if (!enabled) {
-      setActive([])
-      return
-    }
     if (bucket < lastTimeRef.current - 2 || bucket > lastTimeRef.current + 4) {
       shownRef.current.clear()
     }
@@ -51,10 +42,10 @@ export function DanmakuLayer({
         duration: 11 + Math.min(5, item.text.length * 0.18),
       })),
     ])
-  }, [bucket, enabled, items])
+  }, [bucket, items, lastTimeRef, shownRef])
 
   return (
-    <div className={`danmaku-layer ${playing ? 'is-playing' : 'is-paused'}`} aria-hidden="true">
+    <>
       {active.map((item) => (
         <span
           key={item.key}
@@ -64,13 +55,39 @@ export function DanmakuLayer({
             color: item.color,
             animationDuration: `${item.duration}s`,
           }}
-          onAnimationEnd={() =>
-            setActive((prev) => prev.filter((entry) => entry.key !== item.key))
-          }
+          onAnimationEnd={() => setActive((prev) => prev.filter((entry) => entry.key !== item.key))}
         >
           {item.text}
         </span>
       ))}
+    </>
+  )
+}
+
+export function DanmakuLayer({
+  items,
+  currentTime,
+  playing,
+  enabled,
+}: {
+  items: DanmakuItem[]
+  currentTime: number
+  playing: boolean
+  enabled: boolean
+}) {
+  const shownRef = useRef(new Set<number>())
+  const lastTimeRef = useRef(0)
+
+  return (
+    <div className={`danmaku-layer ${playing ? 'is-playing' : 'is-paused'}`} aria-hidden="true">
+      {enabled && (
+        <DanmakuTrack
+          items={items}
+          currentTime={currentTime}
+          shownRef={shownRef}
+          lastTimeRef={lastTimeRef}
+        />
+      )}
     </div>
   )
 }

@@ -21,10 +21,10 @@ interface UpsertCall {
 }
 
 function buildService() {
-  const findUnique =
-    vi.fn<(args: { where: { episodeId: string } }) => Promise<unknown>>().mockResolvedValue(null)
-  const upsert =
-    vi.fn<(args: UpsertCall) => Promise<unknown>>().mockResolvedValue(undefined)
+  const findUnique = vi
+    .fn<(args: { where: { episodeId: string } }) => Promise<unknown>>()
+    .mockResolvedValue(null)
+  const upsert = vi.fn<(args: UpsertCall) => Promise<unknown>>().mockResolvedValue(undefined)
   const update =
     vi.fn<(args: { where: { episodeId: string }; data: MediaWrite }) => Promise<unknown>>()
   const prisma = { mediaSource: { findUnique, upsert, update } }

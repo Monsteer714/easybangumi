@@ -50,16 +50,12 @@ export class AcquisitionsController {
   constructor(private readonly acquisitions: AcquisitionsService) {}
 
   @Post('acquisitions')
-  createMagnet(
-    @Body(new ZodValidationPipe(CreateMagnetSchema)) body: CreateMagnetInput,
-  ) {
+  createMagnet(@Body(new ZodValidationPipe(CreateMagnetSchema)) body: CreateMagnetInput) {
     return this.acquisitions.createMagnet(body)
   }
 
   @Get('tasks')
-  listTasks(
-    @Query(new ZodValidationPipe(TaskListQuerySchema)) query: TaskListQuery,
-  ) {
+  listTasks(@Query(new ZodValidationPipe(TaskListQuerySchema)) query: TaskListQuery) {
     return this.acquisitions.listTasks(query)
   }
 
@@ -113,9 +109,7 @@ export class AcquisitionsController {
 
   @Post('feeds/sync')
   @HttpCode(HttpStatus.ACCEPTED)
-  syncFeed(
-    @Body(new ZodValidationPipe(SyncFeedsSchema)) body: SyncFeedsInput,
-  ) {
+  syncFeed(@Body(new ZodValidationPipe(SyncFeedsSchema)) body: SyncFeedsInput) {
     return this.acquisitions.syncFeed(body.feedId, body.limit)
   }
 
@@ -127,9 +121,7 @@ export class AcquisitionsController {
   }
 
   @Post('feeds')
-  createFeed(
-    @Body(new ZodValidationPipe(CreateFeedSchema)) body: CreateFeedInput,
-  ) {
+  createFeed(@Body(new ZodValidationPipe(CreateFeedSchema)) body: CreateFeedInput) {
     return this.acquisitions.createFeed(body)
   }
 
@@ -147,9 +139,7 @@ export class AcquisitionsController {
   }
 
   @Get('rss/items')
-  listRssItems(
-    @Query(new ZodValidationPipe(RssItemListQuerySchema)) query: RssItemListQuery,
-  ) {
+  listRssItems(@Query(new ZodValidationPipe(RssItemListQuerySchema)) query: RssItemListQuery) {
     return this.acquisitions.listRssItems(query)
   }
 
@@ -163,9 +153,7 @@ export class AcquisitionsController {
   }
 
   @Delete('rss/items/:id')
-  ignoreRssItem(
-    @Param(new ZodValidationPipe(RssItemIdParamsSchema)) params: RssItemIdParams,
-  ) {
+  ignoreRssItem(@Param(new ZodValidationPipe(RssItemIdParamsSchema)) params: RssItemIdParams) {
     return this.acquisitions.ignoreRssItem(params.id)
   }
 

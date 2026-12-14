@@ -26,13 +26,14 @@ export function RoomCard({
   const poster = anime?.cover ?? cover ?? undefined
   const participants =
     room.memberCount === undefined ? [...room.participants, ME] : room.participants
-  const members = Array.from(
-    new Map(participants.map((person) => [person.name, person])).values(),
-  )
+  const members = Array.from(new Map(participants.map((person) => [person.name, person])).values())
   const memberCount = room.memberCount ?? members.length
   return (
     <Link to={`/rooms/${room.id}`} className="room-card">
-      <div className="room-card__bg" style={{ backgroundImage: poster ? `url(${poster})` : undefined }} />
+      <div
+        className="room-card__bg"
+        style={{ backgroundImage: poster ? `url(${poster})` : undefined }}
+      />
       <div className="room-card__shade" />
       {poster && <img className="room-card__poster" src={poster} alt="" />}
       <div className="room-card__top">
@@ -49,7 +50,12 @@ export function RoomCard({
         <div className="room-card__footer">
           <div className="avatar-stack">
             {members.slice(0, 3).map((person) => (
-              <Avatar key={`${room.id}-${person.name}`} name={person.name} color={person.color} size="sm" />
+              <Avatar
+                key={`${room.id}-${person.name}`}
+                name={person.name}
+                color={person.color}
+                size="sm"
+              />
             ))}
           </div>
           <span className="room-card__viewers">

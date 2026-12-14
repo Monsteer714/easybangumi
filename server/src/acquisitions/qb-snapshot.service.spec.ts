@@ -29,9 +29,7 @@ function makeService() {
     isEnabled: vi.fn(() => true),
     listTorrents: vi.fn(async () => [torrent('a'.repeat(40))]),
   }
-  const service = new QbSnapshotService(
-    qbittorrent as unknown as QbittorrentService,
-  )
+  const service = new QbSnapshotService(qbittorrent as unknown as QbittorrentService)
   return { service, qbittorrent }
 }
 
@@ -80,9 +78,10 @@ describe('QbSnapshotService', () => {
     let resolveList!: (value: QbittorrentTorrent[]) => void
     const { service, qbittorrent } = makeService()
     qbittorrent.listTorrents.mockImplementation(
-      () => new Promise((resolve) => {
-        resolveList = resolve
-      }),
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve
+        }),
     )
 
     const first = service.getSnapshot()

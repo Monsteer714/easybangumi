@@ -3,11 +3,7 @@ import type { TaskState } from '@prisma/client'
 export type BatchTaskAction = 'pause' | 'resume' | 'start' | 'retry' | 'delete'
 
 export type BatchTaskErrorCode =
-  | 'NOT_FOUND'
-  | 'NO_TORRENT'
-  | 'INVALID_STATE'
-  | 'QB_FAILED'
-  | 'INTERNAL'
+  'NOT_FOUND' | 'NO_TORRENT' | 'INVALID_STATE' | 'QB_FAILED' | 'INTERNAL'
 
 export interface BatchTaskResult {
   id: string

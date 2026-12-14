@@ -3,55 +3,55 @@ description: Independently reviews one staged Git commit with no parent context 
 mode: subagent
 permissions:
   - action: edit
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: edit
-    resource: ".agents/state/commit-review/*"
+    resource: '.agents/state/commit-review/*'
     effect: allow
   - action: edit
-    resource: "*.agents/state/commit-review/*"
+    resource: '*.agents/state/commit-review/*'
     effect: allow
   - action: shell
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: shell
-    resource: "shasum -a 256 *"
+    resource: 'shasum -a 256 *'
     effect: allow
   - action: shell
-    resource: "sha256sum *"
+    resource: 'sha256sum *'
     effect: allow
   - action: read
-    resource: "*.env"
+    resource: '*.env'
     effect: deny
   - action: read
-    resource: "*.env.*"
+    resource: '*.env.*'
     effect: deny
   - action: read
-    resource: "*.pem"
+    resource: '*.pem'
     effect: deny
   - action: read
-    resource: "*.key"
+    resource: '*.key'
     effect: deny
   - action: read
-    resource: "*id_rsa*"
+    resource: '*id_rsa*'
     effect: deny
   - action: external_directory
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: webfetch
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: websearch
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: subagent
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: skill
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: question
-    resource: "*"
+    resource: '*'
     effect: deny
 ---
 

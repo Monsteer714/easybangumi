@@ -155,10 +155,7 @@ describe('BangumiClient', () => {
 
   it('posts search keywords to the fixed search path', async () => {
     const fetchImpl = vi.fn(
-      async (
-        _input: Parameters<typeof fetch>[0],
-        _init?: RequestInit,
-      ): Promise<Response> =>
+      async (_input: Parameters<typeof fetch>[0], _init?: RequestInit): Promise<Response> =>
         jsonResponse({
           data: [{ id: 2, name: '葬送のフリーレン', name_cn: '葬送的芙莉莲' }],
           total: 1,

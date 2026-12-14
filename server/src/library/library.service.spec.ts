@@ -30,7 +30,11 @@ const anime = (id: string, overrides: Partial<AnimeSummary> = {}): AnimeSummary 
   ...overrides,
 })
 
-const episode = (id: string, animeId: string, overrides: Partial<EpisodeSummary> = {}): EpisodeSummary => ({
+const episode = (
+  id: string,
+  animeId: string,
+  overrides: Partial<EpisodeSummary> = {},
+): EpisodeSummary => ({
   id,
   animeId,
   number: 1,
@@ -599,12 +603,8 @@ describe('library validation', () => {
   })
 
   it('requires a positive duration but allows out-of-range positions for clamping', () => {
-    expect(
-      updateProgressSchema.safeParse({ positionSec: -5, durationSec: 60 }).success,
-    ).toBe(true)
-    expect(
-      updateProgressSchema.safeParse({ positionSec: 0, durationSec: 0 }).success,
-    ).toBe(false)
+    expect(updateProgressSchema.safeParse({ positionSec: -5, durationSec: 60 }).success).toBe(true)
+    expect(updateProgressSchema.safeParse({ positionSec: 0, durationSec: 0 }).success).toBe(false)
   })
 
   it('accepts an optional client timestamp and rejects invalid values', () => {

@@ -22,10 +22,7 @@ let app: NestFastifyApplication
 beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
     controllers: [AuthController],
-    providers: [
-      { provide: AuthService, useValue: { validateSession } },
-      SessionGuard,
-    ],
+    providers: [{ provide: AuthService, useValue: { validateSession } }, SessionGuard],
   }).compile()
 
   app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter())

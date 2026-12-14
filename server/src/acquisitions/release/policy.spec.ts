@@ -50,9 +50,7 @@ describe('admitRelease', () => {
   it.each(['range', 'batch', 'collection'] as const)(
     'reviews %s releases instead of importing a single episode',
     (releaseKind) => {
-      const admission = admitRelease(
-        makeParsed({ releaseKind, episode: 1, episodeEnd: 12 }),
-      )
+      const admission = admitRelease(makeParsed({ releaseKind, episode: 1, episodeEnd: 12 }))
       expect(admission.action).toBe('review')
       expect(admission).toEqual(
         expect.objectContaining({ reason: expect.stringContaining(releaseKind) }),
@@ -61,9 +59,9 @@ describe('admitRelease', () => {
   )
 
   it('reviews an episodeEnd marker even when releaseKind is single', () => {
-    expect(
-      admitRelease(makeParsed({ episodeEnd: 12, episode: 1 })),
-    ).toMatchObject({ action: 'review' })
+    expect(admitRelease(makeParsed({ episodeEnd: 12, episode: 1 }))).toMatchObject({
+      action: 'review',
+    })
   })
 
   it('reviews raw SxxE ranges even when the parser kept only the first episode', () => {
@@ -90,14 +88,11 @@ describe('admitRelease', () => {
     }
   })
 
-  it.each(['pv', 'opening', 'ending'] as const)(
-    'ignores %s media',
-    (mediaType) => {
-      expect(admitRelease(makeParsed({ mediaType }))).toMatchObject({
-        action: 'ignore',
-      })
-    },
-  )
+  it.each(['pv', 'opening', 'ending'] as const)('ignores %s media', (mediaType) => {
+    expect(admitRelease(makeParsed({ mediaType }))).toMatchObject({
+      action: 'ignore',
+    })
+  })
 
   it('reviews unknown media', () => {
     expect(admitRelease(makeParsed({ mediaType: 'unknown' }))).toMatchObject({

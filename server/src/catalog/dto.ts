@@ -14,12 +14,7 @@ const optionalQueryString = (maxLength: number) =>
 
 const statusQuery = z.preprocess(
   emptyToUndefined,
-  z
-    .string()
-    .trim()
-    .toUpperCase()
-    .pipe(z.nativeEnum(AnimeStatus))
-    .optional(),
+  z.string().trim().toUpperCase().pipe(z.nativeEnum(AnimeStatus)).optional(),
 )
 
 const sortQuery = z.preprocess(
@@ -27,10 +22,7 @@ const sortQuery = z.preprocess(
   z.enum(['rating', 'popularity', 'date', 'title']).default('popularity'),
 )
 
-const pageQuery = z.preprocess(
-  emptyToUndefined,
-  z.coerce.number().int().min(1).default(1),
-)
+const pageQuery = z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1))
 
 const pageSizeQuery = z.preprocess(
   emptyToUndefined,

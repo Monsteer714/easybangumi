@@ -7,12 +7,7 @@ import { ApiError } from '../api/client'
 import type { AuthStatus } from '../context/AuthContext'
 import type { ProgressEntry } from '../types'
 import { WatchPage } from './WatchPage'
-import {
-  makeAnime,
-  makeEpisode,
-  makePlaybackReady,
-  makeProgress,
-} from '../test/factories'
+import { makeAnime, makeEpisode, makePlaybackReady, makeProgress } from '../test/factories'
 import { deferred } from '../test/deferred'
 
 interface CapturedPlayerProps {
@@ -163,9 +158,7 @@ describe('WatchPage playback source', () => {
   })
 
   it('shows a loading gate while the playback request is pending', async () => {
-    playbackApi.getPlaybackByAnimeEpisode.mockReturnValue(
-      deferred<ApiPlaybackResponse>().promise,
-    )
+    playbackApi.getPlaybackByAnimeEpisode.mockReturnValue(deferred<ApiPlaybackResponse>().promise)
 
     renderWatch()
 
@@ -251,9 +244,7 @@ describe('WatchPage playback source', () => {
   })
 
   it('refreshes the session when playback returns 401', async () => {
-    playbackApi.getPlaybackByAnimeEpisode.mockRejectedValue(
-      new ApiError(401, 'unauthorized', null),
-    )
+    playbackApi.getPlaybackByAnimeEpisode.mockRejectedValue(new ApiError(401, 'unauthorized', null))
 
     renderWatch()
 
@@ -265,8 +256,8 @@ describe('WatchPage playback source', () => {
     const first = deferred<ApiPlaybackResponse>()
     const second = deferred<ApiPlaybackResponse>()
 
-    playbackApi.getPlaybackByAnimeEpisode.mockImplementation(
-      (_slug: string, episode: number) => (episode === 1 ? first.promise : second.promise),
+    playbackApi.getPlaybackByAnimeEpisode.mockImplementation((_slug: string, episode: number) =>
+      episode === 1 ? first.promise : second.promise,
     )
 
     renderWatch()

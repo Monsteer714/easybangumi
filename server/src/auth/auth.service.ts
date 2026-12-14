@@ -473,10 +473,12 @@ export class AuthService {
 
   private touchSession(sessionId: string, now: Date): void {
     try {
-      void this.prisma.session.update({
-        where: { id: sessionId },
-        data: { lastSeenAt: now },
-      }).catch(() => undefined)
+      void this.prisma.session
+        .update({
+          where: { id: sessionId },
+          data: { lastSeenAt: now },
+        })
+        .catch(() => undefined)
     } catch {
       // Last-seen tracking is opportunistic and must not break authentication.
     }

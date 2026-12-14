@@ -89,14 +89,7 @@ export interface DanmakuItem {
 }
 
 export type DownloadState =
-  | 'downloading'
-  | 'queued'
-  | 'stalled'
-  | 'paused'
-  | 'seeding'
-  | 'checking'
-  | 'error'
-  | 'unknown'
+  'downloading' | 'queued' | 'stalled' | 'paused' | 'seeding' | 'checking' | 'error' | 'unknown'
 
 export interface DownloadTask {
   id: string

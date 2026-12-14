@@ -18,10 +18,7 @@ import { env } from '../common/env'
 import type { PrismaService } from '../prisma/prisma.service'
 import { MediaService } from './media.service'
 import type { MediaProbe, ProbeStream } from './probe'
-import {
-  TranscodeService,
-  type MediaProcessRunner,
-} from './transcode.service'
+import { TranscodeService, type MediaProcessRunner } from './transcode.service'
 
 interface MediaWrite {
   state?: MediaState
@@ -54,7 +51,8 @@ function createPrismaMock() {
     mediaSource: {
       findUnique: vi.fn<(args: { where: { episodeId: string } }) => Promise<unknown>>(),
       upsert: vi.fn<(args: UpsertCall) => Promise<UpsertCall>>(async (args) => args),
-      update: vi.fn<(args: { where: { episodeId: string }; data: MediaWrite }) => Promise<unknown>>(),
+      update:
+        vi.fn<(args: { where: { episodeId: string }; data: MediaWrite }) => Promise<unknown>>(),
     },
   }
 }
@@ -67,22 +65,19 @@ function buildService(runner: MediaProcessRunner) {
 }
 
 function createRunner(probe: MediaProbe) {
-  const probeMock =
-    vi.fn<(filePath: string) => Promise<MediaProbe>>(async () => probe)
-  const runMock =
-    vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
-      const output = args[args.length - 1]
-      if (!output) throw new Error('missing HLS master path')
-      await mkdir(dirname(output), { recursive: true })
-      await writeFile(output, '#EXTM3U\n')
-    })
-  const subtitleMock =
-    vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
-      const output = args[args.length - 1]
-      if (!output) throw new Error('missing subtitle output path')
-      await mkdir(dirname(output), { recursive: true })
-      await writeFile(output, 'WEBVTT\n')
-    })
+  const probeMock = vi.fn<(filePath: string) => Promise<MediaProbe>>(async () => probe)
+  const runMock = vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
+    const output = args[args.length - 1]
+    if (!output) throw new Error('missing HLS master path')
+    await mkdir(dirname(output), { recursive: true })
+    await writeFile(output, '#EXTM3U\n')
+  })
+  const subtitleMock = vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
+    const output = args[args.length - 1]
+    if (!output) throw new Error('missing subtitle output path')
+    await mkdir(dirname(output), { recursive: true })
+    await writeFile(output, 'WEBVTT\n')
+  })
   return {
     runner: { probe: probeMock, runFfmpeg: runMock, runSubtitleExtraction: subtitleMock },
     probeMock,
@@ -232,9 +227,9 @@ describe('TranscodeService', () => {
     const sourcePath = join(downloadRoot, 'episode.mp4')
     await writeFile(sourcePath, 'source')
 
-    await expect(
-      service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath }),
-    ).rejects.toThrow('ffprobe melted')
+    await expect(service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })).rejects.toThrow(
+      'ffprobe melted',
+    )
 
     const call = lastUpsert(prisma)
     expect(call.update.state).toBe(MediaState.FAILED)
@@ -251,9 +246,9 @@ describe('TranscodeService', () => {
     const sourcePath = join(downloadRoot, 'episode.mkv')
     await writeFile(sourcePath, 'source')
 
-    await expect(
-      service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath }),
-    ).rejects.toThrow('ffmpeg died')
+    await expect(service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })).rejects.toThrow(
+      'ffmpeg died',
+    )
 
     await expect(access(join(mediaRoot, 'hls', ANIME_ID, EPISODE_ID))).rejects.toThrow()
     const call = lastUpsert(prisma)
@@ -366,7 +361,9 @@ describe('TranscodeService', () => {
     expect(call.update.hlsPath).toBe(expectedPath)
     expect(call.update.directPath).toBeNull()
     expect(call.update.sizeBytes).toBeGreaterThan(0n)
-    await expect(stat(join(mediaRoot, 'hls', ANIME_ID, EPISODE_ID, 'segment_00000.ts'))).resolves.toBeTruthy()
+    await expect(
+      stat(join(mediaRoot, 'hls', ANIME_ID, EPISODE_ID, 'segment_00000.ts')),
+    ).resolves.toBeTruthy()
   })
 
   it('preserves existing subtitle tracks when requested', async () => {
@@ -419,9 +416,9 @@ describe('TranscodeService', () => {
     const sourcePath = join(downloadRoot, 'episode.mkv')
     await writeFile(sourcePath, 'source')
 
-    await expect(
-      service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath }),
-    ).rejects.toThrow('retry failed')
+    await expect(service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })).rejects.toThrow(
+      'retry failed',
+    )
 
     await expect(readFile(join(priorDir, 'master.m3u8'), 'utf8')).resolves.toContain('previous')
     await expect(readFile(join(priorDir, 'segment_00000.ts'), 'utf8')).resolves.toBe(
@@ -460,7 +457,10 @@ describe('TranscodeService', () => {
     prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
     const sourcePath = join(downloadRoot, 'episode.mp4')
     await writeFile(sourcePath, 'source')
-    await writeFile(join(downloadRoot, 'episode.zh-Hans.vtt'), 'WEBVTT\n\n00:01.000 --> 00:02.000\nhi\n')
+    await writeFile(
+      join(downloadRoot, 'episode.zh-Hans.vtt'),
+      'WEBVTT\n\n00:01.000 --> 00:02.000\nhi\n',
+    )
 
     await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
 
@@ -472,10 +472,7 @@ describe('TranscodeService', () => {
       ]),
     )
     await expect(
-      readFile(
-        join(mediaRoot, 'subtitles', ANIME_ID, EPISODE_ID, 'external-0.vtt'),
-        'utf8',
-      ),
+      readFile(join(mediaRoot, 'subtitles', ANIME_ID, EPISODE_ID, 'external-0.vtt'), 'utf8'),
     ).resolves.toContain('WEBVTT')
   })
 

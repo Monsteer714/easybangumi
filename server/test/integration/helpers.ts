@@ -22,9 +22,7 @@ export async function resetDatabase(prisma: PrismaService): Promise<void> {
   `
   if (rows.length === 0) return
   const tables = rows.map((row) => `"${row.tablename}"`).join(', ')
-  await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`,
-  )
+  await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${tables} RESTART IDENTITY CASCADE`)
 }
 
 export async function createUser(
@@ -124,15 +122,12 @@ export function fakeJobs() {
   return {
     enqueueAcquire: vi.fn(async (_taskId: string): Promise<void> => undefined),
     enqueueTranscode: vi.fn(
-      async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> =>
-        undefined,
+      async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> => undefined,
     ),
     enqueueRssSync: vi.fn(
       async (_feedId?: string, _limit?: number): Promise<string> => 'rss-sync-test',
     ),
-    getRssSyncJob: vi.fn(
-      async (_jobId: string): Promise<RssSyncJobInfo | null> => null,
-    ),
+    getRssSyncJob: vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null),
     cancelTask: vi.fn(async (_taskId: string): Promise<void> => undefined),
     clearTaskCancellation: vi.fn(async (_taskId: string): Promise<void> => undefined),
     isTaskCancelled: vi.fn(async (_taskId: string): Promise<boolean> => false),

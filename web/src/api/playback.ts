@@ -5,10 +5,9 @@ export function getPlaybackByEpisode(
   episodeId: string,
   signal?: AbortSignal,
 ): Promise<ApiPlaybackResponse> {
-  return apiFetch<ApiPlaybackResponse>(
-    `/playback/episodes/${encodeURIComponent(episodeId)}`,
-    { signal },
-  )
+  return apiFetch<ApiPlaybackResponse>(`/playback/episodes/${encodeURIComponent(episodeId)}`, {
+    signal,
+  })
 }
 
 export function getPlaybackByAnimeEpisode(

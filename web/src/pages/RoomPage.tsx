@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -20,7 +20,7 @@ import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoP
 import { Avatar } from '../components/Avatar'
 import { getAnime as getSeedAnime } from '../data/anime'
 import { useCatalog } from '../context/CatalogContext'
-import { useAuth } from '../context/AuthContext'
+import { useAuth, type AuthStatus } from '../context/AuthContext'
 import { initialChat, ME } from '../data/mock'
 import { getRoom } from '../lib/rooms'
 import { getPlaybackByEpisode } from '../api/playback'
@@ -35,7 +35,13 @@ import { useToast } from '../context/ToastContext'
 import { useLibrary } from '../context/LibraryContext'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
-import type { ApiAnimeDetail, ApiEpisodeSummary, ApiPlaybackReady, ApiRoomSnapshot } from '../api/types'
+import type {
+  ApiAnimeDetail,
+  ApiEpisodeSummary,
+  ApiPlaybackReady,
+  ApiRoomSnapshot,
+  ApiUser,
+} from '../api/types'
 import type { ChatMessage } from '../types'
 import { cx, episodeLabel, relativeTime, shortDate } from '../lib/format'
 
@@ -81,7 +87,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
   const chatListRef = useRef<HTMLDivElement>(null)
   const [chatText, setChatText] = useState('')
 
-  const seedMessages = useMemo<ChatMessage[]>(() => {
+  const [seedMessages] = useState<ChatMessage[]>(() => {
     if (!room.custom) return initialChat
     return [
       {
@@ -92,10 +98,11 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
         time: Date.now(),
       },
     ]
-  }, [room.custom, room.id])
+  })
 
   const sync = useRoomSync(room.id, playerRef, seedMessages)
-  const elapsedRaw = (Date.now() - room.startedAt) / 60_000
+  const [openedAt] = useState(() => Date.now())
+  const elapsedRaw = (openedAt - room.startedAt) / 60_000
   const elapsedMinutes = Math.max(1, Math.round(elapsedRaw))
   const roomStartTime = room.custom ? 0 : Math.min(elapsedMinutes * 60, 600)
 
@@ -182,7 +189,8 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
           <div className="eyebrow">Live room · 开场于 {relativeTime(room.startedAt)}</div>
           <h1>{room.name}</h1>
           <p>
-            {anime.title} · {episodeLabel(episode.number)}「{episode.title}」 · 房主 {room.host.name}
+            {anime.title} · {episodeLabel(episode.number)}「{episode.title}」 · 房主{' '}
+            {room.host.name}
           </p>
         </div>
         <div className="room-title-row__actions">
@@ -191,7 +199,11 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
             {ROLE_LABEL[sync.role]}
             {sync.role === 'guest' && <em>{sync.latency} ms</em>}
           </span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copyInvite()}>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            onClick={() => void copyInvite()}
+          >
             <Link2 size={13} /> 邀请朋友
           </button>
         </div>
@@ -250,7 +262,11 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
                 {Math.round(episode.duration / 60)} 分钟
               </span>
             </div>
-            <button type="button" className="room-underbar__invite" onClick={() => void copyInvite()}>
+            <button
+              type="button"
+              className="room-underbar__invite"
+              onClick={() => void copyInvite()}
+            >
               <Copy size={12} /> {room.code}
             </button>
           </div>
@@ -258,7 +274,8 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
           <div className="room-notice">
             <Wifi size={14} />
             <p>
-              <strong>本地演示：</strong>播放、暂停与进度通过 BroadcastChannel 同步；正式版由 WebSocket 房间服务接管。
+              <strong>本地演示：</strong>播放、暂停与进度通过 BroadcastChannel 同步；正式版由
+              WebSocket 房间服务接管。
             </p>
           </div>
         </div>
@@ -351,7 +368,11 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
                         <Crown size={10} /> 房主
                       </>
                     ) : person.name === ME.name ? (
-                      sync.role === 'host' ? '本机同步基准' : '通过邀请加入'
+                      sync.role === 'host' ? (
+                        '本机同步基准'
+                      ) : (
+                        '通过邀请加入'
+                      )
                     ) : (
                       '已加入'
                     )}
@@ -468,9 +489,7 @@ function RoomEpisodeList({
           if (!canPlay) {
             return (
               <div key={item.number} className="watch-ep is-locked">
-                <span className="watch-ep__num">
-                  {String(item.number).padStart(2, '0')}
-                </span>
+                <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
                 <span className="watch-ep__body">
                   <strong>未播出</strong>
                   <small>{shortDate(item.airDate)}</small>
@@ -482,9 +501,7 @@ function RoomEpisodeList({
           if (active) {
             return (
               <div key={item.number} className="watch-ep is-active">
-                <span className="watch-ep__num">
-                  {String(item.number).padStart(2, '0')}
-                </span>
+                <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
                 <span className="watch-ep__body">
                   <strong>{item.title ?? `第 ${item.number} 话`}</strong>
                   <small>{shortDate(item.airDate)}</small>
@@ -502,9 +519,7 @@ function RoomEpisodeList({
               className="watch-ep"
               title="在普通播放页打开"
             >
-              <span className="watch-ep__num">
-                {String(item.number).padStart(2, '0')}
-              </span>
+              <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
               <span className="watch-ep__body">
                 <strong>{item.title ?? `第 ${item.number} 话`}</strong>
                 <small>{shortDate(item.airDate)}</small>
@@ -518,6 +533,33 @@ function RoomEpisodeList({
   )
 }
 
+interface RoomFetchKey {
+  roomId: string | undefined
+  authStatus: AuthStatus
+  user: ApiUser | null
+  refresh: () => Promise<void>
+}
+
+interface RoomFetchState {
+  key: RoomFetchKey
+  snapshot: ApiRoomSnapshot | null
+  playback: ApiPlaybackReady | null
+  episodeList: ApiEpisodeSummary[]
+  animeDetail: ApiAnimeDetail | null
+  loading: boolean
+  error: string | null
+  playbackError: string | null
+}
+
+function matchesRoomFetchKey(state: RoomFetchState, key: RoomFetchKey): boolean {
+  return (
+    state.key.roomId === key.roomId &&
+    state.key.authStatus === key.authStatus &&
+    state.key.user === key.user &&
+    state.key.refresh === key.refresh
+  )
+}
+
 function ApiRoomPage({ roomId }: { roomId?: string }) {
   const { user, status: authStatus, refresh } = useAuth()
   const { toast } = useToast()
@@ -526,13 +568,36 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const chatListRef = useRef<HTMLDivElement>(null)
   const lastApiSave = useRef(0)
   const [chatText, setChatText] = useState('')
-  const [snapshot, setSnapshot] = useState<ApiRoomSnapshot | null>(null)
-  const [playback, setPlayback] = useState<ApiPlaybackReady | null>(null)
-  const [episodeList, setEpisodeList] = useState<ApiEpisodeSummary[]>([])
-  const [animeDetail, setAnimeDetail] = useState<ApiAnimeDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [playbackError, setPlaybackError] = useState<string | null>(null)
+  const [roomFetch, setRoomFetch] = useState<RoomFetchState | null>(null)
+
+  const fetchMatches =
+    roomFetch !== null &&
+    roomFetch.key.roomId === roomId &&
+    roomFetch.key.authStatus === authStatus &&
+    roomFetch.key.user === user &&
+    roomFetch.key.refresh === refresh
+  const fetched = fetchMatches ? roomFetch : null
+  const snapshot = fetched?.snapshot ?? null
+  const playback = fetched?.playback ?? null
+  const episodeList = fetched?.episodeList ?? []
+  const animeDetail = fetched?.animeDetail ?? null
+  const playbackError = fetched?.playbackError ?? null
+  const loading = !roomId
+    ? false
+    : authStatus === 'loading'
+      ? true
+      : !user
+        ? false
+        : fetched
+          ? fetched.loading
+          : true
+  const error = !roomId
+    ? '房间不存在'
+    : authStatus === 'loading'
+      ? null
+      : !user
+        ? '登录后才能加入放映室'
+        : (fetched?.error ?? null)
 
   const sync = useRoomSocketSync({
     roomId: snapshot?.room.id ?? '',
@@ -541,33 +606,33 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   })
 
   useEffect(() => {
-    if (!roomId) {
-      setError('房间不存在')
-      setLoading(false)
-      return
+    if (!roomId || authStatus === 'loading' || !user) return
+    const requestKey: RoomFetchKey = { roomId, authStatus, user, refresh }
+    const initialState: RoomFetchState = {
+      key: requestKey,
+      snapshot: null,
+      playback: null,
+      episodeList: [],
+      animeDetail: null,
+      loading: true,
+      error: null,
+      playbackError: null,
     }
-    if (authStatus === 'loading') return
-    if (!user) {
-      setError('登录后才能加入放映室')
-      setLoading(false)
-      return
+    const updateRoom = (patch: Partial<Omit<RoomFetchState, 'key'>>) => {
+      setRoomFetch((prev) => ({
+        ...(prev && matchesRoomFetchKey(prev, requestKey) ? prev : initialState),
+        ...patch,
+        key: requestKey,
+      }))
     }
-
     let active = true
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 10_000)
-    setLoading(true)
-    setError(null)
-    setSnapshot(null)
-    setPlayback(null)
-    setEpisodeList([])
-    setAnimeDetail(null)
-    setPlaybackError(null)
 
     joinRoom(roomId, controller.signal)
       .then(async (roomSnapshot) => {
         if (!active) return
-        setSnapshot(roomSnapshot)
+        updateRoom({ snapshot: roomSnapshot })
         const detailPromise = fetchAnimeDetail(
           roomSnapshot.room.episode.anime.slug,
           controller.signal,
@@ -576,30 +641,31 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
           const source = await getPlaybackByEpisode(roomSnapshot.room.episodeId, controller.signal)
           if (!active) return
           if (source.ready) {
-            setPlayback(source)
+            updateRoom({ playback: source })
           } else if (source.reason === 'failed') {
-            setPlaybackError(source.error ?? '媒体处理失败')
+            updateRoom({ playbackError: source.error ?? '媒体处理失败' })
           } else {
-            setPlaybackError('这一集还在下载或转码')
+            updateRoom({ playbackError: '这一集还在下载或转码' })
           }
         } catch (reason) {
           if (!active) return
           if (reason instanceof ApiError && reason.status === 401) void refresh()
-          setPlaybackError(reason instanceof Error ? reason.message : '播放源读取失败')
+          updateRoom({
+            playbackError: reason instanceof Error ? reason.message : '播放源读取失败',
+          })
         }
         const detail = await detailPromise
         if (active && detail) {
-          setAnimeDetail(detail)
-          setEpisodeList(detail.episodes)
+          updateRoom({ animeDetail: detail, episodeList: detail.episodes })
         }
       })
       .catch((reason) => {
         if (!active) return
         if (reason instanceof ApiError && reason.status === 401) void refresh()
-        setError(reason instanceof Error ? reason.message : '加入房间失败')
+        updateRoom({ error: reason instanceof Error ? reason.message : '加入房间失败' })
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active) updateRoom({ loading: false })
         window.clearTimeout(timer)
       })
 
@@ -664,8 +730,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const members = sync.members.length > 0 ? sync.members : snapshot.members
   const canControl = sync.role === 'host' || sync.role === 'co-host'
   const source = playback?.hlsUrl ?? playback?.directUrl ?? null
-  const fallbackSrc =
-    playback?.hlsUrl && playback.directUrl ? playback.directUrl : undefined
+  const fallbackSrc = playback?.hlsUrl && playback.directUrl ? playback.directUrl : undefined
   const poster = playback?.mediaSource.posterUrl ?? anime.coverPath ?? ''
   const quality = playback?.mediaSource.height ? `${playback.mediaSource.height}P` : null
   const sourceLabel = playback?.hlsUrl ? 'ROOM · HLS' : playback ? 'ROOM · 直连' : 'ROOM'
@@ -876,7 +941,11 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
               <Clock3 size={12} />
               <span>房主控制播放 · 偏差超过 0.8 秒自动纠偏</span>
             </div>
-            <button type="button" className="room-underbar__invite" onClick={() => void copyInvite()}>
+            <button
+              type="button"
+              className="room-underbar__invite"
+              onClick={() => void copyInvite()}
+            >
               <Copy size={12} /> {room.code}
             </button>
           </div>
@@ -903,66 +972,63 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
           />
 
           <div className="room-chat">
-          <div className="room-chat__head">
-            <div>
-              <span className="eyebrow">Live chat</span>
-              <h2>
-                <MessageSquare size={15} /> 放映室聊天
-              </h2>
+            <div className="room-chat__head">
+              <div>
+                <span className="eyebrow">Live chat</span>
+                <h2>
+                  <MessageSquare size={15} /> 放映室聊天
+                </h2>
+              </div>
+              <span className="room-chat__online">
+                <i /> {members.length}
+              </span>
             </div>
-            <span className="room-chat__online">
-              <i /> {members.length}
-            </span>
-          </div>
 
-          <div className="room-chat__pinned">
-            <SparklePin />
-            <span>
-              本房间固定播放 <strong>{episodeLabel(episode.number)}</strong>，剧透请自觉折叠。
-            </span>
-          </div>
+            <div className="room-chat__pinned">
+              <SparklePin />
+              <span>
+                本房间固定播放 <strong>{episodeLabel(episode.number)}</strong>，剧透请自觉折叠。
+              </span>
+            </div>
 
-          <div className="room-chat__list" ref={chatListRef}>
-            {sync.messages.length === 0 ? (
-              <p className="room-chat__empty">还没有聊天，打个招呼吧。</p>
-            ) : (
-              sync.messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={cx('chat-message', message.self && 'is-self')}
-                >
-                  <Avatar name={message.author} color={message.color} size="sm" />
-                  <div className="chat-message__body">
-                    <div className="chat-message__top">
-                      <strong>{message.self ? '你' : message.author}</strong>
-                      <span>{relativeTime(message.time)}</span>
+            <div className="room-chat__list" ref={chatListRef}>
+              {sync.messages.length === 0 ? (
+                <p className="room-chat__empty">还没有聊天，打个招呼吧。</p>
+              ) : (
+                sync.messages.map((message) => (
+                  <div key={message.id} className={cx('chat-message', message.self && 'is-self')}>
+                    <Avatar name={message.author} color={message.color} size="sm" />
+                    <div className="chat-message__body">
+                      <div className="chat-message__top">
+                        <strong>{message.self ? '你' : message.author}</strong>
+                        <span>{relativeTime(message.time)}</span>
+                      </div>
+                      <p>{message.text}</p>
                     </div>
-                    <p>{message.text}</p>
                   </div>
-                </div>
-              ))
-            )}
-          </div>
+                ))
+              )}
+            </div>
 
-          <form
-            className="room-chat__form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              sendChat()
-            }}
-          >
-            <input
-              value={chatText}
-              maxLength={200}
-              placeholder="说点什么，别剧透…"
-              onChange={(event) => setChatText(event.target.value)}
-              aria-label="发送聊天消息"
-            />
-            <button type="submit" aria-label="发送" disabled={!chatText.trim()}>
-              <Send size={15} />
-            </button>
-          </form>
-                  </div>
+            <form
+              className="room-chat__form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                sendChat()
+              }}
+            >
+              <input
+                value={chatText}
+                maxLength={200}
+                placeholder="说点什么，别剧透…"
+                onChange={(event) => setChatText(event.target.value)}
+                aria-label="发送聊天消息"
+              />
+              <button type="submit" aria-label="发送" disabled={!chatText.trim()}>
+                <Send size={15} />
+              </button>
+            </form>
+          </div>
         </aside>
       </div>
 
@@ -980,10 +1046,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
           <div className="room-member-list">
             {members.map((member) => (
               <div key={member.userId} className="room-member">
-                <Avatar
-                  name={member.user.name}
-                  color={roomUserColor(member.user.name)}
-                />
+                <Avatar name={member.user.name} color={roomUserColor(member.user.name)} />
                 <div>
                   <strong>
                     {member.user.name}
@@ -1048,8 +1111,8 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
             ))}
           </div>
           <p className="sync-explainer">
-            服务端保存房间时间轴；房主每 2.2 秒发送心跳，访客偏差超过 0.8 秒时硬 seek。
-            连接中断后 Socket.IO 会自动重连并重新拉取快照。
+            服务端保存房间时间轴；房主每 2.2 秒发送心跳，访客偏差超过 0.8 秒时硬 seek。 连接中断后
+            Socket.IO 会自动重连并重新拉取快照。
           </p>
           <div className="sync-role-row">
             <Radio size={13} />

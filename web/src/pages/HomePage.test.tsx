@@ -76,9 +76,7 @@ describe('HomePage', () => {
 
     renderHome()
 
-    const kickers = screen
-      .getAllByText(/继续观看 · EP\./)
-      .map((element) => element.textContent)
+    const kickers = screen.getAllByText(/继续观看 · EP\./).map((element) => element.textContent)
     expect(kickers).toEqual(['继续观看 · EP.04', '继续观看 · EP.01'])
     expect(screen.queryByText('继续观看 · EP.02')).not.toBeInTheDocument()
     expect(screen.queryByText('继续观看 · EP.03')).not.toBeInTheDocument()

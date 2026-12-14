@@ -46,7 +46,10 @@ function createRoomsMock() {
   }
 }
 
-function createGateway(rooms: ReturnType<typeof createRoomsMock>, validateSession: ReturnType<typeof vi.fn>) {
+function createGateway(
+  rooms: ReturnType<typeof createRoomsMock>,
+  validateSession: ReturnType<typeof vi.fn>,
+) {
   const auth = { validateSession } as unknown as AuthService
   return new RoomsGateway(rooms as unknown as RoomsService, auth)
 }
@@ -245,7 +248,9 @@ describe('RoomsGateway', () => {
     const validateSession = vi.fn().mockResolvedValue(user)
     const gateway = createGateway(rooms, validateSession)
     const { emit } = createServer()
-    rooms.updateState.mockRejectedValue(new ForbiddenException('Only the host or co-host can control playback'))
+    rooms.updateState.mockRejectedValue(
+      new ForbiddenException('Only the host or co-host can control playback'),
+    )
     const client = createSocket()
     client.data.user = user
     client.data.sessionToken = 'session-token'

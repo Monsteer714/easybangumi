@@ -3,7 +3,12 @@ import path from 'node:path'
 import { Injectable, Logger } from '@nestjs/common'
 import { TaskState, type DownloadTask } from '@prisma/client'
 import { QbSnapshotService } from '../acquisitions/qb-snapshot.service'
-import { QbittorrentService, isTorrentStoppedState, type QbittorrentFile, type QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
+import {
+  QbittorrentService,
+  isTorrentStoppedState,
+  type QbittorrentFile,
+  type QbittorrentTorrent,
+} from '../acquisitions/qbittorrent.client'
 import { IdentifyService } from '../acquisitions/identify.service'
 import { matchReleaseWithFallback } from '../acquisitions/release/match'
 import { parseRelease } from '../acquisitions/release/parser'
@@ -64,14 +69,9 @@ function sleep(ms: number): Promise<void> {
 
 function isTorrentComplete(torrent: QbittorrentTorrent): boolean {
   if (torrent.progress >= 0.9999) return true
-  return [
-    'uploading',
-    'pausedUP',
-    'stoppedUP',
-    'queuedUP',
-    'stalledUP',
-    'forcedUP',
-  ].includes(torrent.state)
+  return ['uploading', 'pausedUP', 'stoppedUP', 'queuedUP', 'stalledUP', 'forcedUP'].includes(
+    torrent.state,
+  )
 }
 
 /**
@@ -88,10 +88,7 @@ const WAITING_TORRENT_STATES: ReadonlySet<string> = new Set([
 ])
 
 function isTorrentInactive(state: string | undefined): boolean {
-  return (
-    isTorrentStoppedState(state) ||
-    (state !== undefined && WAITING_TORRENT_STATES.has(state))
-  )
+  return isTorrentStoppedState(state) || (state !== undefined && WAITING_TORRENT_STATES.has(state))
 }
 
 interface DownloadStallStats {
@@ -121,19 +118,12 @@ export function downloadStallReason(
   if (isTorrentInactive(stats.state)) return null
   if (stats.dlspeed > 0) return null
 
-  const progressPercent = Math.max(
-    0,
-    Math.min(100, Math.floor(stats.progress * 100)),
-  )
+  const progressPercent = Math.max(0, Math.min(100, Math.floor(stats.progress * 100)))
   // Once a release has downloaded a meaningful part, leave it alone: failing
   // it risks losing progress and causing a hit-and-run. Slow is not dead.
   if (progressPercent >= minProgress) return null
 
-  if (
-    stats.num_seeds === 0 &&
-    (stats.num_complete ?? 0) === 0 &&
-    noProgressMs >= noSeedMs
-  ) {
+  if (stats.num_seeds === 0 && (stats.num_complete ?? 0) === 0 && noProgressMs >= noSeedMs) {
     return `No seeds after ${Math.round(noSeedMs / 60_000)} minutes (progress ${progressPercent}%)`
   }
   if (noProgressMs >= stallMs) {
@@ -145,7 +135,10 @@ export function downloadStallReason(
 function chooseVideoFile(files: QbittorrentFile[]): QbittorrentFile | null {
   return (
     files
-      .filter((file) => VIDEO_EXTENSION.test(file.name) && !/(?:^|\/)(?:sample|trailer)\b/i.test(file.name))
+      .filter(
+        (file) =>
+          VIDEO_EXTENSION.test(file.name) && !/(?:^|\/)(?:sample|trailer)\b/i.test(file.name),
+      )
       .filter((file) => file.progress >= 0.999)
       .sort((left, right) => right.size - left.size)[0] ?? null
   )
@@ -312,15 +305,11 @@ export class PipelineService {
 
     const infohash = task.infohash?.toLowerCase()
     const torrent =
-      (infohash
-        ? torrents.find((item) => item.hash.toLowerCase() === infohash)
-        : undefined) ?? selectTaskTorrent(torrents, task.id)
+      (infohash ? torrents.find((item) => item.hash.toLowerCase() === infohash) : undefined) ??
+      selectTaskTorrent(torrents, task.id)
     if (!torrent) {
       if (now - state.startedAt >= TORRENT_APPEAR_MS) {
-        await this.failTask(
-          task.id,
-          taskTimeoutError('Torrent did not appear in qBittorrent'),
-        )
+        await this.failTask(task.id, taskTimeoutError('Torrent did not appear in qBittorrent'))
         this.monitorStates.delete(task.id)
       }
       return
@@ -408,10 +397,7 @@ export class PipelineService {
     return null
   }
 
-  private async markTorrentDownloading(
-    taskId: string,
-    torrent: QbittorrentTorrent,
-  ): Promise<void> {
+  private async markTorrentDownloading(taskId: string, torrent: QbittorrentTorrent): Promise<void> {
     await this.prisma.downloadTask.updateMany({
       where: {
         id: taskId,
@@ -427,10 +413,7 @@ export class PipelineService {
     })
   }
 
-  private async finalizeDownload(
-    taskId: string,
-    torrent: QbittorrentTorrent,
-  ): Promise<void> {
+  private async finalizeDownload(taskId: string, torrent: QbittorrentTorrent): Promise<void> {
     const task = await this.prisma.downloadTask.findUnique({ where: { id: taskId } })
     if (!task) return
     if (await this.jobs.isTaskCancelled(taskId)) return
@@ -499,7 +482,7 @@ export class PipelineService {
       const match = await this.identify.identify(video.name, {
         // A review retry must re-identify without biasing the search toward
         // the tentative match that a human has not confirmed yet.
-        animeId: task.needsReview ? undefined : task.animeId ?? undefined,
+        animeId: task.needsReview ? undefined : (task.animeId ?? undefined),
         title: fallbackTitle,
       })
 
@@ -596,8 +579,7 @@ export class PipelineService {
           select: { id: true },
         })
         const episodeId =
-          existing?.id ??
-          (await this.catalog.ensureEpisode(animeId, episodeNumber)).id
+          existing?.id ?? (await this.catalog.ensureEpisode(animeId, episodeNumber)).id
 
         const auto =
           !matchNeedsReview &&
@@ -646,11 +628,7 @@ export class PipelineService {
     }
   }
 
-  async processTranscode(
-    taskId: string,
-    episodeId: string,
-    sourcePath: string,
-  ): Promise<void> {
+  async processTranscode(taskId: string, episodeId: string, sourcePath: string): Promise<void> {
     const task = await this.prisma.downloadTask.findUnique({
       where: { id: taskId },
       select: { state: true, episodeId: true },
@@ -704,9 +682,7 @@ export class PipelineService {
       orderBy: { createdAt: 'asc' },
       take: REQUEUE_LIMIT,
     })
-    const results = await Promise.allSettled(
-      tasks.map((task) => this.jobs.enqueueAcquire(task.id)),
-    )
+    const results = await Promise.allSettled(tasks.map((task) => this.jobs.enqueueAcquire(task.id)))
     const failed = results.filter((result) => result.status === 'rejected').length
     if (failed > 0) {
       this.logger.warn(`Could not requeue ${failed} of ${tasks.length} queued task(s)`)
@@ -754,9 +730,8 @@ export class PipelineService {
     if (snapshot.stale) return null
     if (knownHash) {
       const exact =
-        snapshot.torrents.find(
-          (item) => item.hash.toLowerCase() === knownHash.toLowerCase(),
-        ) ?? null
+        snapshot.torrents.find((item) => item.hash.toLowerCase() === knownHash.toLowerCase()) ??
+        null
       if (exact) return exact
     }
     // A retry may have re-added a torrent whose hash differs from the stored
@@ -765,10 +740,7 @@ export class PipelineService {
     return selectTaskTorrent(snapshot.torrents, taskId)
   }
 
-  private async failStalledDownload(
-    taskId: string,
-    message: string,
-  ): Promise<boolean> {
+  private async failStalledDownload(taskId: string, message: string): Promise<boolean> {
     const updated = await this.prisma.downloadTask.updateMany({
       where: {
         id: taskId,

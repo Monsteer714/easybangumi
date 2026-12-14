@@ -29,17 +29,11 @@ export interface TaskListParams {
   pageSize?: number
 }
 
-export function listTasks(
-  params: TaskListParams = {},
-  signal?: AbortSignal,
-): Promise<ApiTaskList> {
+export function listTasks(params: TaskListParams = {}, signal?: AbortSignal): Promise<ApiTaskList> {
   return apiFetch<ApiTaskList>('/admin/tasks', { query: { ...params }, signal })
 }
 
-export function createMagnet(
-  input: ApiCreateMagnetInput,
-  signal?: AbortSignal,
-): Promise<ApiTask> {
+export function createMagnet(input: ApiCreateMagnetInput, signal?: AbortSignal): Promise<ApiTask> {
   return apiFetch<ApiTask>('/admin/acquisitions', {
     method: 'POST',
     json: input,
@@ -72,24 +66,18 @@ export function deleteTask(id: string, signal?: AbortSignal): Promise<ApiDeleteT
   })
 }
 
-export function pauseTask(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ApiTaskControlResult> {
-  return apiFetch<ApiTaskControlResult>(
-    `/admin/tasks/${encodeURIComponent(id)}/pause`,
-    { method: 'POST', signal },
-  )
+export function pauseTask(id: string, signal?: AbortSignal): Promise<ApiTaskControlResult> {
+  return apiFetch<ApiTaskControlResult>(`/admin/tasks/${encodeURIComponent(id)}/pause`, {
+    method: 'POST',
+    signal,
+  })
 }
 
-export function resumeTask(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ApiTaskControlResult> {
-  return apiFetch<ApiTaskControlResult>(
-    `/admin/tasks/${encodeURIComponent(id)}/resume`,
-    { method: 'POST', signal },
-  )
+export function resumeTask(id: string, signal?: AbortSignal): Promise<ApiTaskControlResult> {
+  return apiFetch<ApiTaskControlResult>(`/admin/tasks/${encodeURIComponent(id)}/resume`, {
+    method: 'POST',
+    signal,
+  })
 }
 
 export function confirmMatch(
@@ -97,10 +85,11 @@ export function confirmMatch(
   input: ApiConfirmMatchInput,
   signal?: AbortSignal,
 ): Promise<ApiTask> {
-  return apiFetch<ApiTask>(
-    `/admin/tasks/${encodeURIComponent(id)}/confirm`,
-    { method: 'POST', json: input, signal },
-  )
+  return apiFetch<ApiTask>(`/admin/tasks/${encodeURIComponent(id)}/confirm`, {
+    method: 'POST',
+    json: input,
+    signal,
+  })
 }
 
 export function listFeeds(signal?: AbortSignal): Promise<ApiRssFeed[]> {
@@ -115,17 +104,11 @@ export function syncFeeds(feedId?: string, signal?: AbortSignal): Promise<ApiRss
   })
 }
 
-export function getRssSyncJob(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ApiRssSyncJob> {
+export function getRssSyncJob(id: string, signal?: AbortSignal): Promise<ApiRssSyncJob> {
   return apiFetch<ApiRssSyncJob>(`/admin/jobs/${encodeURIComponent(id)}`, { signal })
 }
 
-export function createFeed(
-  input: ApiCreateFeedInput,
-  signal?: AbortSignal,
-): Promise<ApiRssFeed> {
+export function createFeed(input: ApiCreateFeedInput, signal?: AbortSignal): Promise<ApiRssFeed> {
   return apiFetch<ApiRssFeed>('/admin/feeds', {
     method: 'POST',
     json: input,
@@ -145,11 +128,14 @@ export function updateFeed(
   })
 }
 
-export function deleteFeed(id: string, signal?: AbortSignal): Promise<{ id: string; deleted: true }> {
-  return apiFetch<{ id: string; deleted: true }>(
-    `/admin/feeds/${encodeURIComponent(id)}`,
-    { method: 'DELETE', signal },
-  )
+export function deleteFeed(
+  id: string,
+  signal?: AbortSignal,
+): Promise<{ id: string; deleted: true }> {
+  return apiFetch<{ id: string; deleted: true }>(`/admin/feeds/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  })
 }
 
 export function listRssItems(
@@ -167,20 +153,18 @@ export function bindRssItem(
   input: ApiBindRssItemInput,
   signal?: AbortSignal,
 ): Promise<ApiRssItemBindResult> {
-  return apiFetch<ApiRssItemBindResult>(
-    `/admin/rss/items/${encodeURIComponent(id)}/bind`,
-    { method: 'POST', json: input, signal },
-  )
+  return apiFetch<ApiRssItemBindResult>(`/admin/rss/items/${encodeURIComponent(id)}/bind`, {
+    method: 'POST',
+    json: input,
+    signal,
+  })
 }
 
-export function ignoreRssItem(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ApiDeleteTaskResult> {
-  return apiFetch<ApiDeleteTaskResult>(
-    `/admin/rss/items/${encodeURIComponent(id)}`,
-    { method: 'DELETE', signal },
-  )
+export function ignoreRssItem(id: string, signal?: AbortSignal): Promise<ApiDeleteTaskResult> {
+  return apiFetch<ApiDeleteTaskResult>(`/admin/rss/items/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  })
 }
 
 export function getAcquisitionStats(signal?: AbortSignal): Promise<ApiAcquisitionStats> {

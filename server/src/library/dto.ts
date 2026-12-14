@@ -22,8 +22,7 @@ export const upsertLibraryEntrySchema = z.object({
 })
 
 const clientUpdatedAtSchema = z.preprocess(
-  (value) =>
-    typeof value === 'string' || typeof value === 'number' ? new Date(value) : value,
+  (value) => (typeof value === 'string' || typeof value === 'number' ? new Date(value) : value),
   z.date(),
 )
 

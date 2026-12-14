@@ -31,27 +31,31 @@ export function useRoomSync(
   const [role, setRole] = useState<Role>('connecting')
   const [latency, setLatency] = useState(48)
   const [messages, setMessages] = useState<ChatMessage[]>(seedMessages)
+  const [clientId] = useState(() => `tab-${Math.random().toString(36).slice(2, 9)}`)
   const roleRef = useRef<Role>('connecting')
   const channelRef = useRef<BroadcastChannel | null>(null)
   const applyingRef = useRef(false)
   const guardTimerRef = useRef<number | null>(null)
-  const clientIdRef = useRef(`tab-${Math.random().toString(36).slice(2, 9)}`)
-
-  const changeRole = (next: Role) => {
-    roleRef.current = next
-    setRole(next)
-  }
 
   useEffect(() => {
+    let active = true
     const hostKey = `fanyu.room.host.${roomId}`
-    const clientId = clientIdRef.current
     let channel: BroadcastChannel | null = null
+    const applyRole = (next: Role) => {
+      roleRef.current = next
+      setRole(next)
+    }
 
     try {
       channel = new BroadcastChannel(`fanyu-room-${roomId}`)
     } catch {
-      changeRole('solo')
-      return
+      roleRef.current = 'solo'
+      queueMicrotask(() => {
+        if (active) setRole('solo')
+      })
+      return () => {
+        active = false
+      }
     }
     channelRef.current = channel
 
@@ -74,13 +78,16 @@ export function useRoomSync(
     }
 
     const currentLock = readLock()
-    if (currentLock && currentLock.id !== clientId && Date.now() - currentLock.ts < 9000) {
-      changeRole('guest')
-    } else if (claimHost()) {
-      changeRole('host')
-    } else {
-      changeRole('guest')
-    }
+    const initialRole: Role =
+      currentLock && currentLock.id !== clientId && Date.now() - currentLock.ts < 9000
+        ? 'guest'
+        : claimHost()
+          ? 'host'
+          : 'guest'
+    roleRef.current = initialRole
+    queueMicrotask(() => {
+      if (active) setRole(initialRole)
+    })
 
     const broadcastState = () => {
       const player = playerRef.current
@@ -156,7 +163,7 @@ export function useRoomSync(
         const lock = readLock()
         if (!lock || Date.now() - lock.ts > 10_000) {
           if (claimHost()) {
-            changeRole('host')
+            applyRole('host')
             broadcastState()
           }
         }
@@ -164,6 +171,7 @@ export function useRoomSync(
     }, 2200)
 
     return () => {
+      active = false
       channel?.close()
       channelRef.current = null
       window.clearInterval(heartbeat)
@@ -177,9 +185,7 @@ export function useRoomSync(
         }
       }
     }
-    // playerRef 是稳定的 ref 容器，不需要作为依赖。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId])
+  }, [roomId, clientId, playerRef])
 
   const post = (message: SyncMessage) => {
     channelRef.current?.postMessage(message)
@@ -189,7 +195,7 @@ export function useRoomSync(
     if (applyingRef.current) return
     post({
       type: 'control',
-      sender: clientIdRef.current,
+      sender: clientId,
       action: 'play',
       time: playerRef.current?.getTime() ?? 0,
     })
@@ -199,7 +205,7 @@ export function useRoomSync(
     if (applyingRef.current) return
     post({
       type: 'control',
-      sender: clientIdRef.current,
+      sender: clientId,
       action: 'pause',
       time: playerRef.current?.getTime() ?? 0,
     })
@@ -207,14 +213,14 @@ export function useRoomSync(
 
   const notifySeek = (time: number) => {
     if (applyingRef.current) return
-    post({ type: 'control', sender: clientIdRef.current, action: 'seek', time })
+    post({ type: 'control', sender: clientId, action: 'seek', time })
   }
 
   const sendChat = (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
     const message: ChatMessage = {
-      id: `${clientIdRef.current}-${Date.now()}`,
+      id: `${clientId}-${Date.now()}`,
       author: '阿屿',
       color: '#ff7aa8',
       text: trimmed,
@@ -222,7 +228,7 @@ export function useRoomSync(
       self: true,
     }
     setMessages((prev) => [...prev, message].slice(-120))
-    post({ type: 'chat', sender: clientIdRef.current, message })
+    post({ type: 'chat', sender: clientId, message })
   }
 
   return {

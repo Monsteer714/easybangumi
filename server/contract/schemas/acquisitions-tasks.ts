@@ -5,10 +5,7 @@ import type {
   TaskListResult,
   TaskPauseResult,
 } from '../../src/acquisitions/acquisitions.service'
-import type {
-  BatchTaskResult,
-  BatchTaskResultSet,
-} from '../../src/acquisitions/batch-tasks'
+import type { BatchTaskResult, BatchTaskResultSet } from '../../src/acquisitions/batch-tasks'
 import { TaskMatchSourceSchema, TaskStateSchema, isoDate, responseSchema } from './common'
 
 export const DownloadStateSchema = z.enum([
@@ -103,13 +100,7 @@ export const TaskPauseResultSchema = responseSchema<TaskPauseResult>()(
   }),
 )
 
-export const BatchTaskActionSchema = z.enum([
-  'pause',
-  'resume',
-  'start',
-  'retry',
-  'delete',
-])
+export const BatchTaskActionSchema = z.enum(['pause', 'resume', 'start', 'retry', 'delete'])
 
 export const BatchTaskErrorCodeSchema = z.enum([
   'NOT_FOUND',

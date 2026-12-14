@@ -103,9 +103,7 @@ describe('proxyResponse', () => {
   it('rejects oversized chunk declarations', async () => {
     const socket = new PassThrough()
     const responsePromise = proxyResponse(socket as unknown as TLSSocket)
-    socket.write(
-      'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1000000\r\n',
-    )
+    socket.write('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1000000\r\n')
     const response = await responsePromise
     await expect(
       (async () => {

@@ -3,9 +3,7 @@ import { seasonFromTitle } from '../title-similarity'
 /**
  * Returns the season encoded in an anime title, defaulting to the first.
  */
-export function animeSeason(
-  titles: Array<string | null | undefined>,
-): number {
+export function animeSeason(titles: Array<string | null | undefined>): number {
   for (const title of titles) {
     if (!title?.trim()) continue
     const season = seasonFromTitle(title)

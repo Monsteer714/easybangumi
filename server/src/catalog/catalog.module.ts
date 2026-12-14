@@ -11,12 +11,7 @@ import { CatalogService } from './catalog.service'
 @Module({
   imports: [PrismaModule, AuthModule],
   controllers: [CatalogController, CatalogAdminController],
-  providers: [
-    CatalogService,
-    BangumiClient,
-    BangumiService,
-    CatalogImportService,
-  ],
+  providers: [CatalogService, BangumiClient, BangumiService, CatalogImportService],
   exports: [CatalogService, BangumiService, CatalogImportService],
 })
 export class CatalogModule {}

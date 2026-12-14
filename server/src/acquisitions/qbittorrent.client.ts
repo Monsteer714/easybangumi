@@ -189,8 +189,7 @@ export class QbittorrentService {
           added_torrent_ids?: string[]
         }
         const success =
-          (parsed.added_torrent_ids?.length ?? 0) > 0 ||
-          (parsed.success_count ?? 0) > 0
+          (parsed.added_torrent_ids?.length ?? 0) > 0 || (parsed.success_count ?? 0) > 0
         if (!success) {
           throw new BadGatewayException('qBittorrent did not confirm the torrent')
         }
@@ -205,9 +204,7 @@ export class QbittorrentService {
     }
   }
 
-  private async fetchTorrentFile(
-    source: URL,
-  ): Promise<{ buffer: Buffer; name: string }> {
+  private async fetchTorrentFile(source: URL): Promise<{ buffer: Buffer; name: string }> {
     let file
     try {
       file = await fetchPublicHttpBuffer(source.toString(), {
@@ -216,10 +213,7 @@ export class QbittorrentService {
         label: 'Torrent URL',
       })
     } catch (error) {
-      if (
-        error instanceof BadGatewayException ||
-        error instanceof GatewayTimeoutException
-      ) {
+      if (error instanceof BadGatewayException || error instanceof GatewayTimeoutException) {
         throw error
       }
       throw this.transportError('torrent download', error)
@@ -258,9 +252,7 @@ export class QbittorrentService {
     }
 
     const query = params.toString()
-    const response = await this.request(
-      `/api/v2/torrents/info${query ? `?${query}` : ''}`,
-    )
+    const response = await this.request(`/api/v2/torrents/info${query ? `?${query}` : ''}`)
     return this.readJson<QbittorrentTorrent[]>(response, 'torrent list')
   }
 
@@ -330,12 +322,7 @@ export class QbittorrentService {
       body: new URLSearchParams({ hashes: normalized }).toString(),
     }
 
-    const response = await this.request(
-      `/api/v2/torrents/${command}`,
-      init,
-      true,
-      [404],
-    )
+    const response = await this.request(`/api/v2/torrents/${command}`, init, true, [404])
     if (response.status !== 404) return
     await this.request(`/api/v2/torrents/${legacyCommand}`, init)
   }
@@ -401,13 +388,16 @@ export class QbittorrentService {
     const setCookies =
       typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
     const fallbackCookie = response.headers.get('set-cookie')
-    const cookieParts = setCookies.length > 0
-      ? setCookies.map((value) => value.split(';')[0]?.trim() ?? '')
-      : [fallbackCookie?.split(';')[0]?.trim() ?? '']
+    const cookieParts =
+      setCookies.length > 0
+        ? setCookies.map((value) => value.split(';')[0]?.trim() ?? '')
+        : [fallbackCookie?.split(';')[0]?.trim() ?? '']
     const cookie = cookieParts.filter((value) => value.length > 0).join('; ')
 
     if (!cookie) {
-      throw new BadGatewayException('qBittorrent login succeeded without returning a session cookie')
+      throw new BadGatewayException(
+        'qBittorrent login succeeded without returning a session cookie',
+      )
     }
 
     this.cookie = cookie
@@ -451,9 +441,7 @@ export class QbittorrentService {
     if (!response.ok && !tolerateStatus.includes(response.status)) {
       const detail = (await response.text().catch(() => '')).trim().slice(0, 200)
       throw new BadGatewayException(
-        `qBittorrent request failed with status ${response.status}${
-          detail ? `: ${detail}` : ''
-        }`,
+        `qBittorrent request failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
       )
     }
 
@@ -470,10 +458,7 @@ export class QbittorrentService {
   }
 
   private transportError(action: string, error: unknown): Error {
-    if (
-      error instanceof Error &&
-      (error.name === 'TimeoutError' || error.name === 'AbortError')
-    ) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
       return new GatewayTimeoutException(`qBittorrent ${action} timed out`)
     }
     return new BadGatewayException(`qBittorrent ${action} failed`)

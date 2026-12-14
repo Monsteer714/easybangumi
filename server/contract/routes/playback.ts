@@ -1,12 +1,6 @@
 import { z } from 'zod'
 import { PlaybackResponseSchema } from '../schemas/playback'
-import {
-  NOT_FOUND,
-  UNAUTHORIZED,
-  idParam,
-  sessionSecurity,
-  type ContractContext,
-} from '../context'
+import { NOT_FOUND, UNAUTHORIZED, idParam, sessionSecurity, type ContractContext } from '../context'
 
 export function registerPlaybackRoutes(ctx: ContractContext): void {
   ctx.registry.registerPath({

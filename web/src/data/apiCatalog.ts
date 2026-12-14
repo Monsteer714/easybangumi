@@ -25,9 +25,7 @@ function mapEpisode(
     titleJa: episode.titleJa ?? '',
     airDate: toDateOnly(episode.airDate),
     duration:
-      episode.durationSec != null
-        ? Math.max(1, Math.round(episode.durationSec))
-        : fallbackDuration,
+      episode.durationSec != null ? Math.max(1, Math.round(episode.durationSec)) : fallbackDuration,
   }
 }
 
@@ -88,10 +86,7 @@ export function mapCatalogItems(
  * Detail responses replace the seed episode list and synopsis. Covers come
  * from the API media path; seed-only presentation fields remain optional.
  */
-export function mapAnimeDetail(
-  detail: ApiAnimeDetail,
-  seedBySlug?: Map<string, Anime>,
-): Anime {
+export function mapAnimeDetail(detail: ApiAnimeDetail, seedBySlug?: Map<string, Anime>): Anime {
   const seed = seedBySlug?.get(detail.slug)
   const base = mapCatalogItem(detail, seed, 0)
   const fallbackDuration = base.duration > 0 ? base.duration * 60 : 1440

@@ -160,9 +160,7 @@ describe('RoomsService', () => {
       const prisma = createPrismaMock()
       const service = createService(prisma)
       prisma.episode.findUnique.mockResolvedValue(makeEpisode())
-      prisma.room.findUnique
-        .mockResolvedValueOnce({ id: 'taken' })
-        .mockResolvedValueOnce(null)
+      prisma.room.findUnique.mockResolvedValueOnce({ id: 'taken' }).mockResolvedValueOnce(null)
       prisma.room.create.mockResolvedValue(makeRoom({ name: 'Watch party' }))
 
       const snapshot = await service.create('u1', { episodeId: 'e1', name: 'Watch party' })
@@ -205,9 +203,7 @@ describe('RoomsService', () => {
       const service = createService(prisma)
       prisma.episode.findUnique.mockResolvedValue(makeEpisode())
       prisma.room.findUnique.mockResolvedValue(null)
-      prisma.room.create
-        .mockRejectedValueOnce({ code: 'P2002' })
-        .mockResolvedValueOnce(makeRoom())
+      prisma.room.create.mockRejectedValueOnce({ code: 'P2002' }).mockResolvedValueOnce(makeRoom())
 
       const snapshot = await service.create('u1', { episodeId: 'e1' })
 
@@ -604,9 +600,7 @@ describe('RoomsService', () => {
 
       await service.listMessages('r1', 'u1', 0)
 
-      expect(prisma.roomMessage.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ take: 1 }),
-      )
+      expect(prisma.roomMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 1 }))
     })
 
     it('rejects message listing for non-members', async () => {

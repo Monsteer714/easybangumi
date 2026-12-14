@@ -66,10 +66,7 @@ function makeAcquisitions(
   return { service, qbittorrent }
 }
 
-function makePipeline(
-  jobPort = fakeJobs(),
-  transcode: Record<string, unknown> = {},
-) {
+function makePipeline(jobPort = fakeJobs(), transcode: Record<string, unknown> = {}) {
   return new PipelineService(
     prisma,
     {} as QbittorrentService,
@@ -100,9 +97,9 @@ describe('PostgreSQL integration', () => {
     expect(applied?.count).toBeGreaterThan(0)
 
     const user = await createUser(prisma)
-    await expect(
-      prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
-    ).resolves.toMatchObject({ id: user.id })
+    await expect(prisma.user.findUniqueOrThrow({ where: { id: user.id } })).resolves.toMatchObject({
+      id: user.id,
+    })
   })
 
   it('keeps one task when the same infohash is created concurrently', async () => {
@@ -145,9 +142,7 @@ describe('PostgreSQL integration', () => {
     await service.deleteTask(task.id)
 
     expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith('b'.repeat(40), false)
-    await expect(
-      prisma.downloadTask.findUnique({ where: { id: task.id } }),
-    ).resolves.toBeNull()
+    await expect(prisma.downloadTask.findUnique({ where: { id: task.id } })).resolves.toBeNull()
 
     const rssItem = await prisma.rssItem.findUniqueOrThrow({ where: { id: item.id } })
     expect(rssItem.state).toBe('IGNORED')
@@ -161,12 +156,8 @@ describe('PostgreSQL integration', () => {
       connection: jobs.redis,
     })
     try {
-      await expect(
-        acquisition.getJob(`acquire-${task.id}`),
-      ).resolves.toBeUndefined()
-      await expect(
-        transcode.getJob(`transcode-${task.id}`),
-      ).resolves.toBeUndefined()
+      await expect(acquisition.getJob(`acquire-${task.id}`)).resolves.toBeUndefined()
+      await expect(transcode.getJob(`transcode-${task.id}`)).resolves.toBeUndefined()
     } finally {
       await acquisition.close()
       await transcode.close()
@@ -191,13 +182,9 @@ describe('PostgreSQL integration', () => {
       },
     })
 
-    await expect(service.deleteTask(task.id)).rejects.toBeInstanceOf(
-      BadGatewayException,
-    )
+    await expect(service.deleteTask(task.id)).rejects.toBeInstanceOf(BadGatewayException)
 
-    await expect(
-      prisma.downloadTask.findUnique({ where: { id: task.id } }),
-    ).resolves.not.toBeNull()
+    await expect(prisma.downloadTask.findUnique({ where: { id: task.id } })).resolves.not.toBeNull()
     const rssItem = await prisma.rssItem.findUniqueOrThrow({ where: { id: item.id } })
     expect(rssItem.state).toBe('TASK_CREATED')
     expect(rssItem.taskId).toBe(task.id)
@@ -304,9 +291,7 @@ describe('PostgreSQL integration', () => {
     })
 
     await expect(auth.validateSession(token)).resolves.toBeNull()
-    await expect(
-      prisma.session.count({ where: { userId: user.id } }),
-    ).resolves.toBe(0)
+    await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0)
   })
 
   it('keeps the newest progress when an older write arrives late', async () => {

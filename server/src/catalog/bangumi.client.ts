@@ -147,9 +147,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isAbortError(error: unknown): boolean {
-  return (
-    error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
-  )
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 }
 
 function assertSubjectId(id: number): void {
@@ -235,10 +233,7 @@ export class BangumiClient {
     this.sleep =
       options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
     this.now = options.now ?? (() => Date.now())
-    this.minIntervalMs = Math.max(
-      0,
-      Math.trunc(options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS),
-    )
+    this.minIntervalMs = Math.max(0, Math.trunc(options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS))
     this.timeoutMs = Math.max(1, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS))
     this.retries = Math.max(0, Math.trunc(options.retries ?? DEFAULT_RETRIES))
     this.cacheTtlMs = Math.max(0, Math.trunc(options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS))
@@ -266,7 +261,6 @@ export class BangumiClient {
   async getEpisodes(subjectId: number): Promise<BangumiEpisode[]> {
     assertSubjectId(subjectId)
     const episodes = new Map<number, BangumiEpisode>()
-    let total = 0
 
     for (let page = 0; page < EPISODE_MAX_PAGES; page += 1) {
       const offset = page * EPISODE_PAGE_LIMIT
@@ -285,7 +279,7 @@ export class BangumiClient {
         if (episode) episodes.set(episode.id, episode)
       }
 
-      total = typeof payload.total === 'number' && payload.total > 0 ? payload.total : 0
+      const total = typeof payload.total === 'number' && payload.total > 0 ? payload.total : 0
       if (payload.data.length === 0 || total === 0 || episodes.size >= total) break
     }
 
@@ -403,11 +397,9 @@ export class BangumiClient {
       } catch (error) {
         if (error instanceof BangumiError) throw error
         if (isAbortError(error)) {
-          throw new BangumiError(
-            'TIMEOUT',
-            `Bangumi request timed out after ${this.timeoutMs}ms`,
-            { cause: error },
-          )
+          throw new BangumiError('TIMEOUT', `Bangumi request timed out after ${this.timeoutMs}ms`, {
+            cause: error,
+          })
         }
         throw new BangumiError('NETWORK', `Bangumi request failed: ${url.pathname}`, {
           cause: error,

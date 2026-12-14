@@ -54,9 +54,7 @@ export class CatalogAdminController {
   constructor(private readonly catalog: CatalogImportService) {}
 
   @Get('bangumi/search')
-  async search(
-    @Query(new ZodValidationPipe(SearchQuerySchema)) query: SearchQuery,
-  ) {
+  async search(@Query(new ZodValidationPipe(SearchQuerySchema)) query: SearchQuery) {
     try {
       return { items: await this.catalog.search(query.q, query.limit) }
     } catch (error) {
@@ -66,9 +64,7 @@ export class CatalogAdminController {
 
   @Post('bangumi/import')
   @HttpCode(HttpStatus.OK)
-  async importSubject(
-    @Body(new ZodValidationPipe(ImportSchema)) body: ImportInput,
-  ) {
+  async importSubject(@Body(new ZodValidationPipe(ImportSchema)) body: ImportInput) {
     try {
       return await this.catalog.importByBangumiId(body.bangumiId)
     } catch (error) {

@@ -114,29 +114,29 @@ start against an unmigrated database.
 `.env.example` contains the shared development defaults. Compose also reads
 these values from `.env`:
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string for local runs. Compose replaces the host with `postgres`. |
-| `REDIS_URL` | Redis connection string. Compose replaces the host with `redis`. |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Seeded admin account. |
-| `MEDIA_ROOT` | Media root; defaults to `./storage` relative to the process working directory. Compose uses `/srv/media`. |
-| `DOWNLOAD_ROOT` | Completed download root for the worker. Compose uses the shared `/downloads` volume. |
-| `WEB_ORIGIN` | Allowed browser origins; comma-separated when more than one origin is used (for example a local dev URL and a tunnel URL). |
-| `TRUST_PROXY` | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers. |
-| `COOKIE_SECURE` | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`. |
-| `QBITTORRENT_*` | qBittorrent WebAPI URL and credentials. |
-| `ACQUISITION_CONCURRENCY` | Concurrent “add torrent” jobs; default `3`. This does not limit active downloads; qBittorrent's `max_active_downloads` owns download concurrency. |
-| `DOWNLOAD_NO_SEED_MS` | How long a below-5% torrent may have no seeds before it is marked `STALLED`; default `1800000` (30 minutes). |
-| `DOWNLOAD_STALL_MS` | How long a below-5% torrent may make no progress before it is marked `STALLED`; default `3600000` (60 minutes). |
-| `DOWNLOAD_STALL_MIN_PROGRESS` | Progress percentage at or above which a torrent is never auto-failed for stalling; default `5`. |
-| `DOWNLOAD_MAX_MS` | Hard download deadline excluding paused time; default `86400000` (24 hours). |
-| `TRANSCODE_CONCURRENCY` | Concurrent ffmpeg jobs; default `1`. |
-| `BANGUMI_TIMEOUT_MS` | Bangumi request timeout; default `120000`, max `300000`. |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. `POSTGRES_PASSWORD` is required by `docker-compose.yml`; add it to `.env`. |
-| `APP_DOMAIN` | Caddy site address. Defaults to `:80` (plain HTTP). Set a hostname for automatic TLS. |
-| `PUID`, `PGID`, `TZ` | qBittorrent file ownership and timezone. Defaults are `1000`, `1000`, and `UTC`. |
-| `SEED_DEMO_MEMBER` | Development-only opt-in for a `guest` member. |
-| `SEED_DEMO_PASSWORD` | Optional password for that guest; defaults to `guest123`. |
+| Variable                                            | Purpose                                                                                                                                                                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL`                                      | PostgreSQL connection string for local runs. Compose replaces the host with `postgres`.                                                                                                                      |
+| `REDIS_URL`                                         | Redis connection string. Compose replaces the host with `redis`.                                                                                                                                             |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME`    | Seeded admin account.                                                                                                                                                                                        |
+| `MEDIA_ROOT`                                        | Media root; defaults to `./storage` relative to the process working directory. Compose uses `/srv/media`.                                                                                                    |
+| `DOWNLOAD_ROOT`                                     | Completed download root for the worker. Compose uses the shared `/downloads` volume.                                                                                                                         |
+| `WEB_ORIGIN`                                        | Allowed browser origins; comma-separated when more than one origin is used (for example a local dev URL and a tunnel URL).                                                                                   |
+| `TRUST_PROXY`                                       | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers. |
+| `COOKIE_SECURE`                                     | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`.                                             |
+| `QBITTORRENT_*`                                     | qBittorrent WebAPI URL and credentials.                                                                                                                                                                      |
+| `ACQUISITION_CONCURRENCY`                           | Concurrent “add torrent” jobs; default `3`. This does not limit active downloads; qBittorrent's `max_active_downloads` owns download concurrency.                                                            |
+| `DOWNLOAD_NO_SEED_MS`                               | How long a below-5% torrent may have no seeds before it is marked `STALLED`; default `1800000` (30 minutes).                                                                                                 |
+| `DOWNLOAD_STALL_MS`                                 | How long a below-5% torrent may make no progress before it is marked `STALLED`; default `3600000` (60 minutes).                                                                                              |
+| `DOWNLOAD_STALL_MIN_PROGRESS`                       | Progress percentage at or above which a torrent is never auto-failed for stalling; default `5`.                                                                                                              |
+| `DOWNLOAD_MAX_MS`                                   | Hard download deadline excluding paused time; default `86400000` (24 hours).                                                                                                                                 |
+| `TRANSCODE_CONCURRENCY`                             | Concurrent ffmpeg jobs; default `1`.                                                                                                                                                                         |
+| `BANGUMI_TIMEOUT_MS`                                | Bangumi request timeout; default `120000`, max `300000`.                                                                                                                                                     |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. `POSTGRES_PASSWORD` is required by `docker-compose.yml`; add it to `.env`.                                                                                                     |
+| `APP_DOMAIN`                                        | Caddy site address. Defaults to `:80` (plain HTTP). Set a hostname for automatic TLS.                                                                                                                        |
+| `PUID`, `PGID`, `TZ`                                | qBittorrent file ownership and timezone. Defaults are `1000`, `1000`, and `UTC`.                                                                                                                             |
+| `SEED_DEMO_MEMBER`                                  | Development-only opt-in for a `guest` member.                                                                                                                                                                |
+| `SEED_DEMO_PASSWORD`                                | Optional password for that guest; defaults to `guest123`.                                                                                                                                                    |
 
 Do not commit `.env`. Use a URL-safe database password because it is embedded in
 `DATABASE_URL`, or URL-encode reserved characters.

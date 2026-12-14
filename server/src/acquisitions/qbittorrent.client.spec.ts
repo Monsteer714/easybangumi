@@ -56,9 +56,7 @@ describe('QbittorrentService login', () => {
   it('rejects an invalid-credentials response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(loginResponse(401, 'Unauthorized')))
 
-    await expect(new QbittorrentService().login()).rejects.toThrow(
-      /qBittorrent login failed/,
-    )
+    await expect(new QbittorrentService().login()).rejects.toThrow(/qBittorrent login failed/)
   })
 })
 
@@ -114,12 +112,8 @@ describe('QbittorrentService torrent sources', () => {
       .mockResolvedValueOnce(new Response('', { status: 404 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(
-      new QbittorrentService().deleteTorrent('a'.repeat(40)),
-    ).resolves.toBeUndefined()
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://qb.local:8080/api/v2/torrents/delete',
-    )
+    await expect(new QbittorrentService().deleteTorrent('a'.repeat(40))).resolves.toBeUndefined()
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://qb.local:8080/api/v2/torrents/delete')
   })
 
   it('rejects an HTML response instead of uploading it', async () => {
@@ -135,9 +129,7 @@ describe('QbittorrentService torrent sources', () => {
   })
 
   it('rejects an oversized HTTP torrent before uploading it', async () => {
-    fetchPublicHttpBufferMock.mockRejectedValue(
-      new BadGatewayException('Torrent URL is too large'),
-    )
+    fetchPublicHttpBufferMock.mockRejectedValue(new BadGatewayException('Torrent URL is too large'))
 
     await expect(
       new QbittorrentService().addTorrent('https://mikanani.me/Download/test.torrent'),
@@ -232,12 +224,8 @@ describe('QbittorrentService torrent controls', () => {
     await new QbittorrentService().pauseTorrent(HASH)
 
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://qb.local:8080/api/v2/torrents/stop',
-    )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://qb.local:8080/api/v2/torrents/pause',
-    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://qb.local:8080/api/v2/torrents/stop')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://qb.local:8080/api/v2/torrents/pause')
     expect(String(fetchMock.mock.calls[2]?.[1]?.body)).toBe(`hashes=${HASH}`)
   })
 
@@ -252,12 +240,8 @@ describe('QbittorrentService torrent controls', () => {
     await new QbittorrentService().resumeTorrent(HASH)
 
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(fetchMock.mock.calls[1]?.[0]).toBe(
-      'http://qb.local:8080/api/v2/torrents/start',
-    )
-    expect(fetchMock.mock.calls[2]?.[0]).toBe(
-      'http://qb.local:8080/api/v2/torrents/resume',
-    )
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('http://qb.local:8080/api/v2/torrents/start')
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('http://qb.local:8080/api/v2/torrents/resume')
   })
 
   it('does not fall back when stop fails for an unrelated reason', async () => {
@@ -267,9 +251,7 @@ describe('QbittorrentService torrent controls', () => {
       .mockResolvedValueOnce(new Response('Server Error', { status: 500 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(new QbittorrentService().pauseTorrent(HASH)).rejects.toThrow(
-      /status 500/,
-    )
+    await expect(new QbittorrentService().pauseTorrent(HASH)).rejects.toThrow(/status 500/)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

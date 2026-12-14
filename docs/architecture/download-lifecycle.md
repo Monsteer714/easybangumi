@@ -2,6 +2,7 @@
 
 > Frozen by GitHub issue #4: https://github.com/Monsteer714/easybangumi/issues/4
 > This document is the implementation contract. Change the issue and this file together.
+
 # 背景
 
 当前 `/manage` 的任务状态主要来自 `DownloadTask`（DB state/progress），Worker monitor 每 5 秒从 qBittorrent 同步一次；UI 每 10 秒读取 API。结果是：
@@ -98,23 +99,16 @@ sequenceDiagram
 
 ```ts
 export type DownloadState =
-  | 'downloading'
-  | 'queued'
-  | 'stalled'
-  | 'paused'
-  | 'seeding'
-  | 'checking'
-  | 'error'
-  | 'unknown'
+  'downloading' | 'queued' | 'stalled' | 'paused' | 'seeding' | 'checking' | 'error' | 'unknown'
 
 export interface TaskItem extends DownloadTask {
   paused: boolean
   downloadState: DownloadState | null
-  downloadProgress: number | null   // 0..100
+  downloadProgress: number | null // 0..100
   downloadSpeedBps: number | null
   downloadEtaSec: number | null
-  torrentState: string | null       // 原始 qB state，诊断用
-  downloadStale: boolean            // qB 快照不可用或任务无 torrent
+  torrentState: string | null // 原始 qB state，诊断用
+  downloadStale: boolean // qB 快照不可用或任务无 torrent
 }
 ```
 
@@ -145,17 +139,17 @@ export interface TaskListResult {
 
 ## qB 状态映射
 
-| qB state | downloadState | UI 标签 |
-| --- | --- | --- |
-| `downloading`, `forcedDL` | `downloading` | 下载中 |
-| `queuedDL` | `queued` | 等待下载 |
-| `stalledDL` | `stalled` | 下载阻塞 |
-| `stoppedDL`, `pausedDL` | `paused` | 已暂停 |
-| `uploading`, `forcedUP`, `stalledUP`, `queuedUP` | `seeding` | 做种中 |
-| `pausedUP`, `stoppedUP` | `paused` | 已暂停 |
-| `checkingDL`, `checkingUP`, `checkingResumeData`, `allocating`, `metaDL` | `checking` | 校验中/获取元数据 |
-| `error`, `missingFiles` | `error` | 错误 |
-| 其他/无 torrent | `unknown` / `null` | 未知 |
+| qB state                                                                 | downloadState      | UI 标签           |
+| ------------------------------------------------------------------------ | ------------------ | ----------------- |
+| `downloading`, `forcedDL`                                                | `downloading`      | 下载中            |
+| `queuedDL`                                                               | `queued`           | 等待下载          |
+| `stalledDL`                                                              | `stalled`          | 下载阻塞          |
+| `stoppedDL`, `pausedDL`                                                  | `paused`           | 已暂停            |
+| `uploading`, `forcedUP`, `stalledUP`, `queuedUP`                         | `seeding`          | 做种中            |
+| `pausedUP`, `stoppedUP`                                                  | `paused`           | 已暂停            |
+| `checkingDL`, `checkingUP`, `checkingResumeData`, `allocating`, `metaDL` | `checking`         | 校验中/获取元数据 |
+| `error`, `missingFiles`                                                  | `error`            | 错误              |
+| 其他/无 torrent                                                          | `unknown` / `null` | 未知              |
 
 ## 操作语义
 

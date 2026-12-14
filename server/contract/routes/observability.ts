@@ -1,10 +1,5 @@
 import { SystemStatusSchema } from '../schemas/observability'
-import {
-  FORBIDDEN,
-  UNAUTHORIZED,
-  sessionSecurity,
-  type ContractContext,
-} from '../context'
+import { FORBIDDEN, UNAUTHORIZED, sessionSecurity, type ContractContext } from '../context'
 
 export function registerObservabilityRoutes(ctx: ContractContext): void {
   ctx.registry.registerPath({

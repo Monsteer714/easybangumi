@@ -4,13 +4,7 @@ import { getPlaybackByAnimeEpisode } from '../api/playback'
 import type { ApiPlaybackReady } from '../api/types'
 
 export type PlaybackSourceState =
-  | 'demo'
-  | 'loading'
-  | 'api'
-  | 'processing'
-  | 'failed'
-  | 'unavailable'
-  | 'auth'
+  'demo' | 'loading' | 'api' | 'processing' | 'failed' | 'unavailable' | 'auth'
 
 export interface PlaybackSourceInput {
   slug: string
@@ -28,45 +22,56 @@ export interface PlaybackSourceResult {
   retry: () => void
 }
 
+interface ResolvedPlayback {
+  key: string
+  refresh: () => void | Promise<void>
+  state: PlaybackSourceState
+  playback: ApiPlaybackReady | null
+}
+
 export function usePlaybackSource(input: PlaybackSourceInput): PlaybackSourceResult {
   const { slug, episodeNumber, available, authStatus, userId, demoMode, refresh } = input
-  const [state, setState] = useState<PlaybackSourceState>(demoMode ? 'demo' : 'loading')
-  const [playback, setPlayback] = useState<ApiPlaybackReady | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [resolved, setResolved] = useState<ResolvedPlayback | null>(null)
+
+  const gateState: PlaybackSourceState | null = !available
+    ? demoMode
+      ? 'demo'
+      : 'unavailable'
+    : authStatus === 'loading'
+      ? 'loading'
+      : !userId
+        ? demoMode
+          ? 'demo'
+          : 'auth'
+        : null
+  const requestKey =
+    gateState === null
+      ? `${slug}\u0000${episodeNumber}\u0000${userId ?? ''}\u0000${demoMode ? 'demo' : 'api'}\u0000${attempt}`
+      : null
 
   useEffect(() => {
-    setPlayback(null)
-    if (!available) {
-      setState(demoMode ? 'demo' : 'unavailable')
-      return
-    }
-    if (authStatus === 'loading') {
-      setState('loading')
-      return
-    }
-    if (!userId) {
-      setState(demoMode ? 'demo' : 'auth')
-      return
-    }
+    if (requestKey === null) return
     let active = true
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 8_000)
-    setState('loading')
     getPlaybackByAnimeEpisode(slug, episodeNumber, controller.signal)
       .then((result) => {
         if (!active) return
         if (result.ready && (result.hlsUrl || result.directUrl)) {
-          setPlayback(result)
-          setState('api')
+          setResolved({ key: requestKey, refresh, state: 'api', playback: result })
           return
         }
-        setPlayback(null)
-        setState(result.ready ? 'unavailable' : result.reason)
+        setResolved({
+          key: requestKey,
+          refresh,
+          state: result.ready ? 'unavailable' : result.reason,
+          playback: null,
+        })
       })
       .catch((error) => {
         if (!active) return
-        setPlayback(null)
-        setState('unavailable')
+        setResolved({ key: requestKey, refresh, state: 'unavailable', playback: null })
         if (error instanceof ApiError && error.status === 401) void refresh()
       })
       .finally(() => window.clearTimeout(timer))
@@ -75,9 +80,20 @@ export function usePlaybackSource(input: PlaybackSourceInput): PlaybackSourceRes
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [slug, episodeNumber, available, authStatus, userId, demoMode, refresh, attempt])
+  }, [requestKey, slug, episodeNumber, refresh])
 
   const retry = useCallback(() => setAttempt((value) => value + 1), [])
+  const match =
+    requestKey !== null &&
+    resolved !== null &&
+    resolved.key === requestKey &&
+    resolved.refresh === refresh
+      ? resolved
+      : null
 
-  return { state, playback, retry }
+  return {
+    state: gateState ?? match?.state ?? 'loading',
+    playback: gateState === null ? (match?.playback ?? null) : null,
+    retry,
+  }
 }

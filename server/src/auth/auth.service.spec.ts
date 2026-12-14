@@ -345,9 +345,9 @@ describe('login throttling', () => {
     const verifySpy = vi.spyOn(service, 'verifyPassword').mockResolvedValue(false)
 
     prisma.user.findUnique.mockResolvedValue(null)
-    const unknownError = await service.login('missing', 'wrong-password', { ip: '10.0.0.1' }).catch(
-      (error: unknown) => error,
-    )
+    const unknownError = await service
+      .login('missing', 'wrong-password', { ip: '10.0.0.1' })
+      .catch((error: unknown) => error)
 
     prisma.user.findUnique.mockResolvedValue({
       ...member,
@@ -373,9 +373,9 @@ describe('login throttling', () => {
     const meta = { ip: '203.0.113.30' }
 
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      await expect(service.login(`missing${attempt}`, 'wrong-password', meta)).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      )
+      await expect(
+        service.login(`missing${attempt}`, 'wrong-password', meta),
+      ).rejects.toBeInstanceOf(UnauthorizedException)
     }
 
     await expect(service.login('missing-final', 'wrong-password', meta)).rejects.toMatchObject({
@@ -410,15 +410,12 @@ describe('login throttling', () => {
     const meta = { ip: '203.0.113.31' }
 
     const results = await Promise.allSettled(
-      Array.from({ length: 6 }, () =>
-        service.login('concurrent-user', 'wrong-password', meta),
-      ),
+      Array.from({ length: 6 }, () => service.login('concurrent-user', 'wrong-password', meta)),
     )
 
     expect(
       results.filter(
-        (result) =>
-          result.status === 'rejected' && result.reason instanceof UnauthorizedException,
+        (result) => result.status === 'rejected' && result.reason instanceof UnauthorizedException,
       ),
     ).toHaveLength(5)
     expect(

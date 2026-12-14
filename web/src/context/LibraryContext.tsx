@@ -133,27 +133,71 @@ interface LibraryContextValue {
 
 const LibraryContext = createContext<LibraryContextValue | null>(null)
 
+interface LibraryState {
+  authStatus: 'loading' | 'authenticated' | 'anonymous' | 'unavailable'
+  entries: LibraryEntry[]
+  entriesSource: 'local' | 'server'
+  progress: ProgressEntry[]
+  progressSource: 'local' | 'server'
+  serverIds: ReadonlyMap<string, string>
+}
+
+function initialLibraryState(authStatus: LibraryState['authStatus']): LibraryState {
+  const localSession = authStatus === 'anonymous' || authStatus === 'unavailable'
+  return {
+    authStatus,
+    entries: readStorage<LibraryEntry[]>(LIB_KEY, INITIAL_LIBRARY),
+    entriesSource: 'local',
+    progress: localSession ? readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS) : [],
+    progressSource: localSession ? 'local' : 'server',
+    serverIds: new Map(),
+  }
+}
+
+function transitionLibraryState(
+  authStatus: LibraryState['authStatus'],
+  previous: LibraryState,
+): LibraryState {
+  if (authStatus === 'authenticated') {
+    return {
+      ...previous,
+      authStatus,
+      progress: [],
+      progressSource: 'server',
+    }
+  }
+  if (authStatus === 'anonymous' || authStatus === 'unavailable') {
+    return {
+      authStatus,
+      entries: readStorage<LibraryEntry[]>(LIB_KEY, INITIAL_LIBRARY),
+      entriesSource: 'local',
+      progress: readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS),
+      progressSource: 'local',
+      serverIds: new Map(),
+    }
+  }
+  return { ...previous, authStatus }
+}
+
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const { status: authStatus, refresh } = useAuth()
   const { apiIdFor, items } = useCatalog()
-  const localSession = authStatus === 'anonymous' || authStatus === 'unavailable'
-  const [entries, setEntries] = useState<LibraryEntry[]>(() =>
-    readStorage<LibraryEntry[]>(LIB_KEY, INITIAL_LIBRARY),
-  )
-  const [progress, setProgress] = useState<ProgressEntry[]>(() =>
-    localSession ? readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS) : [],
-  )
-  const [serverIds, setServerIds] = useState<ReadonlyMap<string, string>>(() => new Map())
-  const [entriesSource, setEntriesSource] = useState<'local' | 'server'>('local')
-  const [progressSource, setProgressSource] = useState<'local' | 'server'>(
-    localSession ? 'local' : 'server',
-  )
+  const [storedState, setState] = useState<LibraryState>(() => initialLibraryState(authStatus))
+  const libraryState =
+    storedState.authStatus === authStatus
+      ? storedState
+      : transitionLibraryState(authStatus, storedState)
+  if (libraryState !== storedState) setState(libraryState)
+  const { entries, entriesSource, progress, progressSource, serverIds } = libraryState
   const libraryRequestId = useRef(0)
   const libraryAbortRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
   const authStatusRef = useRef(authStatus)
-  authStatusRef.current = authStatus
   const followAttemptAt = useRef(new Map<string, number>())
+
+  useEffect(() => {
+    authStatusRef.current = authStatus
+  }, [authStatus])
 
   const reloadLibrary = useCallback(async () => {
     if (!mountedRef.current || authStatusRef.current !== 'authenticated') return
@@ -178,11 +222,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const item = mapServerProgress(entry)
         if (item) serverProgress.push(item)
       }
-      setServerIds(ids)
-      setEntries(serverEntries.map(mapServerEntry))
-      setEntriesSource('server')
-      setProgress(serverProgress)
-      setProgressSource('server')
+      setState((current) => ({
+        ...current,
+        serverIds: ids,
+        entries: serverEntries.map(mapServerEntry),
+        entriesSource: 'server',
+        progress: serverProgress,
+        progressSource: 'server',
+      }))
     } catch (error) {
       if (!mountedRef.current || id !== libraryRequestId.current) return
       if (error instanceof ApiError && error.status === 401) {
@@ -196,22 +243,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   useEffect(() => {
-    if (authStatus === 'authenticated') {
-      // Never surface local/demo progress to a signed-in session; the
-      // authenticated library response replaces it.
-      setProgress([])
-      setProgressSource('server')
-      void reloadLibrary()
+    if (authStatus !== 'authenticated') {
+      libraryRequestId.current += 1
+      libraryAbortRef.current?.abort()
       return
     }
-    libraryRequestId.current += 1
-    libraryAbortRef.current?.abort()
-    if (authStatus === 'anonymous' || authStatus === 'unavailable') {
-      setEntries(readStorage<LibraryEntry[]>(LIB_KEY, INITIAL_LIBRARY))
-      setEntriesSource('local')
-      setProgress(readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS))
-      setProgressSource('local')
-      setServerIds(new Map())
+    let active = true
+    queueMicrotask(() => {
+      if (active) void reloadLibrary()
+    })
+    return () => {
+      active = false
+      libraryRequestId.current += 1
+      libraryAbortRef.current?.abort()
     }
   }, [authStatus, reloadLibrary])
 
@@ -249,10 +293,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [progress])
 
   const entryMap = useMemo(() => new Map(entries.map((entry) => [entry.slug, entry])), [entries])
-  const animeBySlug = useMemo(
-    () => new Map(items.map((anime) => [anime.slug, anime])),
-    [items],
-  )
+  const animeBySlug = useMemo(() => new Map(items.map((anime) => [anime.slug, anime])), [items])
 
   const stats = useMemo<LibraryStats>(() => {
     let episodes = 0
@@ -330,10 +371,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     (slug: string) => {
       const exists = entryMap.has(slug)
       const followed = !exists
-      setEntries((prev) => {
-        const current = prev.some((entry) => entry.slug === slug)
-        if (current) return prev.filter((entry) => entry.slug !== slug)
-        return [{ slug, status: 'watching', addedAt: Date.now() }, ...prev]
+      setState((current) => {
+        const currentExists = current.entries.some((entry) => entry.slug === slug)
+        const entries = currentExists
+          ? current.entries.filter((entry) => entry.slug !== slug)
+          : [{ slug, status: 'watching' as const, addedAt: Date.now() }, ...current.entries]
+        return { ...current, entries }
       })
 
       if (authStatus === 'authenticated') {
@@ -346,10 +389,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
 
   const setStatus = useCallback(
     (slug: string, status: LibraryStatus) => {
-      setEntries((prev) => {
-        const exists = prev.some((entry) => entry.slug === slug)
-        if (!exists) return [{ slug, status, addedAt: Date.now() }, ...prev]
-        return prev.map((entry) => (entry.slug === slug ? { ...entry, status } : entry))
+      setState((current) => {
+        const exists = current.entries.some((entry) => entry.slug === slug)
+        const entries = !exists
+          ? [{ slug, status, addedAt: Date.now() }, ...current.entries]
+          : current.entries.map((entry) => (entry.slug === slug ? { ...entry, status } : entry))
+        return { ...current, entries }
       })
 
       if (authStatus === 'authenticated') {
@@ -382,21 +427,27 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       if (!Number.isFinite(seconds) || seconds < 3) return
       const stamp = Date.now()
       const existing = entryMap.get(slug)
-      setProgress((prev) => {
-        const index = prev.findIndex((item) => item.slug === slug && item.episode === episode)
+      setState((current) => {
+        const index = current.progress.findIndex(
+          (item) => item.slug === slug && item.episode === episode,
+        )
         const nextItem: ProgressEntry = { slug, episode, seconds, duration, updatedAt: stamp }
-        if (index === -1) return [nextItem, ...prev]
-        return prev.map((item, i) => (i === index ? { ...nextItem, updatedAt: stamp } : item))
-      })
-      setEntries((prev) => {
-        const current = prev.find((entry) => entry.slug === slug)
-        if (!current) return [{ slug, status: 'watching', addedAt: stamp }, ...prev]
-        if (current.status === 'wish') {
-          return prev.map((entry) =>
+        const progress =
+          index === -1
+            ? [nextItem, ...current.progress]
+            : current.progress.map((item, i) =>
+                i === index ? { ...nextItem, updatedAt: stamp } : item,
+              )
+        const currentEntry = current.entries.find((entry) => entry.slug === slug)
+        let entries = current.entries
+        if (!currentEntry) {
+          entries = [{ slug, status: 'watching', addedAt: stamp }, ...current.entries]
+        } else if (currentEntry.status === 'wish') {
+          entries = current.entries.map((entry) =>
             entry.slug === slug ? { ...entry, status: 'watching' } : entry,
           )
         }
-        return prev
+        return { ...current, progress, entries }
       })
 
       // Watching an unfollowed/wish title follows it server-side too. Progress

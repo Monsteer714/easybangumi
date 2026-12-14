@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseRelease } from './parser'
-import {
-  MEDIA_TYPES,
-  RELEASE_KINDS,
-  type ParsedRelease,
-} from './types'
+import { MEDIA_TYPES, RELEASE_KINDS, type ParsedRelease } from './types'
 
 const SEED = 0x1a2b3c4d
 
@@ -152,9 +148,7 @@ describe('release parser properties', () => {
         coreIdentity(requireParsed(`${reordered.join(' ')} ${base}`)),
         `${base} with leading tags`,
       ).toStrictEqual(baseline)
-      expect(coreIdentity(requireParsed(base)), `${base} without tags`).toStrictEqual(
-        baseline,
-      )
+      expect(coreIdentity(requireParsed(base)), `${base} without tags`).toStrictEqual(baseline)
     }
   })
 
@@ -193,9 +187,7 @@ describe('release parser properties', () => {
     const cases = [...fixed]
     for (let iteration = 0; iteration < 25; iteration += 1) {
       cases.push(
-        atoms
-          .map((atom) => wrap(atom.value, pick(random, styles)))
-          .join(random() > 0.5 ? '' : ' '),
+        atoms.map((atom) => wrap(atom.value, pick(random, styles))).join(random() > 0.5 ? '' : ' '),
       )
     }
 
@@ -261,10 +253,7 @@ describe('release parser properties', () => {
       const group = pick(random, groups)
       const title = pick(random, titles)
       const episode = pick(random, episodes)
-      const tags = shuffle(random, TECHNICAL_TAGS).slice(
-        0,
-        Math.floor(random() * 4),
-      )
+      const tags = shuffle(random, TECHNICAL_TAGS).slice(0, Math.floor(random() * 4))
       const raw = [
         group === '六四位元字幕组' ? `${group}★${title}` : `[${group}] ${title}`,
         episode,

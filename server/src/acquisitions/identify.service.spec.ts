@@ -104,9 +104,7 @@ describe('IdentifyService', () => {
     })
 
     it('parses ordinal seasons and strips them from the title', () => {
-      const parsed = service.parseReleaseName(
-        'Sousou no Frieren 2nd Season - 05 [1080p].mkv',
-      )
+      const parsed = service.parseReleaseName('Sousou no Frieren 2nd Season - 05 [1080p].mkv')
 
       expect(parsed).toMatchObject({
         title: 'Sousou no Frieren',
@@ -196,9 +194,7 @@ describe('IdentifyService', () => {
     it('auto-matches a partial title at the lowered threshold', async () => {
       const { service } = createService([frieren])
 
-      const result = await service.identify(
-        '[SubsPlease] Frieren - 01 (1080p).mkv',
-      )
+      const result = await service.identify('[SubsPlease] Frieren - 01 (1080p).mkv')
 
       expect(result).toMatchObject({
         animeId: 'anime-frieren',
@@ -213,9 +209,7 @@ describe('IdentifyService', () => {
     it('routes a partial title across multiple seasons to review', async () => {
       const { service } = createService([frieren, frierenSeason2])
 
-      const result = await service.identify(
-        '[SubsPlease] Frieren - 01 (1080p).mkv',
-      )
+      const result = await service.identify('[SubsPlease] Frieren - 01 (1080p).mkv')
 
       expect(result).toMatchObject({
         episodeNumber: 1,
@@ -226,9 +220,7 @@ describe('IdentifyService', () => {
     it('requires review when no candidate matches', async () => {
       const { service } = createService([frieren])
 
-      const result = await service.identify(
-        '[Group] Totally Different Show - 01 [1080p].mkv',
-      )
+      const result = await service.identify('[Group] Totally Different Show - 01 [1080p].mkv')
 
       expect(result.animeId).toBeNull()
       expect(result.confidence).toBe(0)

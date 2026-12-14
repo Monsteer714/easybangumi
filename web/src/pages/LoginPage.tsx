@@ -11,6 +11,7 @@ type Mode = 'login' | 'register'
 function safeRedirect(value: string | null): string {
   if (!value || !value.startsWith('/') || value.startsWith('//')) return '/'
   if (value === '/login' || value.startsWith('/login?')) return '/'
+  // eslint-disable-next-line no-control-regex -- intentionally reject ASCII control characters in redirect targets
   if (/[\\\u0000-\u001f]/.test(value)) return '/'
   return value
 }
@@ -235,8 +236,7 @@ export function LoginPage() {
         </form>
 
         <p className="auth-note">
-          不登录也可以浏览番剧库；播放与追番同步需要登录。
-          完整逐集历史仍在接入中。
+          不登录也可以浏览番剧库；播放与追番同步需要登录。 完整逐集历史仍在接入中。
         </p>
         <Link to="/" className="auth-back">
           {DEMO_MODE ? '先以演示模式看看' : '返回首页'}

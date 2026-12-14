@@ -259,8 +259,7 @@
   border: 1px solid var(--line);
   border-radius: 17px;
   overflow: hidden;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.038), rgba(255, 255, 255, 0.012));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.038), rgba(255, 255, 255, 0.012));
 }
 
 .room-chat__head {
@@ -624,20 +623,6 @@
   margin-left: auto;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 .library-calendar {
   padding: 22px;
   margin-bottom: 32px;
@@ -881,10 +866,6 @@
 .library-tab.is-active span {
   color: var(--pink);
 }
-
-
-
-
 
 .room-page .watch-aside {
   position: static;

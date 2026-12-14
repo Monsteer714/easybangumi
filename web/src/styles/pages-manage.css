@@ -1719,9 +1719,6 @@
     grid-template-columns: minmax(0, 1fr) 300px;
   }
 
-
-
-
   .detail-hero__grid {
     grid-template-columns: 220px minmax(0, 1fr);
     gap: 26px;
@@ -1755,9 +1752,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-
-
-
   .rooms-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1766,8 +1760,6 @@
     grid-column: 1 / -1;
     min-height: 130px;
   }
-
-
 
   .manage-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1833,8 +1825,6 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-
-
   .simple-head {
     align-items: flex-start;
     flex-direction: column;
@@ -1853,10 +1843,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-
-
-
-
   .page-hero__row {
     align-items: flex-start;
     flex-direction: column;
@@ -1870,8 +1856,6 @@
   .page-hero__stats > div {
     text-align: left;
   }
-
-
 
   .task-row__percent {
     display: none;
@@ -1901,13 +1885,9 @@
     margin-bottom: 34px;
   }
 
-
-
-
   .rooms-join input {
     width: 110px;
   }
-
 
   .rooms-grid {
     grid-template-columns: 1fr;
@@ -2140,8 +2120,6 @@
     font-size: 20px;
   }
 
-
-
   .filter-panel {
     padding: 10px;
   }
@@ -2206,7 +2184,6 @@
     display: none;
   }
 
-
   .rooms-page-head__actions {
     flex-direction: column;
     align-items: stretch;
@@ -2224,9 +2201,6 @@
     flex: 1;
     width: auto;
   }
-
-
-
 
   .week-day {
     flex: 0 0 76px;

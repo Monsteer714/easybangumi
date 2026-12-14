@@ -89,9 +89,7 @@ class ProxyResponse extends Readable {
     }
 
     const encoding = this.headers['transfer-encoding']
-    this.chunked = String(
-      Array.isArray(encoding) ? encoding.join(',') : (encoding ?? ''),
-    )
+    this.chunked = String(Array.isArray(encoding) ? encoding.join(',') : (encoding ?? ''))
       .toLowerCase()
       .includes('chunked')
     const length = Number(this.headers['content-length'])
@@ -222,10 +220,7 @@ function noProxyMatches(target: URL, raw: string | undefined): boolean {
  * Selects a proxy for a URL using the conventional environment variables.
  * Returns null when the target is excluded by NO_PROXY or no proxy is set.
  */
-export function proxyUrlFor(
-  target: URL,
-  env: NodeJS.ProcessEnv = process.env,
-): URL | null {
+export function proxyUrlFor(target: URL, env: NodeJS.ProcessEnv = process.env): URL | null {
   const noProxy = env.NO_PROXY ?? env.no_proxy
   if (noProxyMatches(target, noProxy)) return null
 

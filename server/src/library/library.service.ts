@@ -311,12 +311,9 @@ export class LibraryService {
     return progress
   }
 
-  private isWatched(
-    row: Pick<ProgressRow, 'positionSec' | 'durationSec' | 'completed'>,
-  ): boolean {
+  private isWatched(row: Pick<ProgressRow, 'positionSec' | 'durationSec' | 'completed'>): boolean {
     return (
-      row.completed ||
-      (row.durationSec > 0 && row.positionSec / row.durationSec >= WATCHED_RATIO)
+      row.completed || (row.durationSec > 0 && row.positionSec / row.durationSec >= WATCHED_RATIO)
     )
   }
 

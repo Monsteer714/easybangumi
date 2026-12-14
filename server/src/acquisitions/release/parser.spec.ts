@@ -138,9 +138,7 @@ describe('parseRelease', () => {
       releaseKind: 'batch',
       mediaType: 'unknown',
     })
-    expect(
-      parse('[Group] Title 01-12 Complete Batch [1080p]'),
-    ).toMatchObject({
+    expect(parse('[Group] Title 01-12 Complete Batch [1080p]')).toMatchObject({
       titleEn: 'Title',
       episode: 1,
       episodeEnd: 12,
@@ -330,9 +328,7 @@ describe('parseRelease', () => {
   })
 
   it('splits a mixed-script title on an explicit underscore fragment', () => {
-    const parsed = parse(
-      '【悠哈璃羽字幕社】[青之芦苇_Ao Ashi][1][x264 1080p][CHS]',
-    )
+    const parsed = parse('【悠哈璃羽字幕社】[青之芦苇_Ao Ashi][1][x264 1080p][CHS]')
 
     expect(parsed).toMatchObject({
       titleZh: '青之芦苇',
@@ -367,9 +363,7 @@ describe('parseRelease', () => {
   })
 
   it('does not treat a first-bracket CJK subtitle as the group', () => {
-    const parsed = parse(
-      '[繁日双语][SweetSub][冰之城墙][24][WebRip][1080P][AVC 8bit]',
-    )
+    const parsed = parse('[繁日双语][SweetSub][冰之城墙][24][WebRip][1080P][AVC 8bit]')
 
     expect(parsed).toMatchObject({
       titleZh: '冰之城墙',
@@ -380,9 +374,7 @@ describe('parseRelease', () => {
   })
 
   it('keeps underscored Latin names as one title fragment', () => {
-    const parsed = parse(
-      '[Group][冰之城墙 Koori_no_Jouheki][24][1080p]',
-    )
+    const parsed = parse('[Group][冰之城墙 Koori_no_Jouheki][24][1080p]')
 
     expect(parsed).toMatchObject({
       titleZh: '冰之城墙',

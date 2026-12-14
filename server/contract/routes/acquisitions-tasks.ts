@@ -1,4 +1,6 @@
 import {
+  BatchTaskResultSetSchema,
+  BatchTasksInputSchema,
   ConfirmMatchInputSchema,
   CreateMagnetInputSchema,
   DownloadTaskSchema,
@@ -45,6 +47,23 @@ export function registerAcquisitionsTasksRoutes(ctx: ContractContext): void {
     request: { query: TaskListQuerySchema },
     responses: {
       200: ctx.jsonResponse('Paginated task list', TaskListSchema),
+      400: BAD_REQUEST,
+      401: UNAUTHORIZED,
+      403: FORBIDDEN,
+    },
+  })
+
+  ctx.registry.registerPath({
+    method: 'post',
+    path: '/api/admin/tasks/batch',
+    tags: ['admin', 'acquisitions'],
+    summary: 'Run a batch action on download tasks',
+    security: sessionSecurity,
+    request: {
+      body: { content: ctx.jsonContent(BatchTasksInputSchema), required: true },
+    },
+    responses: {
+      200: ctx.jsonResponse('Per-task batch results', BatchTaskResultSetSchema),
       400: BAD_REQUEST,
       401: UNAUTHORIZED,
       403: FORBIDDEN,

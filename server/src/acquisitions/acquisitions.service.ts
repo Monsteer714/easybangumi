@@ -2,14 +2,18 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  GatewayTimeoutException,
   Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common'
 import { Prisma, TaskState, type DownloadTask, type RssFeed, type RssItem } from '@prisma/client'
 import { CatalogImportService } from '../catalog/catalog-import.service'
+import { mapWithConcurrency } from '../common/concurrency'
 import {
   JOBS_PORT,
   rssSyncJobId,
@@ -18,6 +22,13 @@ import {
 } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
 import type {
+  BatchTaskAction,
+  BatchTaskErrorCode,
+  BatchTaskResult,
+  BatchTaskResultSet,
+} from './batch-tasks'
+import type {
+  BatchTasksInput,
   BindRssItemInput,
   ConfirmMatchInput,
   CreateFeedInput,
@@ -106,6 +117,39 @@ const CHECKING_QB_STATES = new Set([
   'metaDL',
 ])
 const ERROR_QB_STATES = new Set(['error', 'missingFiles'])
+
+const BATCH_ITEM_CONCURRENCY = 3
+const BATCH_ALREADY_STARTED_STATES: ReadonlySet<TaskState> = new Set([
+  TaskState.SCRAPING,
+  TaskState.DOWNLOADING,
+  TaskState.IDENTIFYING,
+  TaskState.TRANSCODING,
+  TaskState.SEEDING,
+  TaskState.READY,
+])
+const BATCH_RETRYABLE_STATES: ReadonlySet<TaskState> = new Set([
+  TaskState.FAILED,
+  TaskState.NEEDS_REVIEW,
+])
+
+const BATCH_ERROR_MESSAGES: Record<BatchTaskErrorCode, string> = {
+  NOT_FOUND: 'Download task not found',
+  NO_TORRENT: 'Torrent is no longer present in qBittorrent',
+  INVALID_STATE: 'Task state does not allow this action',
+  QB_FAILED: 'Could not update the torrent in qBittorrent',
+  INTERNAL: 'Unexpected server error',
+}
+const BATCH_DELETE_QB_FAILED_MESSAGE = 'Could not remove the torrent from qBittorrent'
+
+function isQbittorrentFailure(error: unknown): boolean {
+  return (
+    error instanceof BadGatewayException ||
+    error instanceof BadRequestException ||
+    error instanceof GatewayTimeoutException ||
+    error instanceof ServiceUnavailableException ||
+    error instanceof UnauthorizedException
+  )
+}
 
 export function mapQbDownloadState(state: string | null | undefined): DownloadState | null {
   if (!state) return null
@@ -282,6 +326,215 @@ export class AcquisitionsService {
     return this.withDownload(task, snapshot, this.torrentByHash(snapshot))
   }
 
+  async batchTasks(input: BatchTasksInput): Promise<BatchTaskResultSet> {
+    const ids = [...new Set(input.ids)]
+    const results = await mapWithConcurrency(ids, BATCH_ITEM_CONCURRENCY, (id) =>
+      this.runBatchItem(input.action, id),
+    )
+    const succeeded = results.filter((result) => result.ok).length
+    const failed = results.length - succeeded
+    this.logger.log(
+      `Batch ${input.action}: requested=${results.length} succeeded=${succeeded} failed=${failed}`,
+    )
+    return {
+      action: input.action,
+      requested: results.length,
+      succeeded,
+      failed,
+      results,
+    }
+  }
+
+  private async runBatchItem(
+    action: BatchTaskAction,
+    id: string,
+  ): Promise<BatchTaskResult> {
+    try {
+      switch (action) {
+        case 'pause':
+          return await this.batchPause(id)
+        case 'resume':
+          return await this.batchResume(id)
+        case 'start':
+          return await this.batchStart(id)
+        case 'retry':
+          return await this.batchRetry(id)
+        case 'delete':
+          return await this.batchDelete(id)
+        default:
+          return this.batchFailure(id, action, 'INTERNAL')
+      }
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        return this.batchFailure(id, action, 'NOT_FOUND')
+      }
+      if (error instanceof ConflictException) {
+        return this.batchFailure(
+          id,
+          action,
+          action === 'pause' || action === 'resume' ? 'NO_TORRENT' : 'INVALID_STATE',
+        )
+      }
+      if (isQbittorrentFailure(error)) {
+        return this.batchFailure(id, action, 'QB_FAILED')
+      }
+      return this.batchFailure(id, action, 'INTERNAL')
+    }
+  }
+
+  private async batchPause(id: string): Promise<BatchTaskResult> {
+    const action: BatchTaskAction = 'pause'
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) return this.batchFailure(id, action, 'NOT_FOUND')
+    if (!task.infohash) return this.batchFailure(id, action, 'NO_TORRENT')
+
+    let torrent: QbittorrentTorrent
+    try {
+      torrent = await this.qbittorrent.getTorrent(task.infohash)
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ConflictException) {
+        return this.batchFailure(id, action, 'NO_TORRENT')
+      }
+      return this.batchUnexpected(id, action, error)
+    }
+    if (isTorrentStoppedState(torrent.state)) {
+      return { id, action, ok: true, paused: true, alreadyDone: true }
+    }
+
+    try {
+      await this.qbittorrent.pauseTorrent(task.infohash)
+    } catch (error) {
+      return this.batchUnexpected(id, action, error)
+    }
+    return { id, action, ok: true, paused: true }
+  }
+
+  private async batchResume(id: string): Promise<BatchTaskResult> {
+    const action: BatchTaskAction = 'resume'
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) return this.batchFailure(id, action, 'NOT_FOUND')
+    if (!task.infohash) return this.batchFailure(id, action, 'NO_TORRENT')
+
+    let torrent: QbittorrentTorrent
+    try {
+      torrent = await this.qbittorrent.getTorrent(task.infohash)
+    } catch (error) {
+      if (error instanceof NotFoundException || error instanceof ConflictException) {
+        return this.batchFailure(id, action, 'NO_TORRENT')
+      }
+      return this.batchUnexpected(id, action, error)
+    }
+    if (!isTorrentStoppedState(torrent.state)) {
+      return { id, action, ok: true, paused: false, alreadyDone: true }
+    }
+
+    try {
+      await this.qbittorrent.resumeTorrent(task.infohash)
+    } catch (error) {
+      return this.batchUnexpected(id, action, error)
+    }
+    return { id, action, ok: true, paused: false }
+  }
+
+  private async batchStart(id: string): Promise<BatchTaskResult> {
+    const action: BatchTaskAction = 'start'
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) return this.batchFailure(id, action, 'NOT_FOUND')
+
+    if (task.state === TaskState.QUEUED) {
+      try {
+        await this.jobs.clearTaskCancellation(task.id)
+        await this.enqueueAcquire(task)
+      } catch {
+        return this.batchFailure(id, action, 'INTERNAL')
+      }
+      return { id, action, ok: true, state: TaskState.QUEUED }
+    }
+    if (BATCH_ALREADY_STARTED_STATES.has(task.state)) {
+      return { id, action, ok: true, state: task.state, alreadyDone: true }
+    }
+    return this.batchFailure(id, action, 'INVALID_STATE')
+  }
+
+  private async batchRetry(id: string): Promise<BatchTaskResult> {
+    const action: BatchTaskAction = 'retry'
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) return this.batchFailure(id, action, 'NOT_FOUND')
+
+    if (task.state === TaskState.QUEUED) {
+      try {
+        await this.jobs.clearTaskCancellation(task.id)
+        await this.enqueueAcquire(task)
+      } catch {
+        return this.batchFailure(id, action, 'INTERNAL')
+      }
+      return { id, action, ok: true, state: TaskState.QUEUED, alreadyDone: true }
+    }
+    if (!BATCH_RETRYABLE_STATES.has(task.state)) {
+      return this.batchFailure(id, action, 'INVALID_STATE')
+    }
+
+    try {
+      await this.jobs.clearTaskCancellation(task.id)
+      const updated = await this.prisma.downloadTask.update({
+        where: { id: task.id },
+        data: {
+          state: TaskState.QUEUED,
+          progress: 0,
+          error: null,
+          needsReview: task.needsReview,
+        },
+      })
+      await this.enqueueAcquire(updated)
+    } catch {
+      return this.batchFailure(id, action, 'INTERNAL')
+    }
+    return { id, action, ok: true, state: TaskState.QUEUED }
+  }
+
+  private async batchDelete(id: string): Promise<BatchTaskResult> {
+    const action: BatchTaskAction = 'delete'
+    const task = await this.prisma.downloadTask.findUnique({ where: { id } })
+    if (!task) {
+      return { id, action, ok: true, deleted: true, alreadyDone: true }
+    }
+
+    try {
+      await this.deleteTaskRecord(task, false)
+    } catch (error) {
+      if (isQbittorrentFailure(error)) {
+        return {
+          id,
+          action,
+          ok: false,
+          code: 'QB_FAILED',
+          message: BATCH_DELETE_QB_FAILED_MESSAGE,
+        }
+      }
+      return this.batchFailure(id, action, 'INTERNAL')
+    }
+    return { id, action, ok: true, deleted: true }
+  }
+
+  private batchFailure(
+    id: string,
+    action: BatchTaskAction,
+    code: BatchTaskErrorCode,
+  ): BatchTaskResult {
+    return { id, action, ok: false, code, message: BATCH_ERROR_MESSAGES[code] }
+  }
+
+  private batchUnexpected(
+    id: string,
+    action: BatchTaskAction,
+    error: unknown,
+  ): BatchTaskResult {
+    if (isQbittorrentFailure(error)) {
+      return this.batchFailure(id, action, 'QB_FAILED')
+    }
+    return this.batchFailure(id, action, 'INTERNAL')
+  }
+
   async pauseTask(id: string): Promise<TaskPauseResult> {
     const task = await this.requireTask(id)
     const infohash = this.taskInfohash(task)
@@ -336,25 +589,34 @@ export class AcquisitionsService {
 
   async deleteTask(id: string): Promise<DeleteResult> {
     const task = await this.requireTask(id)
+    await this.deleteTaskRecord(task)
+    return { id: task.id, deleted: true }
+  }
+
+  private async deleteTaskRecord(
+    task: DownloadTask,
+    logQbFailure = true,
+  ): Promise<void> {
     await this.jobs.cancelTask(task.id)
     try {
-      await this.removeTaskTorrentOrThrow(task)
+      await this.removeTaskTorrentOrThrow(task, logQbFailure)
     } catch (error) {
       // The task is kept, so it must resume normal lifecycle handling.
       await this.jobs.clearTaskCancellation(task.id)
       await this.resumeQueuedTask(task)
       throw error
     }
-    await this.prisma.rssItem.updateMany({
-      where: { taskId: task.id },
-      data: {
-        state: 'IGNORED',
-        taskId: null,
-        error: 'Task deleted by admin',
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rssItem.updateMany({
+        where: { taskId: task.id },
+        data: {
+          state: 'IGNORED',
+          taskId: null,
+          error: 'Task deleted by admin',
+        },
+      })
+      await tx.downloadTask.delete({ where: { id: task.id } })
     })
-    await this.prisma.downloadTask.delete({ where: { id: task.id } })
-    return { id: task.id, deleted: true }
   }
 
   async confirmMatch(taskId: string, input: ConfirmMatchInput): Promise<DownloadTask> {
@@ -850,16 +1112,21 @@ export class AcquisitionsService {
     }
   }
 
-  private async removeTaskTorrentOrThrow(task: DownloadTask): Promise<void> {
+  private async removeTaskTorrentOrThrow(
+    task: DownloadTask,
+    logFailure = true,
+  ): Promise<void> {
     if (!task.infohash || !this.qbittorrent.isEnabled()) return
     try {
       await this.qbittorrent.deleteTorrent(task.infohash, false)
     } catch (error) {
       if (error instanceof NotFoundException) return
       const message = error instanceof Error ? error.message : String(error)
-      this.logger.warn(
-        `Could not remove qBittorrent torrent for task ${task.id}: ${message}`,
-      )
+      if (logFailure) {
+        this.logger.warn(
+          `Could not remove qBittorrent torrent for task ${task.id}: ${message}`,
+        )
+      }
       throw new BadGatewayException(
         'Could not remove the torrent from qBittorrent; the task was kept. Retry the deletion.',
       )

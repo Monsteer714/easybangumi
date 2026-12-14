@@ -181,6 +181,24 @@ export const TaskIdParamsSchema = z.object({
 
 export type TaskIdParams = z.infer<typeof TaskIdParamsSchema>
 
+const batchTaskIdSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid task id')
+
+export const BatchTasksSchema = z.object({
+  action: z.enum(['pause', 'resume', 'start', 'retry', 'delete']),
+  ids: z
+    .array(batchTaskIdSchema)
+    .min(1)
+    .max(100)
+    .transform((ids) => [...new Set(ids)]),
+})
+
+export type BatchTasksInput = z.infer<typeof BatchTasksSchema>
+
 export const FeedIdParamsSchema = z.object({
   id: z
     .string()

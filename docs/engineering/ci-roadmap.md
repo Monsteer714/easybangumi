@@ -1,6 +1,6 @@
 # CI 优先级路线
 
-> 更新日期：2026-12-14
+> 更新日期：2026-12-15
 > 关联文档：[工程现状与缺口矩阵](./gaps.md)
 > 标准：以可持续交付为目标的软件工程实践，而不是“本机能跑”。
 
@@ -13,7 +13,7 @@
 - merge queue
 - 手动 `workflow_dispatch`
 
-两个并行 job：
+三个并行 job：
 
 ```text
 Server
@@ -29,8 +29,13 @@ Web
   npm ci
   npm run api:check
   npm run typecheck
-  npm test                 # 83 个 Vitest 测试
+  npm test                 # 95 个 Vitest 测试
   npm run build
+
+Quality
+  npm ci
+  npm run lint             # eslint . --max-warnings=0
+  npm run format:check     # prettier . --check
 ```
 
 已具备：
@@ -40,29 +45,30 @@ Web
 - OpenAPI 生成物和前端生成类型的漂移检查
 - controller 路由覆盖、`$ref` 解析、代表性 payload 解析
 - 后端单测/集成测试、前端 Vitest 测试和前后端构建
+- 根目录 ESLint + Prettier 质量门禁
 - `main` 的 branch protection、required checks、squash-only 合并
 
 关键限制：
 
 - 前端测试覆盖数据映射、Context、播放页和主要页面，但不覆盖真实浏览器媒体、Socket.IO 和 E2E。
-- 没有 lint、coverage、E2E、Docker、安全扫描和发布流水线。
+- 没有 coverage、E2E、Docker、安全扫描和发布流水线；ESLint 暂未启用类型感知规则。
 
 ## 2. P0 · 让 CI 真正成为门槛
 
-| ID   | 内容                    | 验收标准                                                                                                                                                                                                                  | 状态           |
-| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main`；只允许 Squash and merge                                                       | Done           |
-| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1) |
-| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done           |
-| P0-4 | ESLint / Prettier       | 前后端有 lint/format 配置；CI 执行 `lint` 和 `format:check`；失败阻断                                                                                                                                                     | Planned        |
-| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值                                                                                                                                               | Planned        |
+| ID   | 内容                    | 验收标准                                                                                                                                                                                                                  | 状态            |
+| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build` 和 `Quality / lint, format`；禁止直接 push `main`；只允许 Squash and merge                             | Done            |
+| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1)  |
+| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done (95 tests) |
+| P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                  | Done            |
+| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值                                                                                                                                               | Planned         |
 
 ### P0-1 补充
 
 已启用：
 
 - 要求 PR；单人项目 required approvals 为 0
-- required checks：`Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`
+- required checks：`Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`、`Quality / lint, format`
 - 分支必须基于最新 `main`
 - 禁止 force push 和删除 `main`
 - 管理员也不能绕过
@@ -88,9 +94,22 @@ CI 的 `server` job 现在会：
 
 尚未覆盖：catalog/playback/API 级 E2E、RSS 同步幂等、房间/目录级联、BullMQ 重试/保留策略。这些列为后续迭代，不在 Phase 1。
 
+### P0-4 补充
+
+根目录统一工具链：
+
+```sh
+npm run lint          # eslint . --max-warnings=0
+npm run lint:fix
+npm run format        # prettier . --write --cache
+npm run format:check  # prettier . --check
+```
+
+CI 新增独立的 `Quality / lint, format` job，根目录 `npm ci` 后执行 lint 和 format check；该 check 已加入 branch protection。ESLint 使用完整 `eslint-plugin-react-hooks` v7 recommended，生成物、锁文件和运行时媒体目录均显式忽略。
+
 ### P0-3 补充
 
-已完成，当前 `web` 共 11 个测试文件、83 个测试：
+已完成，当前 `web` 共 12 个测试文件、95 个测试：
 
 - `api/client.test.ts`：URL/query、JSON body、204、错误解析、非 JSON
 - `data/apiCatalog.test.ts`：状态枚举、字段回退、seed 合并、占位集数、详情排序/时长/日期
@@ -130,7 +149,7 @@ PR 层只跑 mock/fixture，保证快和稳定；真实栈 Playwright 放到 P2 
 
 1. **P0-1 branch protection**：先把现有 CI 变成真实门槛。
 2. **P0-2 Postgres/Redis 集成测试**：覆盖最容易被 mock 掩盖的迁移和真实查询问题。
-3. **P0-4 ESLint/Prettier**：补齐静态质量门槛。
+3. **P0-4 ESLint/Prettier**：已完成根目录统一工具链和 CI 质量门禁。
 4. **P0-5 coverage**：记录基线，不急着提高阈值。
 5. **P1-6 Docker build + P1-9 运行时契约**：验证交付物和真实响应。
 6. **P1-7 Playwright smoke + P1-8 安全扫描**：建立 PR 验收层。

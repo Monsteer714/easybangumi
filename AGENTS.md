@@ -49,6 +49,15 @@ scripts/commit-review/       gate library and tests
 
 ## Commands
 
+Repository-wide checks (from the repository root):
+
+```sh
+npm run lint          # eslint . --max-warnings=0
+npm run lint:fix
+npm run format        # prettier . --write --cache
+npm run format:check  # prettier . --check
+```
+
 Run frontend commands from `web/`:
 
 ```sh

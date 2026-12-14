@@ -48,6 +48,8 @@ npm run dev
 常用检查：
 
 ```sh
+npm run lint            # 仓库根目录；eslint . --max-warnings=0
+npm run format:check    # 仓库根目录；prettier . --check
 npm run typecheck
 npm test
 npm run build
@@ -121,6 +123,7 @@ PR 描述使用 [.github/pull_request_template.md](./.github/pull_request_templa
 | -------------- | -------------------------------------------------------------------------------------- |
 | Server 代码    | `cd server && npm run typecheck && npm test && npm run build`                          |
 | Web 代码       | `cd web && npm run typecheck && npm test && npm run build`                             |
+| 任意代码改动   | 仓库根目录 `npm run lint && npm run format:check`                                      |
 | API 契约 / DTO | `cd server && npm run openapi:check`；`cd web && npm run api:check`                    |
 | 数据库 schema  | `cd server && npx prisma validate`；在空库执行 `npm run prisma:deploy`；确认迁移可重复 |
 | 播放 / 媒体    | 浏览器实际播放；HLS/直连请求返回 200；Range 返回 206                                   |
@@ -136,6 +139,7 @@ PR 描述使用 [.github/pull_request_template.md](./.github/pull_request_templa
 - 保留语义元素、键盘操作、可见焦点和 reduced-motion 行为
 - 不在前端引入 `dangerouslySetInnerHTML` 或动态代码执行
 - 不在后端做 shell 字符串插值；外部 URL、RSS、磁力、聊天内容都视为不可信
+- 提交前在仓库根目录运行 `npm run lint` 和 `npm run format:check`
 - 不提交 secret、token、`.env`、媒体文件或 `.agents/state`
 
 ## 文档

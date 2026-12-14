@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+.git
+.agents/state
+web/src/api/schema.d.ts
+docs/api/openapi.yaml
+package-lock.json
+server/storage
+server/downloads

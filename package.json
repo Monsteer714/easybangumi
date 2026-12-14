@@ -8,7 +8,9 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
-    "lint:fix": "eslint . --fix"
+    "lint:fix": "eslint . --fix",
+    "format": "prettier . --write --cache",
+    "format:check": "prettier . --check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -17,6 +19,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.8",
     "globals": "17.15.0",
+    "prettier": "3.10.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0"
   }

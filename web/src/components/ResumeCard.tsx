@@ -3,13 +3,7 @@ import { Play } from 'lucide-react'
 import type { Anime, ProgressEntry } from '../types'
 import { episodeCode, formatRemaining, percent } from '../lib/format'
 
-export function ResumeCard({
-  anime,
-  progress,
-}: {
-  anime: Anime
-  progress: ProgressEntry
-}) {
+export function ResumeCard({ anime, progress }: { anime: Anime; progress: ProgressEntry }) {
   const ratio = percent(progress.seconds, progress.duration)
   return (
     <Link to={`/watch/${anime.slug}/${progress.episode}`} className="resume-card">
@@ -29,7 +23,9 @@ export function ResumeCard({
           继续观看 · {episodeCode(progress.episode)}
         </span>
         <h3>{anime.title}</h3>
-        <p>{formatRemaining(progress.seconds, progress.duration)} · {anime.studio}</p>
+        <p>
+          {formatRemaining(progress.seconds, progress.duration)} · {anime.studio}
+        </p>
         <span className="resume-card__cta">
           <Play size={12} fill="currentColor" /> 接着看
         </span>

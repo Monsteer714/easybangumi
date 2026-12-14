@@ -18,9 +18,7 @@ import { JobsService } from '../jobs/jobs.service'
  * listeners also keep lightweight completed/failed counters for this process.
  */
 @Injectable()
-export class WorkerHeartbeatService
-  implements OnApplicationBootstrap, OnApplicationShutdown
-{
+export class WorkerHeartbeatService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(WorkerHeartbeatService.name)
   private readonly startedAt = new Date().toISOString()
   private readonly events: QueueEvents[] = []

@@ -22,10 +22,7 @@ describe('TRUST_PROXY configuration', () => {
   })
 
   it('accepts explicit proxy addresses and CIDR ranges', () => {
-    expect(parseTrustProxy('127.0.0.1,172.18.0.0/16')).toEqual([
-      '127.0.0.1',
-      '172.18.0.0/16',
-    ])
+    expect(parseTrustProxy('127.0.0.1,172.18.0.0/16')).toEqual(['127.0.0.1', '172.18.0.0/16'])
   })
 })
 

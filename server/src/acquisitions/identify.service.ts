@@ -16,8 +16,7 @@ const EPISODE_TOKEN_PATTERN =
   /(?<![A-Za-z0-9])(?:EP?|Episode)\s*[._ -]?\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?/i
 const DASH_EPISODE_PATTERN = /\s[-–—~]\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?(?=\s|[._\-[(]|$)/i
 const BRACKET_NUMBER_PATTERN = /[[(]\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?\s*[\])]/g
-const TRAILING_NUMBER_PATTERN =
-  /(?:^|[\s._])(\d{1,4}(?:\.\d+)?)(?:v\d+)?(?=\s|[._\-[(]|$)/g
+const TRAILING_NUMBER_PATTERN = /(?:^|[\s._])(\d{1,4}(?:\.\d+)?)(?:v\d+)?(?=\s|[._\-[(]|$)/g
 const RESOLUTION_PATTERN =
   /(?<![A-Za-z0-9])(\d{3,4})[pP](?![A-Za-z0-9])|(?<![A-Za-z0-9])(4[kK])(?![A-Za-z0-9])|(?<![A-Za-z0-9])(\d{3,4})\s*[xX×]\s*(\d{3,4})(?![A-Za-z0-9])/
 const YEAR_PATTERN = /(?<!\d)((?:19|20)\d{2})(?!\d|[xX×]\d{3,4})/
@@ -308,10 +307,7 @@ function cleanTitle(raw: string): string {
   value = value.replace(/[[({]([^\])}]{0,80})[\]})]/g, (_full, inner: string) =>
     isTagSegment(inner) ? ' ' : ` ${inner} `,
   )
-  value = value.replace(
-    /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+season(?![A-Za-z0-9])/gi,
-    ' ',
-  )
+  value = value.replace(/(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+season(?![A-Za-z0-9])/gi, ' ')
   value = value.replace(/(?<![A-Za-z0-9])season\s*\d{1,2}(?![A-Za-z0-9])/gi, ' ')
   value = value.replace(/第\s*\d{1,2}\s*[季期]/g, ' ')
   value = value.replace(/(?<![A-Za-z0-9])S\d{1,2}(?![A-Za-z0-9])/gi, ' ')
@@ -355,8 +351,7 @@ export class IdentifyService {
     const starGroup = bracketGroup ? null : STAR_GROUP.exec(name)
     const groupMatch = bracketGroup ?? starGroup
     const groupValue = groupMatch?.[1]?.trim() ?? null
-    const group =
-      groupValue && (starGroup || !isTagSegment(groupValue)) ? groupValue : null
+    const group = groupValue && (starGroup || !isTagSegment(groupValue)) ? groupValue : null
     const working = groupMatch ? name.slice(groupMatch[0].length) : name
 
     const marker = findEpisodeMarker(working)
@@ -472,10 +467,7 @@ export class IdentifyService {
       animeId: best.candidate.id,
       episodeNumber: parsed.episode,
       confidence,
-      needsReview:
-        parsed.episode == null ||
-        confidence < AUTO_MATCH_THRESHOLD ||
-        seasonAmbiguous,
+      needsReview: parsed.episode == null || confidence < AUTO_MATCH_THRESHOLD || seasonAmbiguous,
       candidateTitle: best.candidate.titleCn,
     }
   }
@@ -484,11 +476,7 @@ export class IdentifyService {
     const contains = { contains: keyword, mode: Prisma.QueryMode.insensitive } as const
     return this.prisma.anime.findMany({
       where: {
-        OR: [
-          { titleCn: contains },
-          { titleJa: contains },
-          { titleRomaji: contains },
-        ],
+        OR: [{ titleCn: contains }, { titleJa: contains }, { titleRomaji: contains }],
       },
       take: MAX_CANDIDATES,
       select: {

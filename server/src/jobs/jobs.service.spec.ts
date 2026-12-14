@@ -49,9 +49,7 @@ vi.mock('bullmq', () => {
     )
     readonly getJob = vi.fn(async (id: string) => this.jobs.get(id) ?? null)
     readonly getJobCounts = vi.fn(async (...types: string[]) =>
-      Object.fromEntries(
-        types.map((type) => [type, type === 'wait' ? this.jobs.size : 0]),
-      ),
+      Object.fromEntries(types.map((type) => [type, type === 'wait' ? this.jobs.size : 0])),
     )
     readonly close = vi.fn(async () => undefined)
 
@@ -265,9 +263,7 @@ describe('JobsService', () => {
   it('rejects a malformed RSS job id before lookup', async () => {
     const maintenance = findQueue(QUEUE_NAMES.maintenance)
 
-    await expect(service.getRssSyncJob('not-a-job')).rejects.toBeInstanceOf(
-      BadRequestException,
-    )
+    await expect(service.getRssSyncJob('not-a-job')).rejects.toBeInstanceOf(BadRequestException)
     expect(maintenance.getJob).not.toHaveBeenCalled()
   })
 

@@ -6,7 +6,9 @@ export function NotFoundPage() {
   return (
     <div className="page notfound-page">
       <div className="notfound-card">
-        <span className="notfound-card__mark"><LogoMark /></span>
+        <span className="notfound-card__mark">
+          <LogoMark />
+        </span>
         <span className="notfound-card__code">404</span>
         <h1>页面不存在</h1>
         <p>链接可能已失效，或内容已被移除。</p>

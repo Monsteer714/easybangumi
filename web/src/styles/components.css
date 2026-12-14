@@ -49,8 +49,7 @@
   padding: 10px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background:
-    linear-gradient(120deg, rgba(255, 107, 157, 0.1), rgba(255, 107, 157, 0.02));
+  background: linear-gradient(120deg, rgba(255, 107, 157, 0.1), rgba(255, 107, 157, 0.02));
   transition:
     border-color 0.2s ease,
     background 0.2s ease;
@@ -58,8 +57,7 @@
 
 .sidebar__promo:hover {
   border-color: rgba(255, 107, 157, 0.25);
-  background:
-    linear-gradient(120deg, rgba(255, 107, 157, 0.16), rgba(255, 107, 157, 0.04));
+  background: linear-gradient(120deg, rgba(255, 107, 157, 0.16), rgba(255, 107, 157, 0.04));
 }
 
 .sidebar__promo-icon {
@@ -414,7 +412,12 @@
   inset: 0;
   z-index: -2;
   background:
-    linear-gradient(90deg, rgba(7, 8, 12, 0.92) 0%, rgba(7, 8, 12, 0.62) 58%, rgba(7, 8, 12, 0.18) 100%),
+    linear-gradient(
+      90deg,
+      rgba(7, 8, 12, 0.92) 0%,
+      rgba(7, 8, 12, 0.62) 58%,
+      rgba(7, 8, 12, 0.18) 100%
+    ),
     linear-gradient(to top, rgba(7, 8, 12, 0.8), transparent 55%);
 }
 
@@ -686,7 +689,12 @@
   z-index: -2;
   background:
     radial-gradient(560px 320px at 68% 50%, rgba(255, 255, 255, 0.035), transparent 70%),
-    linear-gradient(90deg, rgba(4, 5, 8, 0.74) 0%, rgba(4, 5, 8, 0.44) 52%, rgba(4, 5, 8, 0.5) 100%),
+    linear-gradient(
+      90deg,
+      rgba(4, 5, 8, 0.74) 0%,
+      rgba(4, 5, 8, 0.44) 52%,
+      rgba(4, 5, 8, 0.5) 100%
+    ),
     linear-gradient(to top, rgba(4, 5, 8, 0.8), transparent 62%);
 }
 
@@ -1281,36 +1289,15 @@
 }
 
 @media (max-width: 900px) {
-
-
-
 }
 
 @media (max-width: 760px) {
-
-
-
-
-
-
-
-
-
   .resume-card__content {
     padding-right: 62px;
   }
 }
 
 @media (max-width: 560px) {
-
-
-
-
-
-
-
-
-
   .anime-card__title {
     font-size: 12px;
   }
@@ -1384,7 +1371,7 @@
   }
 
   .danmaku-layer {
-      bottom: 44px;
+    bottom: 44px;
   }
 
   .danmaku-item {

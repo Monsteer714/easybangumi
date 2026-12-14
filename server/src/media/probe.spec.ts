@@ -105,7 +105,10 @@ describe('probeMedia', () => {
 
   it('surfaces ffprobe failures with stderr detail', async () => {
     spawnMock.mockReturnValue(
-      createFakeChild({ code: 1, stderr: 'Invalid data found when processing input' }) as unknown as ChildProcess,
+      createFakeChild({
+        code: 1,
+        stderr: 'Invalid data found when processing input',
+      }) as unknown as ChildProcess,
     )
 
     await expect(probeMedia('/media/bad.mp4')).rejects.toThrow(
@@ -118,9 +121,9 @@ describe('probeMedia', () => {
     spawnMock.mockReturnValue(child as unknown as ChildProcess)
     vi.useFakeTimers()
 
-    const expectation = expect(
-      probeMedia('/media/slow.mp4', { timeoutMs: 1_000 }),
-    ).rejects.toThrow(/ffprobe timed out after 1s/)
+    const expectation = expect(probeMedia('/media/slow.mp4', { timeoutMs: 1_000 })).rejects.toThrow(
+      /ffprobe timed out after 1s/,
+    )
     await vi.advanceTimersByTimeAsync(1_000)
     await expectation
 

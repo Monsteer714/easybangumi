@@ -35,9 +35,7 @@ export type ReleaseResolver = (
  * split mixed Chinese/Latin titles into language slots, so this never splits a
  * bare slash such as Fate/Zero into fragments.
  */
-export function releaseTitleCandidates(
-  parsed: ParsedRelease,
-): ReleaseTitleCandidate[] {
+export function releaseTitleCandidates(parsed: ParsedRelease): ReleaseTitleCandidate[] {
   const candidates: ReleaseTitleCandidate[] = []
   const seen = new Set<string>()
   const add = (title: string | null, source: ReleaseTitleCandidate['source']): void => {
@@ -57,10 +55,7 @@ export function releaseTitleCandidates(
 
 export function releaseDisplayTitle(parsed: ParsedRelease): string {
   return (
-    parsed.titleZh?.trim() ||
-    parsed.titleEn?.trim() ||
-    parsed.titleJa?.trim() ||
-    'unknown release'
+    parsed.titleZh?.trim() || parsed.titleEn?.trim() || parsed.titleJa?.trim() || 'unknown release'
   )
 }
 

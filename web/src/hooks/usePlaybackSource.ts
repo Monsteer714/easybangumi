@@ -4,13 +4,7 @@ import { getPlaybackByAnimeEpisode } from '../api/playback'
 import type { ApiPlaybackReady } from '../api/types'
 
 export type PlaybackSourceState =
-  | 'demo'
-  | 'loading'
-  | 'api'
-  | 'processing'
-  | 'failed'
-  | 'unavailable'
-  | 'auth'
+  'demo' | 'loading' | 'api' | 'processing' | 'failed' | 'unavailable' | 'auth'
 
 export interface PlaybackSourceInput {
   slug: string

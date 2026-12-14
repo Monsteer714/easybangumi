@@ -1,10 +1,5 @@
 import { apiFetch } from './client'
-import type {
-  ApiCreateRoomInput,
-  ApiRoomMessage,
-  ApiRoomSnapshot,
-  ApiRoomSummary,
-} from './types'
+import type { ApiCreateRoomInput, ApiRoomMessage, ApiRoomSnapshot, ApiRoomSummary } from './types'
 
 export function listRooms(signal?: AbortSignal): Promise<ApiRoomSummary[]> {
   return apiFetch<ApiRoomSummary[]>('/rooms', { signal })

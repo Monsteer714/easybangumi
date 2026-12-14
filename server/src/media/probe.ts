@@ -83,13 +83,9 @@ function parseStream(value: unknown): ProbeStream | null {
     disposition?.attached_pic === '1' ||
     disposition?.attached_pic === true
   const isDefault =
-    disposition?.default === 1 ||
-    disposition?.default === '1' ||
-    disposition?.default === true
+    disposition?.default === 1 || disposition?.default === '1' || disposition?.default === true
   const isForced =
-    disposition?.forced === 1 ||
-    disposition?.forced === '1' ||
-    disposition?.forced === true
+    disposition?.forced === 1 || disposition?.forced === '1' || disposition?.forced === true
 
   return {
     index: asNumber(value.index) ?? -1,
@@ -175,7 +171,9 @@ export function probeMedia(filePath: string, options: ProbeOptions = {}): Promis
       if (settled) return
       if (code !== 0) {
         const detail = stderr.trim()
-        finish(new Error(`ffprobe exited with code ${code ?? 'null'}${detail ? `: ${detail}` : ''}`))
+        finish(
+          new Error(`ffprobe exited with code ${code ?? 'null'}${detail ? `: ${detail}` : ''}`),
+        )
         return
       }
       try {

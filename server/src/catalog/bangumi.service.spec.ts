@@ -72,30 +72,28 @@ describe('BangumiService', () => {
     subject?: unknown
   }) {
     const subject = options?.subject ?? subjectFixture
-    const fetchImpl = vi.fn(
-      async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
-        const url = requestUrl(input)
-        if (url.includes(`/v0/subjects/${SUBJECT_ID}`)) {
-          return jsonResponse(subject)
-        }
-        if (url.includes('/v0/episodes')) {
-          return jsonResponse({
-            data: episodesFixture,
-            total: episodesFixture.length,
-            limit: 100,
-            offset: 0,
-          })
-        }
-        if (url.startsWith('https://lain.bgm.tv/')) {
-          if (!coverAvailable) return new Response('unavailable', { status: 500 })
-          return new Response(COVER_BYTES, {
-            status: 200,
-            headers: { 'content-type': 'image/jpeg' },
-          })
-        }
-        return new Response('not found', { status: 404 })
-      },
-    )
+    const fetchImpl = vi.fn(async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
+      const url = requestUrl(input)
+      if (url.includes(`/v0/subjects/${SUBJECT_ID}`)) {
+        return jsonResponse(subject)
+      }
+      if (url.includes('/v0/episodes')) {
+        return jsonResponse({
+          data: episodesFixture,
+          total: episodesFixture.length,
+          limit: 100,
+          offset: 0,
+        })
+      }
+      if (url.startsWith('https://lain.bgm.tv/')) {
+        if (!coverAvailable) return new Response('unavailable', { status: 500 })
+        return new Response(COVER_BYTES, {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' },
+        })
+      }
+      return new Response('not found', { status: 404 })
+    })
 
     const client = new BangumiClient({
       baseUrl: 'https://api.bgm.tv',
@@ -106,8 +104,7 @@ describe('BangumiService', () => {
       cacheTtlMs: 0,
     })
     const prismaMock = createPrismaMock(options?.existingSlug)
-    const coverProcessor =
-      options?.coverProcessor ?? (async (buffer: Buffer) => buffer)
+    const coverProcessor = options?.coverProcessor ?? (async (buffer: Buffer) => buffer)
     const service = new BangumiService(prismaMock.prisma, client, {
       mediaRoot,
       fetchImpl: fetchImpl as unknown as typeof fetch,

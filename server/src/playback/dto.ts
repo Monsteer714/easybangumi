@@ -93,6 +93,4 @@ export interface PlaybackFailedResponse {
 }
 
 export type PlaybackResponse =
-  | PlaybackReadyResponse
-  | PlaybackProcessingResponse
-  | PlaybackFailedResponse
+  PlaybackReadyResponse | PlaybackProcessingResponse | PlaybackFailedResponse

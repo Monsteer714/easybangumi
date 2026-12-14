@@ -292,15 +292,6 @@
   inset: 44px;
 }
 
-
-
-
-
-
-
-
-
-
 /* ---------- Room card ---------- */
 
 .room-card {
@@ -343,7 +334,12 @@
   inset: 0;
   z-index: -3;
   background:
-    linear-gradient(to top, rgba(5, 6, 10, 0.96) 0%, rgba(5, 6, 10, 0.48) 52%, rgba(5, 6, 10, 0.12) 100%),
+    linear-gradient(
+      to top,
+      rgba(5, 6, 10, 0.96) 0%,
+      rgba(5, 6, 10, 0.48) 52%,
+      rgba(5, 6, 10, 0.12) 100%
+    ),
     linear-gradient(90deg, rgba(5, 6, 10, 0.72), rgba(5, 6, 10, 0.12) 68%);
 }
 
@@ -506,8 +502,7 @@
   margin-bottom: 15px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
 }
 
 .filter-panel__top {
@@ -858,8 +853,17 @@
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(800px 500px at 82% 10%, color-mix(in srgb, var(--detail-a) 16%, transparent), transparent 65%),
-    linear-gradient(90deg, rgba(8, 9, 13, 0.94) 0%, rgba(8, 9, 13, 0.72) 45%, rgba(8, 9, 13, 0.45) 100%),
+    radial-gradient(
+      800px 500px at 82% 10%,
+      color-mix(in srgb, var(--detail-a) 16%, transparent),
+      transparent 65%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(8, 9, 13, 0.94) 0%,
+      rgba(8, 9, 13, 0.72) 45%,
+      rgba(8, 9, 13, 0.45) 100%
+    ),
     linear-gradient(to top, rgba(8, 9, 13, 0.92), transparent 60%);
 }
 
@@ -1461,8 +1465,7 @@ a.episode-tile:hover {
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.038), rgba(255, 255, 255, 0.014));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.038), rgba(255, 255, 255, 0.014));
 }
 
 .aside-card__head {
@@ -1666,4 +1669,3 @@ a.episode-tile:hover {
 .related-item:hover .related-item__arrow {
   opacity: 1;
 }
-

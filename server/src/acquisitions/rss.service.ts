@@ -20,11 +20,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { matchReleaseWithFallback, releaseDisplayTitle } from './release/match'
 import { parseRelease } from './release/parser'
 import { admitRelease } from './release/policy'
-import {
-  animeSeason,
-  episodeRangeReviewReason,
-  resolveEpisodeNumber,
-} from './release/episode'
+import { animeSeason, episodeRangeReviewReason, resolveEpisodeNumber } from './release/episode'
 import { parseMagnet } from './magnet'
 import { proxyAuthorization, proxyResponse, proxyUrlFor } from './rss-proxy'
 
@@ -254,8 +250,7 @@ function literalAddress(hostname: string): LookupAddress | null {
   return version === 4 || version === 6 ? { address: host, family: version } : null
 }
 
-const lookupHost: HostResolver = (hostname) =>
-  dnsLookup(hostname, { all: true, verbatim: true })
+const lookupHost: HostResolver = (hostname) => dnsLookup(hostname, { all: true, verbatim: true })
 
 /**
  * Resolves a URL host and rejects every answer that is not a public unicast
@@ -375,10 +370,7 @@ interface BodyStream extends AsyncIterable<Buffer | string> {
 }
 
 /** Reads a response stream and stops as soon as the byte cap is exceeded. */
-export async function readBodyWithLimitBuffer(
-  source: BodyStream,
-  limit: number,
-): Promise<Buffer> {
+export async function readBodyWithLimitBuffer(source: BodyStream, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = []
   let total = 0
 
@@ -415,10 +407,7 @@ function headerValue(value: string | string[] | undefined): string | null {
 }
 
 function isTimeoutError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === 'TimeoutError' || error.name === 'AbortError')
-  )
+  return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -436,8 +425,7 @@ function requestFeed(
 ): Promise<IncomingMessage> {
   const headers = {
     'user-agent': env.BANGUMI_USER_AGENT,
-    accept:
-      'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
+    accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.1',
     'accept-encoding': 'identity',
   }
   const proxy = proxyUrlFor(target.url)
@@ -472,9 +460,7 @@ function requestFeedThroughProxy(
 ): Promise<IncomingMessage> {
   const sendProxy = proxy.protocol === 'https:' ? httpsRequest : httpRequest
   const authorization = proxyAuthorization(proxy)
-  const proxyHeaders = authorization
-    ? { 'proxy-authorization': authorization }
-    : undefined
+  const proxyHeaders = authorization ? { 'proxy-authorization': authorization } : undefined
 
   // Plain HTTP can be sent as an absolute URL to the proxy.
   if (target.url.protocol === 'http:') {
@@ -557,31 +543,28 @@ function requestFeedThroughProxy(
         return
       }
 
-      tlsSocket = tlsConnect(
-        { socket, servername: connectHost },
-        () => {
-          const requestPath = `${target.url.pathname || '/'}${target.url.search}`
-          const requestHeaders = [
-            `GET ${requestPath} HTTP/1.1`,
-            `Host: ${target.url.host}`,
-            `User-Agent: ${headers['user-agent']}`,
-            `Accept: ${headers.accept}`,
-            `Accept-Encoding: ${headers['accept-encoding']}`,
-            'Connection: close',
-            '',
-            '',
-          ].join('\r\n')
-          tlsSocket?.setTimeout(timeoutMs, () => {
-            const error = new Error('RSS feed proxy response timed out')
-            error.name = 'TimeoutError'
-            tlsSocket?.destroy(error)
-          })
-          tlsSocket?.write(requestHeaders)
-          if (tlsSocket) {
-            void proxyResponse(tlsSocket).then(done).catch(fail)
-          }
-        },
-      )
+      tlsSocket = tlsConnect({ socket, servername: connectHost }, () => {
+        const requestPath = `${target.url.pathname || '/'}${target.url.search}`
+        const requestHeaders = [
+          `GET ${requestPath} HTTP/1.1`,
+          `Host: ${target.url.host}`,
+          `User-Agent: ${headers['user-agent']}`,
+          `Accept: ${headers.accept}`,
+          `Accept-Encoding: ${headers['accept-encoding']}`,
+          'Connection: close',
+          '',
+          '',
+        ].join('\r\n')
+        tlsSocket?.setTimeout(timeoutMs, () => {
+          const error = new Error('RSS feed proxy response timed out')
+          error.name = 'TimeoutError'
+          tlsSocket?.destroy(error)
+        })
+        tlsSocket?.write(requestHeaders)
+        if (tlsSocket) {
+          void proxyResponse(tlsSocket).then(done).catch(fail)
+        }
+      })
       tlsSocket.once('error', fail)
     })
     connect.end()
@@ -1028,8 +1011,7 @@ export class RssService {
       try {
         await this.jobs.enqueueAcquire(task.id)
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Failed to enqueue acquisition job'
+        const message = error instanceof Error ? error.message : 'Failed to enqueue acquisition job'
         await this.prisma.downloadTask
           .update({
             where: { id: task.id },

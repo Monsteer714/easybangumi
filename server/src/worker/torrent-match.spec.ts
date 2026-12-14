@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { QbittorrentTorrent } from '../acquisitions/qbittorrent.client'
-import { isTaskTorrent, selectTaskTorrent, taskIdFromTorrent, taskTorrentTag } from './torrent-match'
+import {
+  isTaskTorrent,
+  selectTaskTorrent,
+  taskIdFromTorrent,
+  taskTorrentTag,
+} from './torrent-match'
 
 function torrent(overrides: Partial<QbittorrentTorrent> = {}): QbittorrentTorrent {
   return {
@@ -27,7 +32,11 @@ function torrent(overrides: Partial<QbittorrentTorrent> = {}): QbittorrentTorren
 
 describe('task torrent matching', () => {
   it('selects the tagged torrent instead of a newer unrelated torrent', () => {
-    const tagged = torrent({ hash: 'b'.repeat(40), added_on: 10, tags: 'other, easybangumi:task-1' })
+    const tagged = torrent({
+      hash: 'b'.repeat(40),
+      added_on: 10,
+      tags: 'other, easybangumi:task-1',
+    })
     const unrelated = torrent({ hash: 'c'.repeat(40), added_on: 20, tags: 'other' })
 
     expect(isTaskTorrent(tagged, 'task-1')).toBe(true)

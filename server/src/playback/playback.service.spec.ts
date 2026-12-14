@@ -69,7 +69,9 @@ describe('playback path normalization', () => {
 
   it('keeps only the first line of a failure reason', () => {
     expect(
-      normalizeFailureReason('Transcode failed: invalid data\n    at ChildProcess.<anonymous> (x.js:1:2)'),
+      normalizeFailureReason(
+        'Transcode failed: invalid data\n    at ChildProcess.<anonymous> (x.js:1:2)',
+      ),
     ).toBe('Transcode failed: invalid data')
     expect(normalizeFailureReason('   at stack frame only')).toBeNull()
     expect(normalizeFailureReason(null)).toBeNull()
@@ -81,14 +83,28 @@ describe('playback path normalization', () => {
   it('normalizes subtitle paths and drops unsafe tracks', () => {
     expect(
       normalizeSubtitleTracks([
-        { label: '简体中文', language: 'zh', src: 'subtitles/ep1/zh.vtt', default: true, source: 'internal', format: 'vtt' },
+        {
+          label: '简体中文',
+          language: 'zh',
+          src: 'subtitles/ep1/zh.vtt',
+          default: true,
+          source: 'internal',
+          format: 'vtt',
+        },
         { label: 'English', lang: 'en', url: '/media/subtitles/ep1/en.vtt' },
         { label: 'Bad', src: '../../../etc/passwd' },
         { label: 'No source' },
         'not-a-track',
       ]),
     ).toEqual([
-      { src: '/media/subtitles/ep1/zh.vtt', label: '简体中文', language: 'zh', default: true, source: 'internal', format: 'vtt' },
+      {
+        src: '/media/subtitles/ep1/zh.vtt',
+        label: '简体中文',
+        language: 'zh',
+        default: true,
+        source: 'internal',
+        format: 'vtt',
+      },
       { src: '/media/subtitles/ep1/en.vtt', label: 'English', lang: 'en' },
     ])
   })
@@ -111,9 +127,7 @@ describe('PlaybackService', () => {
         hlsPath: 'hls/a1/ep1/master.m3u8',
         directPath: 'imports/ep1.mp4',
         posterPath: 'covers/a1.jpg',
-        subtitleTracks: [
-          { label: '简体中文', language: 'zh', src: 'subtitles/ep1/zh.vtt' },
-        ],
+        subtitleTracks: [{ label: '简体中文', language: 'zh', src: 'subtitles/ep1/zh.vtt' }],
         trickplayPath: 'trickplay/ep1/index.vtt',
         width: 1920,
         height: 1080,
@@ -167,7 +181,8 @@ describe('PlaybackService', () => {
       episode({
         id: 'ms1',
         state: MediaState.FAILED,
-        error: 'ffmpeg exited with code 1\n    at ChildProcess.<anonymous> (/srv/app/worker.js:1:2)',
+        error:
+          'ffmpeg exited with code 1\n    at ChildProcess.<anonymous> (/srv/app/worker.js:1:2)',
         hlsPath: null,
         directPath: null,
         posterPath: null,

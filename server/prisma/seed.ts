@@ -221,7 +221,8 @@ function buildAnimeData(anime: SeedAnime, coverPath: string | null): AnimeData {
     season: mapSeason(anime.season),
     status: STATUS_MAP[anime.status],
     weekday: anime.weekday ?? null,
-    totalEpisodes: anime.totalEpisodes ?? (anime.episodes.length > 0 ? anime.episodes.length : null),
+    totalEpisodes:
+      anime.totalEpisodes ?? (anime.episodes.length > 0 ? anime.episodes.length : null),
     airedEpisodes: anime.airedEpisodes,
     studio: text(anime.studio),
     source: text(anime.source),
@@ -235,7 +236,9 @@ function buildAnimeData(anime: SeedAnime, coverPath: string | null): AnimeData {
 
 function buildEpisodeData(anime: SeedAnime, episode: SeedEpisode, index: number): EpisodeData {
   const fallbackDuration =
-    typeof anime.duration === 'number' && anime.duration > 0 ? Math.round(anime.duration * 60) : null
+    typeof anime.duration === 'number' && anime.duration > 0
+      ? Math.round(anime.duration * 60)
+      : null
 
   return {
     number: episode.number,
@@ -371,7 +374,9 @@ async function ensureAdmin(prisma: PrismaClient, env: AppEnv): Promise<UserResul
 async function ensureDemoMember(prisma: PrismaClient, env: AppEnv): Promise<UserResult> {
   if (process.env.SEED_DEMO_MEMBER !== 'true') return 'disabled'
   if (env.NODE_ENV === 'production') {
-    throw new Error('SEED_DEMO_MEMBER is a development-only option and cannot be used with NODE_ENV=production.')
+    throw new Error(
+      'SEED_DEMO_MEMBER is a development-only option and cannot be used with NODE_ENV=production.',
+    )
   }
 
   const configuredPassword = process.env.SEED_DEMO_PASSWORD?.trim()
@@ -449,7 +454,12 @@ async function seedCatalog(
   for (const anime of items) {
     let cover: CoverResult = { path: null, state: 'missing' }
     if (existsSync(coverSourceDirectory)) {
-      cover = await ensureCover(anime.slug, anime.cover, coverSourceDirectory, coverDestinationDirectory)
+      cover = await ensureCover(
+        anime.slug,
+        anime.cover,
+        coverSourceDirectory,
+        coverDestinationDirectory,
+      )
     } else {
       console.warn(`  ! cover missing for ${anime.slug}: ${coverSourceDirectory}`)
     }
@@ -470,7 +480,9 @@ async function seedCatalog(
         })
 
         if (matches.length > 1) {
-          const details = matches.map((match) => `${match.slug} (bangumiId=${match.bangumiId ?? 'null'})`).join(', ')
+          const details = matches
+            .map((match) => `${match.slug} (bangumiId=${match.bangumiId ?? 'null'})`)
+            .join(', ')
           throw new Error(
             `Refusing to merge slug "${anime.slug}" with bangumiId ${anime.id}: ` +
               `they match different existing anime rows: ${details}. Resolve the duplicate manually.`,
@@ -535,7 +547,9 @@ async function main(): Promise<void> {
   // Import after dotenv so a missing cwd .env does not hide server/.env.
   const { env } = await import('../src/common/env')
   if (process.env.SEED_DEMO_MEMBER === 'true' && env.NODE_ENV === 'production') {
-    throw new Error('SEED_DEMO_MEMBER is a development-only option and cannot be used with NODE_ENV=production.')
+    throw new Error(
+      'SEED_DEMO_MEMBER is a development-only option and cannot be used with NODE_ENV=production.',
+    )
   }
 
   const seedFile = resolveSeedFile()

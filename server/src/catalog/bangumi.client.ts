@@ -147,9 +147,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isAbortError(error: unknown): boolean {
-  return (
-    error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
-  )
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 }
 
 function assertSubjectId(id: number): void {
@@ -235,10 +233,7 @@ export class BangumiClient {
     this.sleep =
       options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
     this.now = options.now ?? (() => Date.now())
-    this.minIntervalMs = Math.max(
-      0,
-      Math.trunc(options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS),
-    )
+    this.minIntervalMs = Math.max(0, Math.trunc(options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS))
     this.timeoutMs = Math.max(1, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS))
     this.retries = Math.max(0, Math.trunc(options.retries ?? DEFAULT_RETRIES))
     this.cacheTtlMs = Math.max(0, Math.trunc(options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS))
@@ -402,11 +397,9 @@ export class BangumiClient {
       } catch (error) {
         if (error instanceof BangumiError) throw error
         if (isAbortError(error)) {
-          throw new BangumiError(
-            'TIMEOUT',
-            `Bangumi request timed out after ${this.timeoutMs}ms`,
-            { cause: error },
-          )
+          throw new BangumiError('TIMEOUT', `Bangumi request timed out after ${this.timeoutMs}ms`, {
+            cause: error,
+          })
         }
         throw new BangumiError('NETWORK', `Bangumi request failed: ${url.pathname}`, {
           cause: error,

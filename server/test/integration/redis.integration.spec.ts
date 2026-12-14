@@ -1,19 +1,11 @@
 import { Queue, Worker } from 'bullmq'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import {
-  WORKER_HEARTBEAT_KEY,
-  WORKER_HEARTBEAT_TTL_MS,
-} from '../../src/common/worker-heartbeat'
+import { WORKER_HEARTBEAT_KEY, WORKER_HEARTBEAT_TTL_MS } from '../../src/common/worker-heartbeat'
 import { QUEUE_NAMES } from '../../src/jobs/contracts'
 import { JobsService } from '../../src/jobs/jobs.service'
 import { ObservabilityService } from '../../src/observability/observability.service'
 import type { PrismaService } from '../../src/prisma/prisma.service'
-import {
-  createPrisma,
-  deferred,
-  resetDatabase,
-  waitFor,
-} from './helpers'
+import { createPrisma, deferred, resetDatabase, waitFor } from './helpers'
 
 let jobs: JobsService
 let prisma: PrismaService
@@ -58,9 +50,7 @@ describe('Redis integration', () => {
       })
 
       const acquireJobs = await acquisition.getJobs(['waiting', 'delayed', 'active'])
-      expect(
-        acquireJobs.filter((job) => job.id === 'acquire-task-1'),
-      ).toHaveLength(1)
+      expect(acquireJobs.filter((job) => job.id === 'acquire-task-1')).toHaveLength(1)
     } finally {
       await acquisition.close()
       await transcode.close()
@@ -88,9 +78,9 @@ describe('Redis integration', () => {
     }
 
     await expect(jobs.isTaskCancelled('task-2')).resolves.toBe(true)
-    await expect(
-      jobs.getCancelledTaskIds(['task-2', 'task-3']),
-    ).resolves.toEqual(new Set(['task-2']))
+    await expect(jobs.getCancelledTaskIds(['task-2', 'task-3'])).resolves.toEqual(
+      new Set(['task-2']),
+    )
 
     const keys = await jobs.redis.keys('easybangumi:cancel:*')
     expect(keys).toHaveLength(1)
@@ -109,10 +99,7 @@ describe('Redis integration', () => {
       await producer.cancelTask('task-cross')
       await expect(consumer.isTaskCancelled('task-cross')).resolves.toBe(true)
     } finally {
-      await Promise.all([
-        producer.onModuleDestroy(),
-        consumer.onModuleDestroy(),
-      ])
+      await Promise.all([producer.onModuleDestroy(), consumer.onModuleDestroy()])
     }
   })
 
@@ -140,9 +127,7 @@ describe('Redis integration', () => {
 
       await jobs.cancelTask('task-active')
 
-      await expect(
-        acquisition.getJob('acquire-task-active'),
-      ).resolves.not.toBeNull()
+      await expect(acquisition.getJob('acquire-task-active')).resolves.not.toBeNull()
       await expect(jobs.isTaskCancelled('task-active')).resolves.toBe(true)
 
       gate.resolve()

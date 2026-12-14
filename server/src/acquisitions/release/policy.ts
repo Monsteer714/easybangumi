@@ -5,8 +5,7 @@ export type Admission =
   | { action: 'review'; reason: string }
   | { action: 'ignore'; reason: string }
 
-const SXXE_RANGE_PATTERN =
-  /S\d{1,2}\s*E\d{1,4}\s*[-~–—]\s*(?:S\d{1,2}\s*)?E?\d{1,4}/i
+const SXXE_RANGE_PATTERN = /S\d{1,2}\s*E\d{1,4}\s*[-~–—]\s*(?:S\d{1,2}\s*)?E?\d{1,4}/i
 
 function releaseKindLabel(parsed: ParsedRelease): string {
   return parsed.episodeEnd == null
@@ -36,11 +35,7 @@ export function admitRelease(parsed: ParsedRelease): Admission {
 
   switch (parsed.mediaType) {
     case 'episode':
-      if (
-        parsed.episode == null ||
-        !Number.isFinite(parsed.episode) ||
-        parsed.episode <= 0
-      ) {
+      if (parsed.episode == null || !Number.isFinite(parsed.episode) || parsed.episode <= 0) {
         return {
           action: 'review',
           reason: 'Could not determine a positive episode number',

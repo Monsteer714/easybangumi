@@ -79,9 +79,7 @@ describe('apiFetch', () => {
 
   it('joins array validation messages into one ApiError', async () => {
     vi.stubGlobal('fetch', fetchMock)
-    fetchMock.mockResolvedValue(
-      jsonResponse({ message: ['密码需为 8–128 位', '用户名无效'] }, 400),
-    )
+    fetchMock.mockResolvedValue(jsonResponse({ message: ['密码需为 8–128 位', '用户名无效'] }, 400))
 
     const error = (await apiFetch('/auth/login').catch((reason) => reason)) as ApiError
 

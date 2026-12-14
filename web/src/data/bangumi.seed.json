@@ -22,16 +22,9 @@
       "weekday": 5,
       "studio": "OLM",
       "source": "轻小说改",
-      "genres": [
-        "悬疑",
-        "宫廷",
-        "推理"
-      ],
+      "genres": ["悬疑", "宫廷", "推理"],
       "note": "本季新番",
-      "accent": [
-        "#d8a24a",
-        "#7a2f45"
-      ],
+      "accent": ["#d8a24a", "#7a2f45"],
       "duration": 24,
       "episodes": [
         {
@@ -141,16 +134,9 @@
       "weekday": 2,
       "studio": "TRIGGER",
       "source": "游戏改",
-      "genres": [
-        "科幻",
-        "赛博朋克",
-        "动作"
-      ],
+      "genres": ["科幻", "赛博朋克", "动作"],
       "note": "全 10 话",
-      "accent": [
-        "#f5d90a",
-        "#00c8d7"
-      ],
+      "accent": ["#f5d90a", "#00c8d7"],
       "duration": 24,
       "episodes": [
         {
@@ -260,16 +246,9 @@
       "weekday": 5,
       "studio": "MADHOUSE",
       "source": "漫画改",
-      "genres": [
-        "奇幻",
-        "治愈",
-        "公路片"
-      ],
+      "genres": ["奇幻", "治愈", "公路片"],
       "note": "全 28 话",
-      "accent": [
-        "#7fd7b5",
-        "#274a3b"
-      ],
+      "accent": ["#7fd7b5", "#274a3b"],
       "duration": 24,
       "episodes": [
         {
@@ -491,16 +470,9 @@
       "weekday": 6,
       "studio": "CloverWorks",
       "source": "漫画改",
-      "genres": [
-        "音乐",
-        "校园",
-        "喜剧"
-      ],
+      "genres": ["音乐", "校园", "喜剧"],
       "note": "全 12 话",
-      "accent": [
-        "#ff9ec7",
-        "#4a3aff"
-      ],
+      "accent": ["#ff9ec7", "#4a3aff"],
       "duration": 24,
       "episodes": [
         {
@@ -610,16 +582,9 @@
       "weekday": 7,
       "studio": "Telecom Animation Film",
       "source": "漫画改",
-      "genres": [
-        "运动",
-        "恋爱",
-        "校园"
-      ],
+      "genres": ["运动", "恋爱", "校园"],
       "note": "周更中",
-      "accent": [
-        "#6cb8f6",
-        "#f28fb1"
-      ],
+      "accent": ["#6cb8f6", "#f28fb1"],
       "duration": 24,
       "episodes": [
         {
@@ -729,16 +694,9 @@
       "weekday": 4,
       "studio": "TRIGGER",
       "source": "漫画改",
-      "genres": [
-        "奇幻",
-        "冒险",
-        "美食"
-      ],
+      "genres": ["奇幻", "冒险", "美食"],
       "note": "全 24 话",
-      "accent": [
-        "#f0b35f",
-        "#3e6b3f"
-      ],
+      "accent": ["#f0b35f", "#3e6b3f"],
       "duration": 24,
       "episodes": [
         {
@@ -932,16 +890,9 @@
       "weekday": 5,
       "studio": "J.C.Staff",
       "source": "轻小说改",
-      "genres": [
-        "超能力",
-        "战斗",
-        "外传"
-      ],
+      "genres": ["超能力", "战斗", "外传"],
       "note": "周更中",
-      "accent": [
-        "#b48cff",
-        "#1b2350"
-      ],
+      "accent": ["#b48cff", "#1b2350"],
       "duration": 24,
       "episodes": [
         {
@@ -1065,16 +1016,9 @@
       "weekday": null,
       "studio": "Kinema Citrus",
       "source": "轻小说改",
-      "genres": [
-        "恋爱",
-        "奇幻",
-        "和风"
-      ],
+      "genres": ["恋爱", "奇幻", "和风"],
       "note": "特别篇",
-      "accent": [
-        "#e8a0b4",
-        "#6d4a63"
-      ],
+      "accent": ["#e8a0b4", "#6d4a63"],
       "duration": 24,
       "episodes": [
         {
@@ -1135,16 +1079,9 @@
       "weekday": 3,
       "studio": "ENGI",
       "source": "轻小说改",
-      "genres": [
-        "悬疑",
-        "推理",
-        "轻改"
-      ],
+      "genres": ["悬疑", "推理", "轻改"],
       "note": "周更中",
-      "accent": [
-        "#4fd1c5",
-        "#1f3b5c"
-      ],
+      "accent": ["#4fd1c5", "#1f3b5c"],
       "duration": 24,
       "episodes": [
         {
@@ -1261,16 +1198,9 @@
       "weekday": 1,
       "studio": "Studio Kai",
       "source": "轻小说改",
-      "genres": [
-        "奇幻",
-        "战斗",
-        "群像"
-      ],
+      "genres": ["奇幻", "战斗", "群像"],
       "note": "周更中",
-      "accent": [
-        "#ff8ab3",
-        "#6d3bd6"
-      ],
+      "accent": ["#ff8ab3", "#6d3bd6"],
       "duration": 24,
       "episodes": [
         {
@@ -1394,16 +1324,9 @@
       "weekday": 3,
       "studio": "动画工房",
       "source": "漫画改",
-      "genres": [
-        "偶像",
-        "悬疑",
-        "演艺"
-      ],
+      "genres": ["偶像", "悬疑", "演艺"],
       "note": "全 11 话",
-      "accent": [
-        "#ff5f7e",
-        "#5b2a6e"
-      ],
+      "accent": ["#ff5f7e", "#5b2a6e"],
       "duration": 24,
       "episodes": [
         {
@@ -1506,16 +1429,9 @@
       "weekday": 1,
       "studio": "朱夏",
       "source": "漫画改",
-      "genres": [
-        "治愈",
-        "妖怪",
-        "日常"
-      ],
+      "genres": ["治愈", "妖怪", "日常"],
       "note": "全 12 话",
-      "accent": [
-        "#f2c879",
-        "#4d7a6a"
-      ],
+      "accent": ["#f2c879", "#4d7a6a"],
       "duration": 24,
       "episodes": [
         {
@@ -1625,16 +1541,9 @@
       "weekday": 3,
       "studio": "京都动画",
       "source": "轻小说改",
-      "genres": [
-        "治愈",
-        "成长",
-        "书信"
-      ],
+      "genres": ["治愈", "成长", "书信"],
       "note": "全 13 话",
-      "accent": [
-        "#b7a5ff",
-        "#2b4b8f"
-      ],
+      "accent": ["#b7a5ff", "#2b4b8f"],
       "duration": 24,
       "episodes": [
         {
@@ -1751,16 +1660,9 @@
       "weekday": 7,
       "studio": "MAPPA",
       "source": "漫画改",
-      "genres": [
-        "奇幻",
-        "战争",
-        "史诗"
-      ],
+      "genres": ["奇幻", "战争", "史诗"],
       "note": "全 12 话",
-      "accent": [
-        "#e05545",
-        "#2a1c1c"
-      ],
+      "accent": ["#e05545", "#2a1c1c"],
       "duration": 24,
       "episodes": [
         {
@@ -1870,16 +1772,9 @@
       "weekday": 2,
       "studio": "MAPPA",
       "source": "漫画改",
-      "genres": [
-        "动作",
-        "黑暗",
-        "恶魔"
-      ],
+      "genres": ["动作", "黑暗", "恶魔"],
       "note": "全 12 话",
-      "accent": [
-        "#ff8a3d",
-        "#8f1d22"
-      ],
+      "accent": ["#ff8a3d", "#8f1d22"],
       "duration": 24,
       "episodes": [
         {

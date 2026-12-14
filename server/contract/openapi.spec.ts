@@ -257,12 +257,8 @@ describe('OpenAPI contract', () => {
   })
 
   it('rejects malformed wire payloads', () => {
-    expect(() =>
-      DownloadTaskSchema.parse({ ...validTask, state: 'NOT_A_STATE' }),
-    ).toThrow()
-    expect(() =>
-      DownloadTaskSchema.parse({ ...validTask, createdAt: 'not-a-date' }),
-    ).toThrow()
+    expect(() => DownloadTaskSchema.parse({ ...validTask, state: 'NOT_A_STATE' })).toThrow()
+    expect(() => DownloadTaskSchema.parse({ ...validTask, createdAt: 'not-a-date' })).toThrow()
     expect(() => CatalogAnimeSchema.parse({ id: 'anime-1' })).toThrow()
   })
 })

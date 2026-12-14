@@ -1,13 +1,5 @@
 export type MediaType =
-  | 'episode'
-  | 'movie'
-  | 'ova'
-  | 'oad'
-  | 'special'
-  | 'pv'
-  | 'opening'
-  | 'ending'
-  | 'unknown'
+  'episode' | 'movie' | 'ova' | 'oad' | 'special' | 'pv' | 'opening' | 'ending' | 'unknown'
 
 export type ReleaseKind = 'single' | 'range' | 'batch' | 'collection'
 
@@ -23,12 +15,7 @@ export const MEDIA_TYPES: readonly MediaType[] = [
   'unknown',
 ]
 
-export const RELEASE_KINDS: readonly ReleaseKind[] = [
-  'single',
-  'range',
-  'batch',
-  'collection',
-]
+export const RELEASE_KINDS: readonly ReleaseKind[] = ['single', 'range', 'batch', 'collection']
 
 export interface ParsedRelease {
   raw: string

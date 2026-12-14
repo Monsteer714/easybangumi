@@ -39,7 +39,12 @@ export const registerSchema = z.object({
 
 export const createInviteSchema = z
   .object({
-    expiresInHours: z.coerce.number().int().min(1).max(24 * 365).optional(),
+    expiresInHours: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 365)
+      .optional(),
   })
   .default({})
 

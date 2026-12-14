@@ -55,9 +55,7 @@ function DanmakuTrack({ items, currentTime, shownRef, lastTimeRef }: DanmakuTrac
             color: item.color,
             animationDuration: `${item.duration}s`,
           }}
-          onAnimationEnd={() =>
-            setActive((prev) => prev.filter((entry) => entry.key !== item.key))
-          }
+          onAnimationEnd={() => setActive((prev) => prev.filter((entry) => entry.key !== item.key))}
         >
           {item.text}
         </span>

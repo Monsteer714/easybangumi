@@ -57,82 +57,84 @@ export function parseTrustProxy(value: string): false | string | string[] {
   return parsed.length === 1 ? parsed[0] : parsed
 }
 
-const EnvSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3000),
-  DATABASE_URL: z
-    .string()
-    .min(1)
-    .default('postgresql://easybangumi:easybangumi@127.0.0.1:5432/easybangumi?schema=public'),
-  REDIS_URL: z.string().default('redis://127.0.0.1:6379'),
-  WEB_ORIGIN: z.string().default('http://localhost:5173'),
-  // Only these peers may supply X-Forwarded-For. Keep the default narrow and
-  // list the reverse proxy address/CIDR when one is in front of the API.
-  TRUST_PROXY: z
-    .string()
-    .default('loopback')
-    .transform((value, ctx) => {
-      try {
-        return parseTrustProxy(value)
-      } catch (error) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: error instanceof Error ? error.message : 'Invalid TRUST_PROXY value',
-        })
-        return z.NEVER
-      }
-    }),
-  SESSION_COOKIE: z.string().default('eb_session'),
-  SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
-  COOKIE_SECURE: z
-    .string()
-    .optional()
-    .transform((value) => value === 'true'),
-  ADMIN_USERNAME: z.string().default('admin'),
-  ADMIN_PASSWORD: z.string().optional(),
-  ADMIN_NAME: z.string().default('Admin'),
-  MEDIA_ROOT: z.string().default('./storage'),
-  BANGUMI_USER_AGENT: z.string().default('EasyBangumi/0.1 (private project)'),
-  BANGUMI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(120_000),
-  QBITTORRENT_URL: z.string().default('http://127.0.0.1:8080'),
-  QBITTORRENT_USERNAME: z.string().default('admin'),
-  QBITTORRENT_PASSWORD: z.string().default(''),
-  QBITTORRENT_CATEGORY: z.string().default('easybangumi'),
-  FFMPEG_PATH: z.string().default('ffmpeg'),
-  FFPROBE_PATH: z.string().default('ffprobe'),
-  TRANSCODE_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
-  ACQUISITION_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
-  // Stalled-download policy. A zero-progress torrent that still has peers may
-  // recover; only fail quickly when it is clearly below the minimum progress.
-  DOWNLOAD_NO_SEED_MS: z.coerce
-    .number()
-    .int()
-    .min(60_000)
-    .max(86_400_000)
-    .default(30 * 60_000),
-  DOWNLOAD_STALL_MS: z.coerce
-    .number()
-    .int()
-    .min(60_000)
-    .max(86_400_000)
-    .default(60 * 60_000),
-  DOWNLOAD_STALL_MIN_PROGRESS: z.coerce.number().int().min(0).max(100).default(5),
-  DOWNLOAD_MAX_MS: z.coerce
-    .number()
-    .int()
-    .min(3_600_000)
-    .max(7 * 24 * 60 * 60_000)
-    .default(24 * 60 * 60_000),
-}).superRefine((value, ctx) => {
-  if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['COOKIE_SECURE'],
-      message:
-        'COOKIE_SECURE must be true when NODE_ENV=production; session cookies must not be sent over plain HTTP',
-    })
-  }
-})
+const EnvSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(3000),
+    DATABASE_URL: z
+      .string()
+      .min(1)
+      .default('postgresql://easybangumi:easybangumi@127.0.0.1:5432/easybangumi?schema=public'),
+    REDIS_URL: z.string().default('redis://127.0.0.1:6379'),
+    WEB_ORIGIN: z.string().default('http://localhost:5173'),
+    // Only these peers may supply X-Forwarded-For. Keep the default narrow and
+    // list the reverse proxy address/CIDR when one is in front of the API.
+    TRUST_PROXY: z
+      .string()
+      .default('loopback')
+      .transform((value, ctx) => {
+        try {
+          return parseTrustProxy(value)
+        } catch (error) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: error instanceof Error ? error.message : 'Invalid TRUST_PROXY value',
+          })
+          return z.NEVER
+        }
+      }),
+    SESSION_COOKIE: z.string().default('eb_session'),
+    SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    COOKIE_SECURE: z
+      .string()
+      .optional()
+      .transform((value) => value === 'true'),
+    ADMIN_USERNAME: z.string().default('admin'),
+    ADMIN_PASSWORD: z.string().optional(),
+    ADMIN_NAME: z.string().default('Admin'),
+    MEDIA_ROOT: z.string().default('./storage'),
+    BANGUMI_USER_AGENT: z.string().default('EasyBangumi/0.1 (private project)'),
+    BANGUMI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(120_000),
+    QBITTORRENT_URL: z.string().default('http://127.0.0.1:8080'),
+    QBITTORRENT_USERNAME: z.string().default('admin'),
+    QBITTORRENT_PASSWORD: z.string().default(''),
+    QBITTORRENT_CATEGORY: z.string().default('easybangumi'),
+    FFMPEG_PATH: z.string().default('ffmpeg'),
+    FFPROBE_PATH: z.string().default('ffprobe'),
+    TRANSCODE_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+    ACQUISITION_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
+    // Stalled-download policy. A zero-progress torrent that still has peers may
+    // recover; only fail quickly when it is clearly below the minimum progress.
+    DOWNLOAD_NO_SEED_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(86_400_000)
+      .default(30 * 60_000),
+    DOWNLOAD_STALL_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(86_400_000)
+      .default(60 * 60_000),
+    DOWNLOAD_STALL_MIN_PROGRESS: z.coerce.number().int().min(0).max(100).default(5),
+    DOWNLOAD_MAX_MS: z.coerce
+      .number()
+      .int()
+      .min(3_600_000)
+      .max(7 * 24 * 60 * 60_000)
+      .default(24 * 60 * 60_000),
+  })
+  .superRefine((value, ctx) => {
+    if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['COOKIE_SECURE'],
+        message:
+          'COOKIE_SECURE must be true when NODE_ENV=production; session cookies must not be sent over plain HTTP',
+      })
+    }
+  })
 
 export type AppEnv = z.infer<typeof EnvSchema>
 

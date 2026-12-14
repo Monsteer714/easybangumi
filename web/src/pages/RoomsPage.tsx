@@ -14,7 +14,11 @@ import type { Anime, WatchRoom } from '../types'
 import { episodeLabel } from '../lib/format'
 import { getAnime } from '../api/catalog'
 import { ApiError } from '../api/client'
-import { createRoom as createRoomRequest, getRoom as getRoomSnapshot, listRooms } from '../api/rooms'
+import {
+  createRoom as createRoomRequest,
+  getRoom as getRoomSnapshot,
+  listRooms,
+} from '../api/rooms'
 import type { ApiRoomSummary } from '../api/types'
 import { useAuth } from '../context/AuthContext'
 
@@ -76,7 +80,8 @@ export function RoomsPage() {
   const listStatus: RoomListStatus = matchedRoomList?.status ?? 'loading'
   const listError = matchedRoomList?.error ?? null
   const rooms = DEMO_MODE ? allRooms() : []
-  const findAnime = (slug: string | null | undefined) => options.find((anime) => anime.slug === slug)
+  const findAnime = (slug: string | null | undefined) =>
+    options.find((anime) => anime.slug === slug)
 
   const createParam = params.get('create')
   const createEpisodeParam = params.get('ep') ?? ''
@@ -451,8 +456,8 @@ export function RoomsPage() {
         <div className="demo-note">
           <Wifi size={15} />
           <p>
-            <strong>本地演示：</strong>播放、暂停和进度通过 BroadcastChannel 同步；正式版由 WebSocket
-            房间服务接管。
+            <strong>本地演示：</strong>播放、暂停和进度通过 BroadcastChannel 同步；正式版由
+            WebSocket 房间服务接管。
           </p>
         </div>
       )}
@@ -467,7 +472,9 @@ export function RoomsPage() {
         width={520}
       >
         <div className="field">
-          <label className="field__label" htmlFor="room-anime">看哪一部？</label>
+          <label className="field__label" htmlFor="room-anime">
+            看哪一部？
+          </label>
           <select
             id="room-anime"
             className="select"
@@ -483,7 +490,9 @@ export function RoomsPage() {
         </div>
         <div className="field-row">
           <div className="field">
-            <label className="field__label" htmlFor="room-episode">从第几话开始</label>
+            <label className="field__label" htmlFor="room-episode">
+              从第几话开始
+            </label>
             <select
               id="room-episode"
               className="select"
@@ -501,7 +510,9 @@ export function RoomsPage() {
             </select>
           </div>
           <div className="field">
-            <label className="field__label" htmlFor="room-name">房间名</label>
+            <label className="field__label" htmlFor="room-name">
+              房间名
+            </label>
             <input
               id="room-name"
               className="input"

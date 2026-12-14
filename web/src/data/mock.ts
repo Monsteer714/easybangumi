@@ -248,5 +248,3 @@ export const rssFeeds = [
     active: false,
   },
 ]
-
-

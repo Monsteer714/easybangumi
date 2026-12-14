@@ -293,10 +293,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [progress])
 
   const entryMap = useMemo(() => new Map(entries.map((entry) => [entry.slug, entry])), [entries])
-  const animeBySlug = useMemo(
-    () => new Map(items.map((anime) => [anime.slug, anime])),
-    [items],
-  )
+  const animeBySlug = useMemo(() => new Map(items.map((anime) => [anime.slug, anime])), [items])
 
   const stats = useMemo<LibraryStats>(() => {
     let episodes = 0

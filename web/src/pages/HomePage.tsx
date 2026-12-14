@@ -57,9 +57,7 @@ export function HomePage() {
             <h2 className="section-head__title">本季新番</h2>
             <p className="section-head__sub">
               今天 {weekdayLabel(todayWeekday())} ·{' '}
-              {todayShows.length
-                ? todayShows.map((a) => a.title).join('、')
-                : '没有更新'}
+              {todayShows.length ? todayShows.map((a) => a.title).join('、') : '没有更新'}
             </p>
           </div>
           <Link to="/browse?status=airing" className="section-link">

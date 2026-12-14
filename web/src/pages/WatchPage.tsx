@@ -160,7 +160,11 @@ function WatchContent({
     ? anime.episodes.find((item) => item.number === episodeNumber)
     : undefined
   const available = episode ? isEpisodeAvailable(anime, episode.number) : false
-  const { state: mediaState, playback, retry } = usePlaybackSource({
+  const {
+    state: mediaState,
+    playback,
+    retry,
+  } = usePlaybackSource({
     slug: anime.slug,
     episodeNumber,
     available,
@@ -200,10 +204,15 @@ function WatchContent({
           <h3>这一话还没有播出</h3>
           <p>
             《{anime.title}》目前更新至第 {anime.airedEpisodes} 话，
-            {episode ? `第 ${episodeNumber} 话将在 ${formatDate(episode.airDate)} 与大家见面。` : '请稍后再来。'}
+            {episode
+              ? `第 ${episodeNumber} 话将在 ${formatDate(episode.airDate)} 与大家见面。`
+              : '请稍后再来。'}
           </p>
           <div className="locked-state__actions">
-            <Link to={`/watch/${anime.slug}/${anime.airedEpisodes}`} className="btn btn--primary btn--sm">
+            <Link
+              to={`/watch/${anime.slug}/${anime.airedEpisodes}`}
+              className="btn btn--primary btn--sm"
+            >
               去看最新一话
             </Link>
             <Link to={`/anime/${anime.slug}`} className="btn btn--ghost btn--sm">
@@ -227,11 +236,7 @@ function WatchContent({
       ? DEMO_MP4
       : undefined
   const apiDuration = playback?.durationSec ?? episode.duration
-  const sourceKind = playback?.hlsUrl
-    ? playback.directUrl
-      ? 'HLS/直连'
-      : 'HLS'
-    : '直连'
+  const sourceKind = playback?.hlsUrl ? (playback.directUrl ? 'HLS/直连' : 'HLS') : '直连'
   const sourceLabel = usingApi
     ? `API ${sourceKind}${playback?.mediaSource.height ? ` · ${playback.mediaSource.height}P` : ''}`
     : DEMO_MODE
@@ -245,12 +250,7 @@ function WatchContent({
         ? '1080P'
         : '—'
 
-  const syncApiProgress = (
-    seconds: number,
-    duration: number,
-    completed = false,
-    force = false,
-  ) => {
+  const syncApiProgress = (seconds: number, duration: number, completed = false, force = false) => {
     if (!playback || !user) return
     if (!completed && seconds < 3) return
     if (!Number.isFinite(seconds) || !Number.isFinite(duration) || duration <= 0) return
@@ -352,7 +352,9 @@ function WatchContent({
                 saveProgress(anime.slug, episode.number, seconds, duration)
                 syncApiProgress(seconds, duration)
               }}
-              onPause={() => syncApiProgress(playerRef.current?.getTime() ?? 0, apiDuration, false, true)}
+              onPause={() =>
+                syncApiProgress(playerRef.current?.getTime() ?? 0, apiDuration, false, true)
+              }
               onSeeked={(time) => {
                 saveProgress(anime.slug, episode.number, time, apiDuration)
                 syncApiProgress(time, apiDuration, false, true)
@@ -361,7 +363,11 @@ function WatchContent({
                 saveProgress(anime.slug, episode.number, apiDuration, apiDuration)
                 syncApiProgress(apiDuration, apiDuration, true, true)
               }}
-              onNext={nextEpisode ? () => navigate(`/watch/${anime.slug}/${nextEpisode.number}`) : undefined}
+              onNext={
+                nextEpisode
+                  ? () => navigate(`/watch/${anime.slug}/${nextEpisode.number}`)
+                  : undefined
+              }
               nextLabel={nextEpisode ? `下一话 · ${episodeLabel(nextEpisode.number)}` : undefined}
               sourceLabel={sourceLabel}
               qualityLabel={qualityLabel}
@@ -392,7 +398,12 @@ function WatchContent({
                 }}
                 aria-label="发送弹幕"
               />
-              <button type="button" className="danmaku-bar__send" onClick={sendDanmaku} disabled={!danmakuText.trim()}>
+              <button
+                type="button"
+                className="danmaku-bar__send"
+                onClick={sendDanmaku}
+                disabled={!danmakuText.trim()}
+              >
                 <Send size={13} />
                 发送
               </button>
@@ -443,7 +454,11 @@ function WatchContent({
               >
                 <Radio size={13} /> 一起看
               </Link>
-              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copyLink()}>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void copyLink()}
+              >
                 <Share2 size={13} /> 分享
               </button>
             </div>
@@ -480,7 +495,6 @@ function WatchContent({
               )}
             </div>
           </section>
-
         </main>
 
         <aside className="watch-aside">
@@ -517,9 +531,7 @@ function WatchContent({
                     to={`/watch/${anime.slug}/${item.number}`}
                     className={cx('watch-ep', active && 'is-active', watched && 'is-watched')}
                   >
-                    <span className="watch-ep__num">
-                      {String(item.number).padStart(2, '0')}
-                    </span>
+                    <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
                     <span className="watch-ep__body">
                       <strong>{item.title}</strong>
                       <small>{shortDate(item.airDate)}</small>
@@ -554,11 +566,18 @@ function WatchContent({
                     <Avatar key={friend.name} name={friend.name} color={friend.color} size="sm" />
                   ))}
               </div>
-              <Link to={`/rooms?create=${anime.slug}&ep=${episode.number}`} className="btn btn--primary btn--sm">
+              <Link
+                to={`/rooms?create=${anime.slug}&ep=${episode.number}`}
+                className="btn btn--primary btn--sm"
+              >
                 <Radio size={13} /> 创建放映室
               </Link>
             </div>
-            <button type="button" className="watch-party-mini__copy" onClick={() => void copyLink()}>
+            <button
+              type="button"
+              className="watch-party-mini__copy"
+              onClick={() => void copyLink()}
+            >
               <Link2 size={11} /> 复制本话链接
             </button>
           </div>
@@ -613,7 +632,11 @@ function WatchContent({
                       <span>{item.time}</span>
                     </div>
                     <p>{item.text}</p>
-                    <button type="button" className="comment__like" onClick={() => toast('已点赞（演示）')}>
+                    <button
+                      type="button"
+                      className="comment__like"
+                      onClick={() => toast('已点赞（演示）')}
+                    >
                       <ThumbsUp size={11} /> {item.likes}
                     </button>
                   </div>

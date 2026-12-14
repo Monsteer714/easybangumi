@@ -44,25 +44,16 @@ export function LibraryPage() {
   const dates = weekDates()
   const weekRef = useRef<HTMLDivElement>(null)
   const activeDayRef = useRef<HTMLButtonElement>(null)
-  const animeBySlug = useMemo(
-    () => new Map(items.map((anime) => [anime.slug, anime])),
-    [items],
-  )
+  const animeBySlug = useMemo(() => new Map(items.map((anime) => [anime.slug, anime])), [items])
   const followedSlugs = useMemo(
     () =>
-      new Set(
-        entries
-          .filter((entry) => entry.status === 'watching')
-          .map((entry) => entry.slug),
-      ),
+      new Set(entries.filter((entry) => entry.status === 'watching').map((entry) => entry.slug)),
     [entries],
   )
   const followedShowsForDay = (weekday: number) =>
     items.filter(
       (anime) =>
-        followedSlugs.has(anime.slug) &&
-        anime.weekday === weekday &&
-        anime.status === 'airing',
+        followedSlugs.has(anime.slug) && anime.weekday === weekday && anime.status === 'airing',
     )
 
   // Unfollowing removes the entry from the shared library immediately. Keep
@@ -163,7 +154,9 @@ export function LibraryPage() {
                 )}
                 onClick={() => setDay(weekday)}
               >
-                <span className="week-day__name">{weekday === todayWeekday() ? '今天' : `周${label}`}</span>
+                <span className="week-day__name">
+                  {weekday === todayWeekday() ? '今天' : `周${label}`}
+                </span>
                 <span className="week-day__date">{dates[index]}</span>
                 <span className="week-day__count">
                   {shows.length > 0 ? `${shows.length} 部` : '休息'}
@@ -250,8 +243,20 @@ export function LibraryPage() {
           </div>
         ) : (
           <div className="empty-state">
-            {tab === 'watching' ? <Play size={24} /> : tab === 'done' ? <CheckCircle2 size={24} /> : <Heart size={24} />}
-            <h3>{tab === 'watching' ? '还没有在追的番' : tab === 'done' ? '还没有看完的番' : '想看清单空空的'}</h3>
+            {tab === 'watching' ? (
+              <Play size={24} />
+            ) : tab === 'done' ? (
+              <CheckCircle2 size={24} />
+            ) : (
+              <Heart size={24} />
+            )}
+            <h3>
+              {tab === 'watching'
+                ? '还没有在追的番'
+                : tab === 'done'
+                  ? '还没有看完的番'
+                  : '想看清单空空的'}
+            </h3>
             <p>去番剧库挑一部，从第一话开始。</p>
             <Link to="/browse" className="btn btn--primary btn--sm">
               逛番剧库

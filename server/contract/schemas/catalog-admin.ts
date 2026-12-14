@@ -1,5 +1,8 @@
 import { z } from 'zod'
-import type { CatalogImportResult, CatalogSearchResult } from '../../src/catalog/catalog-import.service'
+import type {
+  CatalogImportResult,
+  CatalogSearchResult,
+} from '../../src/catalog/catalog-import.service'
 import { AnimeStatusSchema, responseSchema } from './common'
 
 export const BangumiSearchQuerySchema = z.object({

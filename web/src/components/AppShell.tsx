@@ -65,7 +65,8 @@ export function AppShell() {
 
   const isNavActive = (to: string, exact?: boolean) => {
     if (exact) return location.pathname === to
-    if (to === '/browse') return ['/browse', '/anime', '/watch'].some((p) => location.pathname.startsWith(p))
+    if (to === '/browse')
+      return ['/browse', '/anime', '/watch'].some((p) => location.pathname.startsWith(p))
     return location.pathname.startsWith(to)
   }
 
@@ -83,11 +84,7 @@ export function AppShell() {
               const Icon = item.icon
               const active = isNavActive(item.to, item.exact)
               return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={cx('nav-link', active && 'is-active')}
-                >
+                <Link key={item.to} to={item.to} className={cx('nav-link', active && 'is-active')}>
                   <Icon />
                   <span>{item.label}</span>
                   {item.to === '/library' && stats.watching > 0 && (
@@ -191,9 +188,7 @@ export function AppShell() {
               aria-label="通知"
               onClick={() =>
                 toast(
-                  DEMO_MODE
-                    ? '暂时没有新提醒，今晚 23:00 有 2 部更新'
-                    : '通知功能尚未接入',
+                  DEMO_MODE ? '暂时没有新提醒，今晚 23:00 有 2 部更新' : '通知功能尚未接入',
                   'info',
                 )
               }
@@ -237,14 +232,17 @@ export function AppShell() {
           const Icon = item.icon
           const active = isNavActive(item.to, item.exact)
           return (
-            <Link key={item.to} to={item.to} className={cx('mobile-nav__item', active && 'is-active')}>
+            <Link
+              key={item.to}
+              to={item.to}
+              className={cx('mobile-nav__item', active && 'is-active')}
+            >
               <Icon />
               <span>{item.label}</span>
             </Link>
           )
         })}
       </nav>
-
     </div>
   )
 }

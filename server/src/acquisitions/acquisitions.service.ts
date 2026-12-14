@@ -14,12 +14,7 @@ import {
 import { Prisma, TaskState, type DownloadTask, type RssFeed, type RssItem } from '@prisma/client'
 import { CatalogImportService } from '../catalog/catalog-import.service'
 import { mapWithConcurrency } from '../common/concurrency'
-import {
-  JOBS_PORT,
-  rssSyncJobId,
-  type JobsPort,
-  type RssSyncJobInfo,
-} from '../jobs/contracts'
+import { JOBS_PORT, rssSyncJobId, type JobsPort, type RssSyncJobInfo } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
 import type {
   BatchTaskAction,
@@ -47,21 +42,10 @@ import {
 import { assertPublicHttpUrl } from './rss.service'
 import { parseRelease } from './release/parser'
 import { releaseTitleCandidates } from './release/match'
-import {
-  animeSeason,
-  episodeRangeReviewReason,
-  resolveEpisodeNumber,
-} from './release/episode'
+import { animeSeason, episodeRangeReviewReason, resolveEpisodeNumber } from './release/episode'
 
 export type DownloadState =
-  | 'downloading'
-  | 'queued'
-  | 'stalled'
-  | 'paused'
-  | 'seeding'
-  | 'checking'
-  | 'error'
-  | 'unknown'
+  'downloading' | 'queued' | 'stalled' | 'paused' | 'seeding' | 'checking' | 'error' | 'unknown'
 
 export interface DownloadSummary {
   total: number
@@ -233,7 +217,11 @@ function isUniqueConstraintError(error: unknown): boolean {
   )
 }
 
-function taskTitle(provided: string | undefined, displayName: string | null, infohash: string): string {
+function taskTitle(
+  provided: string | undefined,
+  displayName: string | null,
+  infohash: string,
+): string {
   const title = provided?.trim() || displayName?.trim()
   return title ? title.slice(0, 300) : `Magnet ${infohash.slice(0, 8)}`
 }
@@ -253,9 +241,7 @@ export class AcquisitionsService {
   async createMagnet(input: CreateMagnetInput): Promise<DownloadTask> {
     const magnet = parseMagnet(input.magnet)
     if (!magnet) {
-      throw new BadRequestException(
-        'Invalid magnet link; expected magnet:?xt=urn:btih:<infohash>',
-      )
+      throw new BadRequestException('Invalid magnet link; expected magnet:?xt=urn:btih:<infohash>')
     }
 
     const existing = await this.prisma.downloadTask.findUnique({
@@ -345,10 +331,7 @@ export class AcquisitionsService {
     }
   }
 
-  private async runBatchItem(
-    action: BatchTaskAction,
-    id: string,
-  ): Promise<BatchTaskResult> {
+  private async runBatchItem(action: BatchTaskAction, id: string): Promise<BatchTaskResult> {
     try {
       switch (action) {
         case 'pause':
@@ -524,11 +507,7 @@ export class AcquisitionsService {
     return { id, action, ok: false, code, message: BATCH_ERROR_MESSAGES[code] }
   }
 
-  private batchUnexpected(
-    id: string,
-    action: BatchTaskAction,
-    error: unknown,
-  ): BatchTaskResult {
+  private batchUnexpected(id: string, action: BatchTaskAction, error: unknown): BatchTaskResult {
     if (isQbittorrentFailure(error)) {
       return this.batchFailure(id, action, 'QB_FAILED')
     }
@@ -593,10 +572,7 @@ export class AcquisitionsService {
     return { id: task.id, deleted: true }
   }
 
-  private async deleteTaskRecord(
-    task: DownloadTask,
-    logQbFailure = true,
-  ): Promise<void> {
+  private async deleteTaskRecord(task: DownloadTask, logQbFailure = true): Promise<void> {
     await this.jobs.cancelTask(task.id)
     try {
       await this.removeTaskTorrentOrThrow(task, logQbFailure)
@@ -647,8 +623,7 @@ export class AcquisitionsService {
       },
       select: { id: true, number: true },
     })
-    const episode =
-      existing ?? (await this.catalog.ensureEpisode(anime.id, input.episodeNumber))
+    const episode = existing ?? (await this.catalog.ensureEpisode(anime.id, input.episodeNumber))
 
     const state: TaskState =
       task.fileName !== null || task.progress >= 100 || task.state === 'NEEDS_REVIEW'
@@ -687,9 +662,7 @@ export class AcquisitionsService {
           kind: input.animeId ? 'SINGLE' : input.kind,
           autoImport: input.autoImport,
           episodeOffset: input.episodeOffset,
-          ...(input.animeId
-            ? { anime: { connect: { id: input.animeId } } }
-            : {}),
+          ...(input.animeId ? { anime: { connect: { id: input.animeId } } } : {}),
         },
       })
     } catch (error) {
@@ -1040,9 +1013,7 @@ export class AcquisitionsService {
   }
 
   private torrentByHash(snapshot: QbSnapshot): Map<string, QbittorrentTorrent> {
-    return new Map(
-      snapshot.torrents.map((torrent) => [torrent.hash.toLowerCase(), torrent]),
-    )
+    return new Map(snapshot.torrents.map((torrent) => [torrent.hash.toLowerCase(), torrent]))
   }
 
   private withDownload(
@@ -1055,20 +1026,16 @@ export class AcquisitionsService {
       task.state === TaskState.DOWNLOADING ||
       task.state === TaskState.SEEDING
     const torrent =
-      downloadPhase && task.infohash
-        ? torrentByHash.get(task.infohash.toLowerCase())
-        : undefined
+      downloadPhase && task.infohash ? torrentByHash.get(task.infohash.toLowerCase()) : undefined
     const downloadState = mapQbDownloadState(torrent?.state)
-    const downloadStale =
-      downloadPhase && Boolean(task.infohash) && (snapshot.stale || !torrent)
+    const downloadStale = downloadPhase && Boolean(task.infohash) && (snapshot.stale || !torrent)
     return {
       ...task,
       paused: downloadState === 'paused',
       downloadState,
       downloadProgress: torrent ? roundDownloadProgress(torrent.progress) : null,
       downloadSpeedBps: torrent ? Math.max(0, Math.round(torrent.dlspeed)) : null,
-      downloadEtaSec:
-        torrent && torrent.eta > 0 && torrent.eta < 86_400 ? torrent.eta : null,
+      downloadEtaSec: torrent && torrent.eta > 0 && torrent.eta < 86_400 ? torrent.eta : null,
       torrentState: torrent?.state ?? null,
       downloadStale,
     }
@@ -1085,9 +1052,7 @@ export class AcquisitionsService {
     const summary = emptyDownloadSummary(false)
     summary.total = tasks.length
     for (const task of tasks) {
-      const torrent = task.infohash
-        ? torrentByHash.get(task.infohash.toLowerCase())
-        : undefined
+      const torrent = task.infohash ? torrentByHash.get(task.infohash.toLowerCase()) : undefined
       const state = mapQbDownloadState(torrent?.state) ?? 'unknown'
       summary[state] += 1
     }
@@ -1112,10 +1077,7 @@ export class AcquisitionsService {
     }
   }
 
-  private async removeTaskTorrentOrThrow(
-    task: DownloadTask,
-    logFailure = true,
-  ): Promise<void> {
+  private async removeTaskTorrentOrThrow(task: DownloadTask, logFailure = true): Promise<void> {
     if (!task.infohash || !this.qbittorrent.isEnabled()) return
     try {
       await this.qbittorrent.deleteTorrent(task.infohash, false)
@@ -1123,9 +1085,7 @@ export class AcquisitionsService {
       if (error instanceof NotFoundException) return
       const message = error instanceof Error ? error.message : String(error)
       if (logFailure) {
-        this.logger.warn(
-          `Could not remove qBittorrent torrent for task ${task.id}: ${message}`,
-        )
+        this.logger.warn(`Could not remove qBittorrent torrent for task ${task.id}: ${message}`)
       }
       throw new BadGatewayException(
         'Could not remove the torrent from qBittorrent; the task was kept. Retry the deletion.',

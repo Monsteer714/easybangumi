@@ -108,14 +108,11 @@ export function subtitleLabel(
   source: SubtitleSource,
   title?: string | null,
 ): string {
-  const languageLabel = language
-    ? (LANGUAGE_LABELS[language] ?? language.toUpperCase())
-    : '字幕'
+  const languageLabel = language ? (LANGUAGE_LABELS[language] ?? language.toUpperCase()) : '字幕'
   const sourceLabel = source === 'internal' ? '内挂' : '外挂'
   const cleanTitle = title?.trim()
   const titleLanguage = cleanTitle ? normalizeSubtitleLanguage(cleanTitle) : null
-  const showTitle =
-    cleanTitle && cleanTitle !== languageLabel && titleLanguage !== language
+  const showTitle = cleanTitle && cleanTitle !== languageLabel && titleLanguage !== language
   return showTitle
     ? `${languageLabel} · ${sourceLabel} · ${cleanTitle}`
     : `${languageLabel} · ${sourceLabel}`
@@ -136,12 +133,9 @@ export function applyDefaultSubtitle(tracks: SubtitleTrack[]): SubtitleTrack[] {
   const candidates = tracks.filter((track) => !track.forced)
   const pool = candidates.length > 0 ? candidates : tracks
   const selected = [...pool].sort((left, right) => {
-    const language =
-      languageRank(left.language) - languageRank(right.language)
+    const language = languageRank(left.language) - languageRank(right.language)
     if (language !== 0) return language
-    const source =
-      (left.source === 'internal' ? 0 : 1) -
-      (right.source === 'internal' ? 0 : 1)
+    const source = (left.source === 'internal' ? 0 : 1) - (right.source === 'internal' ? 0 : 1)
     if (source !== 0) return source
     return left.label.localeCompare(right.label)
   })[0]
@@ -159,15 +153,9 @@ export interface ExternalSubtitleFile {
 }
 
 /** Finds sidecar subtitle files whose stem matches the video stem. */
-export function externalSubtitleFiles(
-  baseStem: string,
-  files: string[],
-): ExternalSubtitleFile[] {
+export function externalSubtitleFiles(baseStem: string, files: string[]): ExternalSubtitleFile[] {
   const stem = escapeRegExp(baseStem)
-  const pattern = new RegExp(
-    `^${stem}(?:[._ -]([^.]+(?:\\.[^.]+)*))?\\.(?:ass|ssa|srt|vtt)$`,
-    'i',
-  )
+  const pattern = new RegExp(`^${stem}(?:[._ -]([^.]+(?:\\.[^.]+)*))?\\.(?:ass|ssa|srt|vtt)$`, 'i')
   const results: ExternalSubtitleFile[] = []
   for (const name of files) {
     const match = pattern.exec(name)
@@ -184,9 +172,7 @@ export function externalSubtitleFiles(
 
 export function externalSubtitleLanguage(token: string | null): string | null {
   if (!token) return null
-  const cleaned = token
-    .replace(/[._\s]?forced\b/gi, '')
-    .trim()
+  const cleaned = token.replace(/[._\s]?forced\b/gi, '').trim()
   if (!cleaned) return null
   const first = cleaned.split(/[._\s]+/)[0] ?? null
   return normalizeSubtitleLanguage(first)

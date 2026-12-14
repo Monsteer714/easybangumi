@@ -2,11 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseRelease } from './parser'
-import {
-  MEDIA_TYPES,
-  RELEASE_KINDS,
-  type ParsedRelease,
-} from './types'
+import { MEDIA_TYPES, RELEASE_KINDS, type ParsedRelease } from './types'
 
 type ExpectedRelease = Omit<ParsedRelease, 'raw' | 'evidence'>
 
@@ -96,11 +92,7 @@ function isExpectedRelease(value: unknown): value is ExpectedRelease {
   ) {
     return false
   }
-  return (
-    isStringArray(value.codecs) &&
-    isStringArray(value.audio) &&
-    isStringArray(value.tags)
-  )
+  return isStringArray(value.codecs) && isStringArray(value.audio) && isStringArray(value.tags)
 }
 
 function loadGolden(): GoldenCase[] {
@@ -190,9 +182,7 @@ describe('release title golden corpus', () => {
   it('keeps the expected object shape stable', () => {
     for (const item of golden) {
       if (item.expected === null) continue
-      expect(Object.keys(item.expected).sort(), item.id).toStrictEqual(
-        [...EXPECTED_KEYS].sort(),
-      )
+      expect(Object.keys(item.expected).sort(), item.id).toStrictEqual([...EXPECTED_KEYS].sort())
     }
   })
 })

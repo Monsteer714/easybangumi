@@ -311,11 +311,7 @@ export class CatalogService {
           { id: 'asc' },
         ]
       case 'date':
-        return [
-          { year: { sort: 'desc', nulls: 'last' } },
-          { createdAt: 'desc' },
-          { id: 'asc' },
-        ]
+        return [{ year: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }]
       case 'title':
         return [{ titleCn: 'asc' }, { id: 'asc' }]
     }

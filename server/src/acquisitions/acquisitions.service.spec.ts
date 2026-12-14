@@ -95,10 +95,7 @@ interface FakeRssItem {
   error: string | null
 }
 
-function createHarness(
-  initialTasks: DownloadTask[] = [],
-  initialRssItems: FakeRssItem[] = [],
-) {
+function createHarness(initialTasks: DownloadTask[] = [], initialRssItems: FakeRssItem[] = []) {
   const tasks = initialTasks.map((task) => ({ ...task }))
   const rssItems = initialRssItems.map((item) => ({ ...item }))
 
@@ -122,15 +119,13 @@ function createHarness(
     return task
   })
 
-  const update = vi.fn(
-    async (args: { where: { id: string }; data: Partial<DownloadTask> }) => {
-      const index = tasks.findIndex((task) => task.id === args.where.id)
-      if (index === -1) throw new Error('Task not found')
-      const updated = { ...tasks[index], ...args.data, updatedAt: new Date() }
-      tasks[index] = updated
-      return updated
-    },
-  )
+  const update = vi.fn(async (args: { where: { id: string }; data: Partial<DownloadTask> }) => {
+    const index = tasks.findIndex((task) => task.id === args.where.id)
+    if (index === -1) throw new Error('Task not found')
+    const updated = { ...tasks[index], ...args.data, updatedAt: new Date() }
+    tasks[index] = updated
+    return updated
+  })
 
   const remove = vi.fn(async (args: { where: { id: string } }) => {
     const index = tasks.findIndex((task) => task.id === args.where.id)
@@ -238,9 +233,7 @@ function createHarness(
     async (feedId?: string, limit?: number): Promise<string> =>
       `rss-sync-${feedId ?? 'all'}-${limit ?? 'all'}`,
   )
-  const getRssSyncJob = vi.fn(
-    async (_jobId: string): Promise<RssSyncJobInfo | null> => null,
-  )
+  const getRssSyncJob = vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null)
   const cancelTask = vi.fn(async (): Promise<void> => undefined)
   const clearTaskCancellation = vi.fn(async (): Promise<void> => undefined)
   const isTaskCancelled = vi.fn(async (): Promise<boolean> => false)
@@ -306,8 +299,7 @@ function createHarness(
   }
 }
 
-const MAGNET =
-  'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Frieren+01'
+const MAGNET = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Frieren+01'
 
 describe('magnet helpers', () => {
   it('normalizes base32 infohashes to lowercase hex', () => {
@@ -545,11 +537,35 @@ describe('AcquisitionsService', () => {
       const { service, qbSnapshot } = createHarness(tasks)
       qbSnapshot.getSnapshot.mockResolvedValue({
         torrents: [
-          makeTorrent({ hash: '1'.repeat(40), state: 'downloading', progress: 0.4, dlspeed: 2_048, eta: 90 }),
+          makeTorrent({
+            hash: '1'.repeat(40),
+            state: 'downloading',
+            progress: 0.4,
+            dlspeed: 2_048,
+            eta: 90,
+          }),
           makeTorrent({ hash: '2'.repeat(40), state: 'queuedDL', progress: 0, dlspeed: 0, eta: 0 }),
-          makeTorrent({ hash: '3'.repeat(40), state: 'stalledDL', progress: 0.2, dlspeed: 0, eta: 0 }),
-          makeTorrent({ hash: '4'.repeat(40), state: 'stoppedDL', progress: 0.8, dlspeed: 0, eta: 0 }),
-          makeTorrent({ hash: '5'.repeat(40), state: 'uploading', progress: 1, dlspeed: 0, eta: 0 }),
+          makeTorrent({
+            hash: '3'.repeat(40),
+            state: 'stalledDL',
+            progress: 0.2,
+            dlspeed: 0,
+            eta: 0,
+          }),
+          makeTorrent({
+            hash: '4'.repeat(40),
+            state: 'stoppedDL',
+            progress: 0.8,
+            dlspeed: 0,
+            eta: 0,
+          }),
+          makeTorrent({
+            hash: '5'.repeat(40),
+            state: 'uploading',
+            progress: 1,
+            dlspeed: 0,
+            eta: 0,
+          }),
         ],
         fetchedAt: Date.now(),
         stale: false,
@@ -726,9 +742,7 @@ describe('AcquisitionsService', () => {
       const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: null })
       const { service, qbittorrent } = createHarness([task])
 
-      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(
-        ConflictException,
-      )
+      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(ConflictException)
       expect(qbittorrent.pauseTorrent).not.toHaveBeenCalled()
     })
 
@@ -736,13 +750,9 @@ describe('AcquisitionsService', () => {
       const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: hash })
       const { service, qbittorrent } = createHarness([task])
       qbittorrent.isEnabled.mockReturnValue(true)
-      qbittorrent.getTorrent.mockRejectedValue(
-        new NotFoundException('Torrent cccccccc not found'),
-      )
+      qbittorrent.getTorrent.mockRejectedValue(new NotFoundException('Torrent cccccccc not found'))
 
-      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(
-        ConflictException,
-      )
+      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(ConflictException)
       expect(qbittorrent.pauseTorrent).not.toHaveBeenCalled()
     })
 
@@ -754,9 +764,7 @@ describe('AcquisitionsService', () => {
         new ServiceUnavailableException('qBittorrent integration is disabled'),
       )
 
-      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(
-        ServiceUnavailableException,
-      )
+      await expect(service.pauseTask('task-1')).rejects.toBeInstanceOf(ServiceUnavailableException)
     })
   })
 
@@ -806,13 +814,9 @@ describe('AcquisitionsService', () => {
       const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: hash })
       const { service, qbittorrent } = createHarness([task])
       qbittorrent.isEnabled.mockReturnValue(true)
-      qbittorrent.getTorrent.mockRejectedValue(
-        new NotFoundException('Torrent dddddddd not found'),
-      )
+      qbittorrent.getTorrent.mockRejectedValue(new NotFoundException('Torrent dddddddd not found'))
 
-      await expect(service.resumeTask('task-1')).rejects.toBeInstanceOf(
-        ConflictException,
-      )
+      await expect(service.resumeTask('task-1')).rejects.toBeInstanceOf(ConflictException)
       expect(qbittorrent.resumeTorrent).not.toHaveBeenCalled()
     })
   })
@@ -912,16 +916,15 @@ describe('AcquisitionsService', () => {
 
     it('keeps the task when qBittorrent removal fails', async () => {
       const task = makeTask({ id: 'task-1', state: 'DOWNLOADING', infohash: hash })
-      const { service, prisma, qbittorrent, cancelTask, clearTaskCancellation } =
-        createHarness([task])
+      const { service, prisma, qbittorrent, cancelTask, clearTaskCancellation } = createHarness([
+        task,
+      ])
       qbittorrent.isEnabled.mockReturnValue(true)
       qbittorrent.deleteTorrent.mockRejectedValue(
         new BadGatewayException('qBittorrent request failed with status 500'),
       )
 
-      await expect(service.deleteTask('task-1')).rejects.toBeInstanceOf(
-        BadGatewayException,
-      )
+      await expect(service.deleteTask('task-1')).rejects.toBeInstanceOf(BadGatewayException)
       expect(cancelTask).toHaveBeenCalledWith('task-1')
       expect(clearTaskCancellation).toHaveBeenCalledWith('task-1')
       expect(prisma.downloadTask.delete).not.toHaveBeenCalled()
@@ -1101,28 +1104,24 @@ describe('AcquisitionsService', () => {
       expect(enqueueAcquire).toHaveBeenCalledWith('queued')
     })
 
-    it.each([
-      'SCRAPING',
-      'DOWNLOADING',
-      'IDENTIFYING',
-      'TRANSCODING',
-      'SEEDING',
-      'READY',
-    ] as const)('treats a %s task as already started', async (state) => {
-      const task = makeTask({ id: 'task-1', state })
-      const { service, enqueueAcquire, clearTaskCancellation } = createHarness([task])
+    it.each(['SCRAPING', 'DOWNLOADING', 'IDENTIFYING', 'TRANSCODING', 'SEEDING', 'READY'] as const)(
+      'treats a %s task as already started',
+      async (state) => {
+        const task = makeTask({ id: 'task-1', state })
+        const { service, enqueueAcquire, clearTaskCancellation } = createHarness([task])
 
-      const result = await service.batchTasks({ action: 'start', ids: ['task-1'] })
+        const result = await service.batchTasks({ action: 'start', ids: ['task-1'] })
 
-      expect(result.results[0]).toMatchObject({
-        id: 'task-1',
-        ok: true,
-        state,
-        alreadyDone: true,
-      })
-      expect(clearTaskCancellation).not.toHaveBeenCalled()
-      expect(enqueueAcquire).not.toHaveBeenCalled()
-    })
+        expect(result.results[0]).toMatchObject({
+          id: 'task-1',
+          ok: true,
+          state,
+          alreadyDone: true,
+        })
+        expect(clearTaskCancellation).not.toHaveBeenCalled()
+        expect(enqueueAcquire).not.toHaveBeenCalled()
+      },
+    )
 
     it('rejects starting a failed task', async () => {
       const failed = makeTask({ id: 'failed', state: 'FAILED' })
@@ -1154,8 +1153,12 @@ describe('AcquisitionsService', () => {
       })
       const queued = makeTask({ id: 'queued', state: 'QUEUED' })
       const ready = makeTask({ id: 'ready', state: 'READY' })
-      const { service, prisma, tasks, enqueueAcquire, clearTaskCancellation } =
-        createHarness([failed, review, queued, ready])
+      const { service, prisma, tasks, enqueueAcquire, clearTaskCancellation } = createHarness([
+        failed,
+        review,
+        queued,
+        ready,
+      ])
 
       const result = await service.batchTasks({
         action: 'retry',
@@ -1338,11 +1341,7 @@ describe('AcquisitionsService', () => {
       })
 
       expect(result).toMatchObject({ requested: 3, succeeded: 1, failed: 2 })
-      expect(result.results.map((item) => item.id)).toEqual([
-        'slow',
-        'failing',
-        'missing-task',
-      ])
+      expect(result.results.map((item) => item.id)).toEqual(['slow', 'failing', 'missing-task'])
       expect(result.results[0]).toMatchObject({ ok: true, paused: true })
       expect(result.results[1]).toMatchObject({ ok: false, code: 'QB_FAILED' })
       expect(result.results[2]).toMatchObject({ ok: false, code: 'NO_TORRENT' })
@@ -1396,14 +1395,14 @@ describe('AcquisitionsService', () => {
       const { service, prisma } = createHarness([task])
       prisma.downloadTask.findUnique.mockRejectedValueOnce(new Error('database unavailable'))
 
-      await expect(
-        service.batchTasks({ action: 'start', ids: ['task-1'] }),
-      ).resolves.toMatchObject({
-        requested: 1,
-        succeeded: 0,
-        failed: 1,
-        results: [{ id: 'task-1', action: 'start', ok: false, code: 'INTERNAL' }],
-      })
+      await expect(service.batchTasks({ action: 'start', ids: ['task-1'] })).resolves.toMatchObject(
+        {
+          requested: 1,
+          succeeded: 0,
+          failed: 1,
+          results: [{ id: 'task-1', action: 'start', ok: false, code: 'INTERNAL' }],
+        },
+      )
     })
   })
 
@@ -1739,9 +1738,9 @@ describe('AcquisitionsController RSS sync', () => {
 
     await expect(controller.syncFeed({})).resolves.toEqual(result)
     expect(syncFeed).toHaveBeenCalledWith(undefined, undefined)
-    expect(
-      Reflect.getMetadata(HTTP_CODE_METADATA, AcquisitionsController.prototype.syncFeed),
-    ).toBe(202)
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, AcquisitionsController.prototype.syncFeed)).toBe(
+      202,
+    )
   })
 
   it('delegates job inspection to the service', async () => {
@@ -1772,9 +1771,9 @@ describe('AcquisitionsController task controls', () => {
 
     await expect(controller[method]({ id: 'task-1' })).resolves.toEqual(result)
     expect(handler).toHaveBeenCalledWith('task-1')
-    expect(
-      Reflect.getMetadata(HTTP_CODE_METADATA, AcquisitionsController.prototype[method]),
-    ).toBe(200)
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, AcquisitionsController.prototype[method])).toBe(
+      200,
+    )
   })
 })
 
@@ -1792,9 +1791,9 @@ describe('AcquisitionsController batch tasks', () => {
       batchTasks,
     } as unknown as AcquisitionsService)
 
-    await expect(
-      controller.batchTasks({ action: 'delete', ids: ['task-1'] }),
-    ).resolves.toEqual(result)
+    await expect(controller.batchTasks({ action: 'delete', ids: ['task-1'] })).resolves.toEqual(
+      result,
+    )
     expect(batchTasks).toHaveBeenCalledWith({ action: 'delete', ids: ['task-1'] })
     expect(
       Reflect.getMetadata(HTTP_CODE_METADATA, AcquisitionsController.prototype.batchTasks),
@@ -1835,9 +1834,7 @@ describe('assertPublicHttpUrl', () => {
   })
 
   it('accepts public http and https URLs', () => {
-    expect(assertPublicHttpUrl('https://mikanani.me/RSS/MyBangumi').hostname).toBe(
-      'mikanani.me',
-    )
+    expect(assertPublicHttpUrl('https://mikanani.me/RSS/MyBangumi').hostname).toBe('mikanani.me')
     expect(assertPublicHttpUrl('http://8.8.8.8/feed.xml').hostname).toBe('8.8.8.8')
   })
 })
@@ -1977,7 +1974,8 @@ describe('parseRssItems', () => {
   it('caps parsed items at 100', () => {
     const items = Array.from(
       { length: 105 },
-      (_, index) => `<item><title>Item ${index}</title><enclosure url="https://example.com/${index}.torrent" /></item>`,
+      (_, index) =>
+        `<item><title>Item ${index}</title><enclosure url="https://example.com/${index}.torrent" /></item>`,
     ).join('')
     const xml = `<rss version="2.0"><channel><title>Feed</title>${items}</channel></rss>`
 
@@ -2048,12 +2046,13 @@ function makeRssService(
       update: rssItemUpdate,
     },
     anime: {
-      findUnique: vi.fn(async () =>
-        options.anime ?? {
-          titleCn: 'Test Anime',
-          episodeOffset: 0,
-          totalEpisodes: null,
-        },
+      findUnique: vi.fn(
+        async () =>
+          options.anime ?? {
+            titleCn: 'Test Anime',
+            episodeOffset: 0,
+            totalEpisodes: null,
+          },
       ),
     },
     downloadTask: {
@@ -2072,8 +2071,7 @@ function makeRssService(
   const jobs: JobsPort = {
     enqueueAcquire,
     enqueueTranscode: vi.fn(
-      async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> =>
-        undefined,
+      async (_taskId: string, _episodeId: string, _sourcePath: string): Promise<void> => undefined,
     ),
     enqueueRssSync: vi.fn(async (_feedId?: string): Promise<string> => 'rss-sync-all-all'),
     getRssSyncJob: vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null),
@@ -2083,39 +2081,29 @@ function makeRssService(
     getCancelledTaskIds: vi.fn(async (): Promise<Set<string>> => new Set()),
   }
   const catalog = {
-    resolveByTitle: vi.fn(
-      async (title: string, resolveOptions: { allowImport: boolean }) => {
-        if (typeof options.resolve === 'function') {
-          return (
-            options.resolve as (
-              title: string,
-              resolveOptions: { allowImport: boolean },
-            ) => unknown
-          )(title, resolveOptions)
-        }
-        if (options.resolve !== undefined) return options.resolve
-        return {
-          animeId: 'anime-1',
-          slug: 'frieren',
-          titleCn: 'Frieren',
-          confidence: 1,
-          imported: false,
-          source: 'local',
-        }
-      },
-    ),
+    resolveByTitle: vi.fn(async (title: string, resolveOptions: { allowImport: boolean }) => {
+      if (typeof options.resolve === 'function') {
+        return (
+          options.resolve as (title: string, resolveOptions: { allowImport: boolean }) => unknown
+        )(title, resolveOptions)
+      }
+      if (options.resolve !== undefined) return options.resolve
+      return {
+        animeId: 'anime-1',
+        slug: 'frieren',
+        titleCn: 'Frieren',
+        confidence: 1,
+        imported: false,
+        source: 'local',
+      }
+    }),
     ensureEpisode: vi.fn(async (_animeId: string, number: number) => ({
       id: `episode-${number}`,
       number,
       provisional: true,
     })),
   } as unknown as CatalogImportService
-  const service = new StubRssService(
-    prisma as unknown as PrismaService,
-    jobs,
-    catalog,
-    items,
-  )
+  const service = new StubRssService(prisma as unknown as PrismaService, jobs, catalog, items)
   return { service, prisma, catalog, enqueueAcquire, createdTasks }
 }
 
@@ -2353,9 +2341,7 @@ describe('RssService.syncFeed', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           state: 'NEEDS_REVIEW',
-          error: expect.stringContaining(
-            'Episode 24 is outside 冰之城墙 第二季 (13 episodes)',
-          ),
+          error: expect.stringContaining('Episode 24 is outside 冰之城墙 第二季 (13 episodes)'),
         }),
       }),
     )
@@ -2419,7 +2405,15 @@ describe('RssService.syncFeed', () => {
           pubDate: null,
         },
       ],
-      { existingItem: { id: 'rss-1', feedId: 'feed-1', state: 'TASK_CREATED', taskId: 'task-existing' }, existingTask: makeTask({ id: 'task-existing', state: 'READY' }) },
+      {
+        existingItem: {
+          id: 'rss-1',
+          feedId: 'feed-1',
+          state: 'TASK_CREATED',
+          taskId: 'task-existing',
+        },
+        existingTask: makeTask({ id: 'task-existing', state: 'READY' }),
+      },
     )
 
     const summary = await service.syncFeed('feed-1')
@@ -2487,9 +2481,7 @@ describe('RssService.syncFeed', () => {
       matchedEpisode: 9,
       matchSource: 'RSS_BOUND',
     })
-    expect(
-      vi.mocked(catalog.resolveByTitle).mock.calls.map(([title]) => title),
-    ).toEqual([
+    expect(vi.mocked(catalog.resolveByTitle).mock.calls.map(([title]) => title)).toEqual([
       '与暗黑召唤师秘密恋爱中',
       'Dark Summoner to Dekiteiru',
     ])

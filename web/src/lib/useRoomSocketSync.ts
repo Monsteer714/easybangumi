@@ -188,9 +188,7 @@ export function useRoomSocketSync({
     const member = roomMembers.find((entry) => entry.userId === userId)
     const canControl = state.hostId === userId || member?.role === 'CO_HOST'
     canControlRef.current = canControl
-    setRole(
-      state.hostId === userId ? 'host' : member?.role === 'CO_HOST' ? 'co-host' : 'guest',
-    )
+    setRole(state.hostId === userId ? 'host' : member?.role === 'CO_HOST' ? 'co-host' : 'guest')
   }
 
   const mergeMessages = (incoming: ApiRoomMessage[]) => {

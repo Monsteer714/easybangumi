@@ -74,9 +74,7 @@ describe('LibraryContext', () => {
     window.localStorage.setItem(LIB_KEY, JSON.stringify([makeLocalEntry()]))
     window.localStorage.setItem(
       PROGRESS_KEY,
-      JSON.stringify([
-        makeProgress({ episode: 5, seconds: 600, duration: 1440 }),
-      ]),
+      JSON.stringify([makeProgress({ episode: 5, seconds: 600, duration: 1440 })]),
     )
 
     const { result } = renderHook(() => useLibrary(), { wrapper })
@@ -140,9 +138,7 @@ describe('LibraryContext', () => {
     expect(result.current.entries).toEqual([
       { slug: 'frieren', status: 'watching', addedAt: expect.any(Number) },
     ])
-    expect(JSON.parse(window.localStorage.getItem(LIB_KEY) ?? '[]')).toEqual(
-      result.current.entries,
-    )
+    expect(JSON.parse(window.localStorage.getItem(LIB_KEY) ?? '[]')).toEqual(result.current.entries)
     expect(api.setLibraryStatus).not.toHaveBeenCalled()
   })
 
@@ -159,11 +155,7 @@ describe('LibraryContext', () => {
     })
 
     expect(result.current.entryFor('solo-leveling')?.status).toBe('watching')
-    expect(api.setLibraryStatus).toHaveBeenCalledWith(
-      'anime-1',
-      'WATCHING',
-      expect.anything(),
-    )
+    expect(api.setLibraryStatus).toHaveBeenCalledWith('anime-1', 'WATCHING', expect.anything())
   })
 
   it('resolves an unknown anime id through the catalog API', async () => {
@@ -179,11 +171,7 @@ describe('LibraryContext', () => {
     })
 
     await waitFor(() =>
-      expect(api.setLibraryStatus).toHaveBeenCalledWith(
-        'anime-9',
-        'WATCHING',
-        expect.anything(),
-      ),
+      expect(api.setLibraryStatus).toHaveBeenCalledWith('anime-9', 'WATCHING', expect.anything()),
     )
   })
 
@@ -225,11 +213,7 @@ describe('LibraryContext', () => {
     })
 
     expect(result.current.entryFor('frieren')?.status).toBe('done')
-    expect(api.setLibraryStatus).toHaveBeenCalledWith(
-      'anime-1',
-      'DONE',
-      expect.anything(),
-    )
+    expect(api.setLibraryStatus).toHaveBeenCalledWith('anime-1', 'DONE', expect.anything())
   })
 
   it('ignores progress below three seconds', () => {
@@ -268,11 +252,7 @@ describe('LibraryContext', () => {
     ])
     expect(result.current.entryFor('frieren')?.status).toBe('watching')
     await waitFor(() =>
-      expect(api.setLibraryStatus).toHaveBeenCalledWith(
-        'anime-1',
-        'WATCHING',
-        expect.anything(),
-      ),
+      expect(api.setLibraryStatus).toHaveBeenCalledWith('anime-1', 'WATCHING', expect.anything()),
     )
   })
 

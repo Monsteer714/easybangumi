@@ -60,34 +60,27 @@ describe('releaseTitleCandidates', () => {
       { title: '日本語名', source: 'ja' },
     ])
 
-    expect(
-      releaseTitleCandidates(
-        makeParsed({ titleZh: 'Same', titleEn: 'same' }),
-      ),
-    ).toEqual([{ title: 'Same', source: 'zh' }])
+    expect(releaseTitleCandidates(makeParsed({ titleZh: 'Same', titleEn: 'same' }))).toEqual([
+      { title: 'Same', source: 'zh' },
+    ])
   })
 
   it('does not split a bare slash title', () => {
-    expect(
-      releaseTitleCandidates(makeParsed({ titleEn: 'Fate/Zero' })),
-    ).toEqual([{ title: 'Fate/Zero', source: 'en' }])
+    expect(releaseTitleCandidates(makeParsed({ titleEn: 'Fate/Zero' }))).toEqual([
+      { title: 'Fate/Zero', source: 'en' },
+    ])
   })
 
   it('ignores empty and one-character titles', () => {
     expect(
-      releaseTitleCandidates(
-        makeParsed({ titleZh: ' ', titleEn: 'A', titleJa: null }),
-      ),
+      releaseTitleCandidates(makeParsed({ titleZh: ' ', titleEn: 'A', titleJa: null })),
     ).toEqual([])
   })
 })
 
 describe('matchRelease', () => {
   it('tries the Chinese title first and stops on the first match', async () => {
-    const resolve = vi
-      .fn()
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(RESULT)
+    const resolve = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(RESULT)
 
     const result = await matchRelease(
       makeParsed({ titleZh: '中文名', titleEn: 'English Name' }),
@@ -96,10 +89,7 @@ describe('matchRelease', () => {
     )
 
     expect(result).toEqual(RESULT)
-    expect(resolve.mock.calls.map(([title]) => title)).toEqual([
-      '中文名',
-      'English Name',
-    ])
+    expect(resolve.mock.calls.map(([title]) => title)).toEqual(['中文名', 'English Name'])
     expect(resolve).toHaveBeenNthCalledWith(2, 'English Name', {
       allowImport: true,
       year: 2026,
@@ -176,10 +166,7 @@ describe('matchRelease', () => {
   it('tries the next title candidate after an out-of-range mismatch', async () => {
     const mismatch = { ...RESULT, animeId: 'anime-s1', episodeMismatch: true }
     const fitting = { ...RESULT, animeId: 'anime-s2' }
-    const resolve = vi
-      .fn()
-      .mockResolvedValueOnce(mismatch)
-      .mockResolvedValueOnce(fitting)
+    const resolve = vi.fn().mockResolvedValueOnce(mismatch).mockResolvedValueOnce(fitting)
 
     const result = await matchRelease(
       makeParsed({ titleZh: '中文名', titleEn: 'English Name' }),
@@ -226,13 +213,9 @@ describe('matchRelease', () => {
 describe('releaseDisplayTitle', () => {
   it('prefers Chinese, then English, then Japanese', () => {
     expect(
-      releaseDisplayTitle(
-        makeParsed({ titleZh: '中文', titleEn: 'English', titleJa: '日本語' }),
-      ),
+      releaseDisplayTitle(makeParsed({ titleZh: '中文', titleEn: 'English', titleJa: '日本語' })),
     ).toBe('中文')
-    expect(releaseDisplayTitle(makeParsed({ titleEn: 'English' }))).toBe(
-      'English',
-    )
+    expect(releaseDisplayTitle(makeParsed({ titleEn: 'English' }))).toBe('English')
     expect(releaseDisplayTitle(makeParsed())).toBe('unknown release')
   })
 })

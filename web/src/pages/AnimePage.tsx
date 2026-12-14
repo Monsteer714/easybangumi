@@ -87,9 +87,12 @@ export function AnimePage() {
   const followed = isFollowed(anime.slug)
   const entry = entryFor(anime.slug)
   const progress = latestProgress(anime.slug)
-  const resumeEpisode =
-    progress && progress.episode <= anime.airedEpisodes ? progress.episode : 1
-  const primaryEpisode = progress ? resumeEpisode : anime.status === 'airing' ? Math.max(1, anime.airedEpisodes) : 1
+  const resumeEpisode = progress && progress.episode <= anime.airedEpisodes ? progress.episode : 1
+  const primaryEpisode = progress
+    ? resumeEpisode
+    : anime.status === 'airing'
+      ? Math.max(1, anime.airedEpisodes)
+      : 1
   const related = relatedAnime(anime, 3, items)
   const watchedCount = progress
     ? Math.min(anime.totalEpisodes, Math.max(progress.episode - 1, 0))
@@ -130,7 +133,9 @@ export function AnimePage() {
           <div className="detail-poster">
             <img src={anime.cover} alt={anime.title} />
             <span className={cx('detail-poster__status', anime.status === 'airing' && 'is-live')}>
-              {anime.status === 'airing' ? `连载至 ${anime.airedEpisodes} 话` : `全 ${anime.totalEpisodes} 话`}
+              {anime.status === 'airing'
+                ? `连载至 ${anime.airedEpisodes} 话`
+                : `全 ${anime.totalEpisodes} 话`}
             </span>
           </div>
 
@@ -182,7 +187,11 @@ export function AnimePage() {
             </div>
 
             <p className={cx('detail-synopsis', expanded && 'is-expanded')}>{anime.synopsis}</p>
-            <button type="button" className="detail-expand" onClick={() => setExpanded((value) => !value)}>
+            <button
+              type="button"
+              className="detail-expand"
+              onClick={() => setExpanded((value) => !value)}
+            >
               {expanded ? '收起简介' : '展开简介'}
               <ChevronDown size={13} className={cx(expanded && 'is-flipped')} />
             </button>
@@ -299,7 +308,11 @@ export function AnimePage() {
                   <Link
                     key={episode.number}
                     to={`/watch/${anime.slug}/${episode.number}`}
-                    className={cx('episode-tile', watched && 'is-watched', isCurrent && 'is-current')}
+                    className={cx(
+                      'episode-tile',
+                      watched && 'is-watched',
+                      isCurrent && 'is-current',
+                    )}
                   >
                     <span className="episode-tile__num">
                       {String(episode.number).padStart(2, '0')}
@@ -315,7 +328,9 @@ export function AnimePage() {
                   </Link>
                 ) : (
                   <div key={episode.number} className="episode-tile is-locked">
-                    <span className="episode-tile__num">{String(episode.number).padStart(2, '0')}</span>
+                    <span className="episode-tile__num">
+                      {String(episode.number).padStart(2, '0')}
+                    </span>
                     <span className="episode-tile__title">未播出</span>
                     <span className="episode-tile__date">{shortDate(episode.airDate)}</span>
                   </div>
@@ -325,59 +340,63 @@ export function AnimePage() {
           </section>
 
           {DEMO_MODE && (
-          <section className="comments panel">
-            <div className="comments__head">
-              <div>
-                <div className="section-head__eyebrow">Discussion</div>
-                <h2>大家的吐槽</h2>
+            <section className="comments panel">
+              <div className="comments__head">
+                <div>
+                  <div className="section-head__eyebrow">Discussion</div>
+                  <h2>大家的吐槽</h2>
+                </div>
+                <span>{mockComments.length} 条讨论</span>
               </div>
-              <span>{mockComments.length} 条讨论</span>
-            </div>
 
-            <div className="comment-form">
-              <Avatar name="阿屿" color="#ff7aa8" size="sm" />
-              <input
-                value={comment}
-                placeholder="说点什么吧，剧透记得折叠…"
-                onChange={(event) => setComment(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && comment.trim()) {
+              <div className="comment-form">
+                <Avatar name="阿屿" color="#ff7aa8" size="sm" />
+                <input
+                  value={comment}
+                  placeholder="说点什么吧，剧透记得折叠…"
+                  onChange={(event) => setComment(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && comment.trim()) {
+                      setComment('')
+                      toast('评论已发布（演示）')
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  disabled={!comment.trim()}
+                  onClick={() => {
                     setComment('')
                     toast('评论已发布（演示）')
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--primary btn--sm"
-                disabled={!comment.trim()}
-                onClick={() => {
-                  setComment('')
-                  toast('评论已发布（演示）')
-                }}
-              >
-                发布
-              </button>
-            </div>
+                  }}
+                >
+                  发布
+                </button>
+              </div>
 
-            <div className="comment-list">
-              {mockComments.map((item) => (
-                <article key={item.id} className="comment">
-                  <Avatar name={item.author} color={item.color} size="sm" />
-                  <div className="comment__body">
-                    <div className="comment__top">
-                      <strong>{item.author}</strong>
-                      <span>{item.time}</span>
+              <div className="comment-list">
+                {mockComments.map((item) => (
+                  <article key={item.id} className="comment">
+                    <Avatar name={item.author} color={item.color} size="sm" />
+                    <div className="comment__body">
+                      <div className="comment__top">
+                        <strong>{item.author}</strong>
+                        <span>{item.time}</span>
+                      </div>
+                      <p>{item.text}</p>
+                      <button
+                        type="button"
+                        className="comment__like"
+                        onClick={() => toast('已点赞（演示）')}
+                      >
+                        <ThumbsUp size={11} /> {item.likes}
+                      </button>
                     </div>
-                    <p>{item.text}</p>
-                    <button type="button" className="comment__like" onClick={() => toast('已点赞（演示）')}>
-                      <ThumbsUp size={11} /> {item.likes}
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
+                  </article>
+                ))}
+              </div>
+            </section>
           )}
         </div>
 
@@ -402,7 +421,10 @@ export function AnimePage() {
                     <p>{formatRemaining(progress.seconds, progress.duration)}</p>
                   </div>
                 </div>
-                <Link to={`/watch/${anime.slug}/${progress.episode}`} className="btn btn--soft btn--sm aside-card__btn">
+                <Link
+                  to={`/watch/${anime.slug}/${progress.episode}`}
+                  className="btn btn--soft btn--sm aside-card__btn"
+                >
                   <Play size={13} fill="currentColor" /> 继续观看
                 </Link>
               </>

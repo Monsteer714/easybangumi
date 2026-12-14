@@ -57,13 +57,9 @@ function makeRow(overrides: Partial<FakeRow> = {}): FakeRow {
 }
 
 function createPrismaMock() {
-  const findMany = vi.fn(
-    async (_args: Prisma.AnimeFindManyArgs): Promise<unknown[]> => [],
-  )
+  const findMany = vi.fn(async (_args: Prisma.AnimeFindManyArgs): Promise<unknown[]> => [])
   const count = vi.fn(async (_args: Prisma.AnimeCountArgs): Promise<number> => 0)
-  const findUnique = vi.fn(
-    async (_args: Prisma.AnimeFindUniqueArgs): Promise<unknown> => null,
-  )
+  const findUnique = vi.fn(async (_args: Prisma.AnimeFindUniqueArgs): Promise<unknown> => null)
   const prisma = {
     anime: { findMany, count, findUnique },
   } as unknown as PrismaService

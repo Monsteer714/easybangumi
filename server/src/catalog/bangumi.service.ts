@@ -74,11 +74,13 @@ export interface BangumiServiceOptions {
 
 function cleanText(value: unknown): string {
   if (typeof value !== 'string') return ''
-  return value
-    // eslint-disable-next-line no-control-regex -- Strips C0 control characters except tab, LF, and CR from catalog text.
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return (
+    value
+      // eslint-disable-next-line no-control-regex -- Strips C0 control characters except tab, LF, and CR from catalog text.
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
 }
 
 function sanitizeSynopsis(value: unknown): string | null {
@@ -305,8 +307,7 @@ function mapSubject(
   // `eps` is the episode count of this subject (season/cour). Bangumi's
   // `total_episodes` can count the whole franchise (for example 27 for a
   // 13-episode first cour), so it must not size a season-scoped catalog row.
-  const declaredTotal =
-    toPositiveInt(subject.eps) ?? toPositiveInt(subject.total_episodes) ?? null
+  const declaredTotal = toPositiveInt(subject.eps) ?? toPositiveInt(subject.total_episodes) ?? null
   const totalEpisodes =
     declaredTotal === null
       ? mappedEpisodes.length > 0
@@ -354,9 +355,7 @@ function mapSubject(
       ? subject.rating.score
       : null
   const ratingRank =
-    typeof subject.rating?.rank === 'number' && subject.rating.rank > 0
-      ? subject.rating.rank
-      : null
+    typeof subject.rating?.rank === 'number' && subject.rating.rank > 0 ? subject.rating.rank : null
   const ratingVotes =
     typeof subject.rating?.total === 'number' && subject.rating.total >= 0
       ? subject.rating.total
@@ -404,9 +403,7 @@ function isAllowedCoverUrl(raw: string): URL | null {
 }
 
 function isAbortError(error: unknown): boolean {
-  return (
-    error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
-  )
+  return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 }
 
 @Injectable()
@@ -426,10 +423,7 @@ export class BangumiService {
     this.mediaRoot = path.resolve(options?.mediaRoot ?? env.MEDIA_ROOT)
     this.fetchImpl = options?.fetchImpl ?? fetch
     this.now = options?.now ?? (() => new Date())
-    this.coverTimeoutMs = Math.max(
-      1,
-      Math.trunc(options?.coverTimeoutMs ?? COVER_TIMEOUT_MS),
-    )
+    this.coverTimeoutMs = Math.max(1, Math.trunc(options?.coverTimeoutMs ?? COVER_TIMEOUT_MS))
     this.coverProcessor =
       options?.coverProcessor ??
       ((buffer) => normalizeCoverJpeg(buffer, { ffmpegPath: env.FFMPEG_PATH }))
@@ -512,10 +506,7 @@ export class BangumiService {
     return update
   }
 
-  private async downloadCover(
-    bangumiId: number,
-    subject: BangumiSubject,
-  ): Promise<string | null> {
+  private async downloadCover(bangumiId: number, subject: BangumiSubject): Promise<string | null> {
     const raw = subject.images?.large ?? subject.images?.common ?? subject.images?.medium
     if (!raw) return null
 

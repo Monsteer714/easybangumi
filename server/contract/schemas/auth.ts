@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import type { CreatedInvite, RevokeSessionResult, SessionSummary } from '../../src/auth/auth.service'
+import type {
+  CreatedInvite,
+  RevokeSessionResult,
+  SessionSummary,
+} from '../../src/auth/auth.service'
 import type { AuthUser } from '../../src/common/auth-user'
 import { isoDate, responseSchema, RoleSchema } from './common'
 

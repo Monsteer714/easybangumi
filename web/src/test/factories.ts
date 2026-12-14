@@ -107,9 +107,7 @@ export function makeApiDetail(overrides: Partial<ApiAnimeDetail> = {}): ApiAnime
   }
 }
 
-export function makeLibraryEntry(
-  overrides: Partial<ApiLibraryEntry> = {},
-): ApiLibraryEntry {
+export function makeLibraryEntry(overrides: Partial<ApiLibraryEntry> = {}): ApiLibraryEntry {
   return {
     animeId: 'anime-1',
     status: 'WATCHING',
@@ -156,9 +154,7 @@ export function makeLibraryProgress(
   }
 }
 
-export function makePlaybackReady(
-  overrides: Partial<ApiPlaybackReady> = {},
-): ApiPlaybackReady {
+export function makePlaybackReady(overrides: Partial<ApiPlaybackReady> = {}): ApiPlaybackReady {
   return {
     ready: true,
     episode: {

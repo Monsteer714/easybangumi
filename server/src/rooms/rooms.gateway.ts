@@ -223,7 +223,10 @@ export class RoomsGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     return { serverNow }
   }
 
-  private async handleEvent<T>(client: RoomSocket, handler: () => Promise<T>): Promise<T | undefined> {
+  private async handleEvent<T>(
+    client: RoomSocket,
+    handler: () => Promise<T>,
+  ): Promise<T | undefined> {
     try {
       return await handler()
     } catch (error) {

@@ -9,15 +9,14 @@ function emptyToUndefined(value: unknown): unknown {
 
 const taskStateQuery = z.preprocess(
   emptyToUndefined,
-  z.nativeEnum(TaskState, {
-    errorMap: () => ({ message: 'state must be a valid task state' }),
-  }).optional(),
+  z
+    .nativeEnum(TaskState, {
+      errorMap: () => ({ message: 'state must be a valid task state' }),
+    })
+    .optional(),
 )
 
-const pageQuery = z.preprocess(
-  emptyToUndefined,
-  z.coerce.number().int().min(1).default(1),
-)
+const pageQuery = z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1))
 
 const pageSizeQuery = z.preprocess(
   emptyToUndefined,
@@ -99,10 +98,9 @@ export const UpdateFeedSchema = z
     autoImport: z.boolean().optional(),
     episodeOffset: z.coerce.number().int().min(-100).max(100).optional(),
   })
-  .refine(
-    (value) => Object.values(value).some((entry) => entry !== undefined),
-    { message: 'At least one field must be provided' },
-  )
+  .refine((value) => Object.values(value).some((entry) => entry !== undefined), {
+    message: 'At least one field must be provided',
+  })
 
 export type UpdateFeedInput = z.infer<typeof UpdateFeedSchema>
 
@@ -123,12 +121,7 @@ export const SyncFeedsSchema = z.preprocess(
 export type SyncFeedsInput = z.infer<typeof SyncFeedsSchema>
 
 export const RssSyncJobIdParamsSchema = z.object({
-  id: z
-    .string()
-    .trim()
-    .min(1)
-    .max(256)
-    .regex(RSS_SYNC_JOB_ID_PATTERN, 'Invalid RSS sync job id'),
+  id: z.string().trim().min(1).max(256).regex(RSS_SYNC_JOB_ID_PATTERN, 'Invalid RSS sync job id'),
 })
 
 export type RssSyncJobIdParams = z.infer<typeof RssSyncJobIdParamsSchema>
@@ -136,9 +129,11 @@ export type RssSyncJobIdParams = z.infer<typeof RssSyncJobIdParamsSchema>
 export const RssItemListQuerySchema = z.object({
   state: z.preprocess(
     emptyToUndefined,
-    z.nativeEnum(RssItemState, {
-      errorMap: () => ({ message: 'state must be a valid RSS item state' }),
-    }).optional(),
+    z
+      .nativeEnum(RssItemState, {
+        errorMap: () => ({ message: 'state must be a valid RSS item state' }),
+      })
+      .optional(),
   ),
   page: pageQuery,
   pageSize: pageSizeQuery,

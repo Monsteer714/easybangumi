@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  type OnModuleDestroy,
-} from '@nestjs/common'
+import { BadRequestException, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common'
 import { Queue } from 'bullmq'
 import IORedis from 'ioredis'
 import type { RssSyncSummary } from '../acquisitions/rss.service'
@@ -108,14 +103,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     const [acquisition, transcode, maintenance] = await Promise.all([
       this.acquisition.getJobCounts('wait', 'active', 'completed', 'failed', 'delayed', 'paused'),
       this.transcode.getJobCounts('wait', 'active', 'completed', 'failed', 'delayed', 'paused'),
-      this.maintenance.getJobCounts(
-        'wait',
-        'active',
-        'completed',
-        'failed',
-        'delayed',
-        'paused',
-      ),
+      this.maintenance.getJobCounts('wait', 'active', 'completed', 'failed', 'delayed', 'paused'),
     ])
     return {
       acquisition: normalizeQueueCounts(acquisition),
@@ -137,11 +125,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     }
   }
 
-  async enqueueTranscode(
-    taskId: string,
-    episodeId: string,
-    sourcePath: string,
-  ): Promise<void> {
+  async enqueueTranscode(taskId: string, episodeId: string, sourcePath: string): Promise<void> {
     const jobId = transcodeJobId(taskId)
     try {
       await this.addStableJob(
@@ -168,8 +152,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     try {
       return await this.addStableJob(
         (id) => this.maintenance.getJob(id),
-        (id) =>
-          this.maintenance.add(JOB_NAMES.rssSync, data, { ...JOB_OPTIONS, jobId: id }),
+        (id) => this.maintenance.add(JOB_NAMES.rssSync, data, { ...JOB_OPTIONS, jobId: id }),
         jobId,
       )
     } catch (error) {
@@ -235,9 +218,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
     if (taskIds.length === 0) return new Set()
     try {
       const values = await this.connection.mget(taskIds.map(taskCancelKey))
-      return new Set(
-        taskIds.filter((_taskId, index) => values[index] === '1'),
-      )
+      return new Set(taskIds.filter((_taskId, index) => values[index] === '1'))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.logger.warn(`Could not read task cancellations: ${message}`)

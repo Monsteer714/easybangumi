@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { mapAnimeDetail, mapCatalogItems } from './apiCatalog'
-import { makeAnime, makeApiAnime, makeApiDetail, makeApiEpisode, makeEpisode } from '../test/factories'
+import {
+  makeAnime,
+  makeApiAnime,
+  makeApiDetail,
+  makeApiEpisode,
+  makeEpisode,
+} from '../test/factories'
 
 describe('mapCatalogItems', () => {
   it('maps every API status to the view status', () => {
@@ -33,9 +39,7 @@ describe('mapCatalogItems', () => {
       [makeApiAnime({ slug: 'frieren', coverPath: null })],
       new Map([['frieren', makeAnime({ cover: '/covers/seed.jpg' })]]),
     )[0]
-    const unseeded = mapCatalogItems([
-      makeApiAnime({ slug: 'solo-leveling', coverPath: null }),
-    ])[0]
+    const unseeded = mapCatalogItems([makeApiAnime({ slug: 'solo-leveling', coverPath: null })])[0]
 
     expect(seeded.cover).toBe('/covers/seed.jpg')
     expect(unseeded.cover).toBe('/covers/solo-leveling.jpg')
@@ -123,11 +127,7 @@ describe('mapAnimeDetail', () => {
 
     const anime = mapAnimeDetail(detail)
 
-    expect(anime.episodes.map((episode) => episode.airDate)).toEqual([
-      '2023-09-29',
-      null,
-      null,
-    ])
+    expect(anime.episodes.map((episode) => episode.airDate)).toEqual(['2023-09-29', null, null])
   })
 
   it('uses detail synopsis and episode total over the seed', () => {

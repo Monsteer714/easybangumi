@@ -34,15 +34,11 @@ export function registerMediaAuth(app: FastifyInstance, authService: SessionVali
     const user = token ? await authService.validateSession(token) : null
     if (user) return
 
-    reply
-      .code(401)
-      .header('Cache-Control', 'no-store')
-      .type('application/json')
-      .send({
-        statusCode: 401,
-        error: 'Unauthorized',
-        message: 'Authentication required',
-      })
+    reply.code(401).header('Cache-Control', 'no-store').type('application/json').send({
+      statusCode: 401,
+      error: 'Unauthorized',
+      message: 'Authentication required',
+    })
     return reply
   })
 }

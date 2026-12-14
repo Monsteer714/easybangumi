@@ -65,7 +65,8 @@ export class MediaService {
   }
 
   async markFailed(episodeId: string, reason: unknown): Promise<MediaSource> {
-    const message = describeError(reason).slice(0, MAX_MEDIA_ERROR_LENGTH) || 'Media processing failed'
+    const message =
+      describeError(reason).slice(0, MAX_MEDIA_ERROR_LENGTH) || 'Media processing failed'
     const existing = await this.prisma.mediaSource.findUnique({ where: { episodeId } })
     if (existing && (existing.hlsPath || existing.directPath)) {
       // A failed retry must not take previously playable media offline. Keep

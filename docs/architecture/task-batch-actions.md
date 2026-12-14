@@ -31,13 +31,13 @@
 
 # Action 语义
 
-| action | 允许状态 | 服务端操作 | 成功结果 |
-| --- | --- | --- | --- |
-| `pause` | 有 qB torrent，且未暂停 | qB `torrents/stop` | `paused: true` |
-| `resume` | 有 qB torrent，且已暂停 | qB `torrents/start` | `paused: false` |
-| `start` | `QUEUED` | 清除取消标记 + 入队 acquire | `state: QUEUED` |
-| `retry` | `FAILED` / `NEEDS_REVIEW` | 清除取消标记 + 重置 `QUEUED` + 入队 acquire | `state: QUEUED` |
-| `delete` | 任意 | 取消 job + qB 删除 + PG 事务 | `deleted: true` |
+| action   | 允许状态                  | 服务端操作                                  | 成功结果        |
+| -------- | ------------------------- | ------------------------------------------- | --------------- |
+| `pause`  | 有 qB torrent，且未暂停   | qB `torrents/stop`                          | `paused: true`  |
+| `resume` | 有 qB torrent，且已暂停   | qB `torrents/start`                         | `paused: false` |
+| `start`  | `QUEUED`                  | 清除取消标记 + 入队 acquire                 | `state: QUEUED` |
+| `retry`  | `FAILED` / `NEEDS_REVIEW` | 清除取消标记 + 重置 `QUEUED` + 入队 acquire | `state: QUEUED` |
+| `delete` | 任意                      | 取消 job + qB 删除 + PG 事务                | `deleted: true` |
 
 幂等规则：
 

@@ -133,15 +133,7 @@ release-match.ts        # title candidates + match wrapper
 
 ```ts
 export type MediaType =
-  | 'episode'
-  | 'movie'
-  | 'ova'
-  | 'oad'
-  | 'special'
-  | 'pv'
-  | 'opening'
-  | 'ending'
-  | 'unknown'
+  'episode' | 'movie' | 'ova' | 'oad' | 'special' | 'pv' | 'opening' | 'ending' | 'unknown'
 
 export type ReleaseKind = 'single' | 'range' | 'batch' | 'collection'
 
@@ -226,14 +218,14 @@ export interface ParsedRelease {
 
 候选优先级从高到低：
 
-| 优先级 | 规则 | 例子 |
-| --- | --- | --- |
-| 100 | `SxxExx` / `Season N Episode M` | `S02E05` |
-| 90 | 明确 `EP05` / `Episode 5` | `EP05` |
-| 90 | 中文 `第05话` / `第5集` | `第05话` |
-| 85 | `★` 分隔的纯数字 segment | `★09★` |
-| 85 | 范围起点 | `01-12`、`EP01~EP02` |
-| 70 | 尾部/短横线/括号裸数字 | `Title - 05`、`[05]` |
+| 优先级 | 规则                            | 例子                 |
+| ------ | ------------------------------- | -------------------- |
+| 100    | `SxxExx` / `Season N Episode M` | `S02E05`             |
+| 90     | 明确 `EP05` / `Episode 5`       | `EP05`               |
+| 90     | 中文 `第05话` / `第5集`         | `第05话`             |
+| 85     | `★` 分隔的纯数字 segment        | `★09★`               |
+| 85     | 范围起点                        | `01-12`、`EP01~EP02` |
+| 70     | 尾部/短横线/括号裸数字          | `Title - 05`、`[05]` |
 
 保护规则：
 
@@ -252,16 +244,16 @@ export interface ParsedRelease {
 
 ### 6.5 媒体类型
 
-| 标记 | 类型 |
-| --- | --- |
-| `剧场版`、`Movie`、`Gekijouban` | `movie` |
-| `OVA` / `OAD` | `ova` / `oad` |
-| `SP`、`Special`、`特别篇`、`番外篇` | `special` |
-| `PV` / `CM` | `pv` |
-| `NCOP` / `OP` | `opening` |
-| `NCED` / `ED` | `ending` |
-| 明确集数或范围，且无上述标记 | `episode` |
-| 只有标题 | `unknown` |
+| 标记                                | 类型          |
+| ----------------------------------- | ------------- |
+| `剧场版`、`Movie`、`Gekijouban`     | `movie`       |
+| `OVA` / `OAD`                       | `ova` / `oad` |
+| `SP`、`Special`、`特别篇`、`番外篇` | `special`     |
+| `PV` / `CM`                         | `pv`          |
+| `NCOP` / `OP`                       | `opening`     |
+| `NCED` / `ED`                       | `ending`      |
+| 明确集数或范围，且无上述标记        | `episode`     |
+| 只有标题                            | `unknown`     |
 
 规则必须区分“标记词在标题里”和“标记词是元数据”：
 
@@ -271,12 +263,12 @@ export interface ParsedRelease {
 
 ### 6.6 发布形态
 
-| 标记 | `releaseKind` |
-| --- | --- |
+| 标记                                     | `releaseKind`          |
+| ---------------------------------------- | ---------------------- |
 | `01-12`、`EP01~EP02`、`全12话`（带起止） | `range` / `collection` |
-| `Complete`、`Batch`、`合集`、`全集` | `batch` / `collection` |
-| 单集 | `single` |
-| 只有一部剧场版 | `single` |
+| `Complete`、`Batch`、`合集`、`全集`      | `batch` / `collection` |
+| 单集                                     | `single`               |
+| 只有一部剧场版                           | `single`               |
 
 范围/合集必须先于“尾部裸数字”规则裁决，避免 `01-12` 被当成第 12 集。
 
@@ -300,7 +292,7 @@ export interface ParsedRelease {
 
 1. 从每个 segment 的 residual 文本收集标题片段。
 2. 按显式分隔符拆分：
-   - ` / `、` | `（两侧有空格）；
+   - `/`、`|`（两侧有空格）；
    - `_` 仅在两侧文字系统不同时拆分，例如 `青之芦苇_Ao Ashi` → `青之芦苇` + `Ao Ashi`；
    - 不按裸 `/` 拆 `Fate/Zero`，也不拆同文字的 `Koori_no_Jouheki`。
 3. 纯 CJK 字幕方括号先按字幕消费，例如 `[繁日双语]`、`[简日双语]`，不进入标题。
@@ -416,14 +408,14 @@ type Admission =
 
 当前产品策略：
 
-| 解析结果 | 动作 |
-| --- | --- |
-| `mediaType=episode` + `releaseKind=single` + 正整数集数 | 自动导入 |
-| `range` / `batch` / `collection` | `review`，不自动创建任务 |
-| `movie` | `review`，当前产品不自动入库 |
-| `ova` / `oad` / `special` | `review`，后续再决定是否支持 |
-| `pv` / `opening` / `ending` | `ignore` |
-| `unknown` / `episode=null` | `review` |
+| 解析结果                                                | 动作                         |
+| ------------------------------------------------------- | ---------------------------- |
+| `mediaType=episode` + `releaseKind=single` + 正整数集数 | 自动导入                     |
+| `range` / `batch` / `collection`                        | `review`，不自动创建任务     |
+| `movie`                                                 | `review`，当前产品不自动入库 |
+| `ova` / `oad` / `special`                               | `review`，后续再决定是否支持 |
+| `pv` / `opening` / `ending`                             | `ignore`                     |
+| `unknown` / `episode=null`                              | `review`                     |
 
 第一阶段不改数据库：
 
@@ -613,16 +605,16 @@ npm run build
 
 ## 13. 风险与权衡
 
-| 风险 | 处理 |
-| --- | --- |
-| 解析器变复杂 | 先做 span + 规则 MVP，candidate/resolver 后置 |
-| 分组误判 | 保守识别；不确定时 `group=null` |
-| 语言拆分误判 | 只在明确边界拆分；候选匹配失败转人工 |
-| 范围/合集被误导入 | policy 只允许单集；范围/合集强制 review |
-| 数据库迁移风险 | Phase 1–3 不改 schema |
-| 两条链路行为不一致 | 统一走 `matchRelease()` / `admitRelease()` |
-| 规则回归 | golden corpus + 属性测试 + issue case |
-| 过度借鉴 Auto_Bangumi | 只借结构，不引入其完整 tokenizer/LLM/TMDB |
+| 风险                  | 处理                                          |
+| --------------------- | --------------------------------------------- |
+| 解析器变复杂          | 先做 span + 规则 MVP，candidate/resolver 后置 |
+| 分组误判              | 保守识别；不确定时 `group=null`               |
+| 语言拆分误判          | 只在明确边界拆分；候选匹配失败转人工          |
+| 范围/合集被误导入     | policy 只允许单集；范围/合集强制 review       |
+| 数据库迁移风险        | Phase 1–3 不改 schema                         |
+| 两条链路行为不一致    | 统一走 `matchRelease()` / `admitRelease()`    |
+| 规则回归              | golden corpus + 属性测试 + issue case         |
+| 过度借鉴 Auto_Bangumi | 只借结构，不引入其完整 tokenizer/LLM/TMDB     |
 
 ## 14. 提交拆分
 

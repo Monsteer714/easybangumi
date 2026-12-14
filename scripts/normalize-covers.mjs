@@ -23,7 +23,9 @@ const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg'
 const FFPROBE = process.env.FFPROBE_PATH || 'ffprobe'
 const args = process.argv.slice(2)
 const directories =
-  args.length > 0 ? args.map((entry) => path.resolve(ROOT, entry)) : [path.join(ROOT, 'server', 'storage', 'covers')]
+  args.length > 0
+    ? args.map((entry) => path.resolve(ROOT, entry))
+    : [path.join(ROOT, 'server', 'storage', 'covers')]
 
 const filter = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,crop=${WIDTH}:${HEIGHT}`
 
@@ -67,10 +69,7 @@ for (const directory of directories) {
   for (const entry of files) {
     const file = path.join(directory, entry)
     const label = path.relative(ROOT, file)
-    const temporary = path.join(
-      temporaryDirectory,
-      `.${entry}.${process.pid}.tmp.jpg`,
-    )
+    const temporary = path.join(temporaryDirectory, `.${entry}.${process.pid}.tmp.jpg`)
     try {
       const size = dimensions(file)
       if (size.width === WIDTH && size.height === HEIGHT) {
@@ -112,7 +111,5 @@ for (const directory of directories) {
   }
 }
 
-console.log(
-  `done: ${changed} resized, ${skipped} already ${WIDTH}x${HEIGHT}, ${failed} failed`,
-)
+console.log(`done: ${changed} resized, ${skipped} already ${WIDTH}x${HEIGHT}, ${failed} failed`)
 if (failed > 0) process.exitCode = 1

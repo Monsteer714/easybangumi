@@ -49,13 +49,13 @@ Web
 
 ## 2. P0 · 让 CI 真正成为门槛
 
-| ID | 内容 | 验收标准 | 状态 |
-| --- | --- | --- | --- |
-| P0-1 | 开启 branch protection | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main`；只允许 Squash and merge | Done |
+| ID   | 内容                    | 验收标准                                                                                                                                                                                                                  | 状态           |
+| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build` 和 `Web / generated types, typecheck, build`；禁止直接 push `main`；只允许 Squash and merge                                                       | Done           |
 | P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1) |
-| P0-3 | 前端测试 | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI | Done |
-| P0-4 | ESLint / Prettier | 前后端有 lint/format 配置；CI 执行 `lint` 和 `format:check`；失败阻断 | Planned |
-| P0-5 | coverage 基线 | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值 | Planned |
+| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done           |
+| P0-4 | ESLint / Prettier       | 前后端有 lint/format 配置；CI 执行 `lint` 和 `format:check`；失败阻断                                                                                                                                                     | Planned        |
+| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值                                                                                                                                               | Planned        |
 
 ### P0-1 补充
 
@@ -103,13 +103,13 @@ CI 的 `server` job 现在会：
 
 ## 3. P1 · 真实链路和交付物
 
-| ID | 内容 | 验收标准 | 状态 |
-| --- | --- | --- | --- |
-| P1-6 | Docker build + compose config | CI 构建 server 镜像；`docker compose config` 通过；镜像可启动并返回 health | Planned |
-| P1-7 | Playwright PR smoke | 提交 Playwright 套件；使用 mock/fixture API；覆盖登录、首页、目录、追番、播放页挂载、Review 绑定 | Planned |
-| P1-8 | 安全扫描 | `npm audit`（至少生产依赖）、Dependabot、CodeQL、SBOM；镜像扫描可后续加入 | Planned |
-| P1-9 | 运行时 OpenAPI 契约测试 | 启动真实 API 后，对关键响应按 OpenAPI schema 校验；不是只检查生成文件是否最新 | Planned |
-| P1-10 | 测试报告 artifact | 上传 JUnit、coverage、Playwright trace/video/screenshot；失败时可直接定位 | Planned |
+| ID    | 内容                          | 验收标准                                                                                         | 状态    |
+| ----- | ----------------------------- | ------------------------------------------------------------------------------------------------ | ------- |
+| P1-6  | Docker build + compose config | CI 构建 server 镜像；`docker compose config` 通过；镜像可启动并返回 health                       | Planned |
+| P1-7  | Playwright PR smoke           | 提交 Playwright 套件；使用 mock/fixture API；覆盖登录、首页、目录、追番、播放页挂载、Review 绑定 | Planned |
+| P1-8  | 安全扫描                      | `npm audit`（至少生产依赖）、Dependabot、CodeQL、SBOM；镜像扫描可后续加入                        | Planned |
+| P1-9  | 运行时 OpenAPI 契约测试       | 启动真实 API 后，对关键响应按 OpenAPI schema 校验；不是只检查生成文件是否最新                    | Planned |
+| P1-10 | 测试报告 artifact             | 上传 JUnit、coverage、Playwright trace/video/screenshot；失败时可直接定位                        | Planned |
 
 ### P1-7 分层
 
@@ -117,14 +117,14 @@ PR 层只跑 mock/fixture，保证快和稳定；真实栈 Playwright 放到 P2 
 
 ## 4. P2 · 夜间与运维闭环
 
-| ID | 内容 | 验收标准 | 状态 |
-| --- | --- | --- | --- |
+| ID    | 内容                            | 验收标准                                                         | 状态    |
+| ----- | ------------------------------- | ---------------------------------------------------------------- | ------- |
 | P2-11 | nightly：Bangumi/Mikan 外部检查 | 定时只读检查搜索、条目、公共 RSS；记录上游不可用与代码失败的区分 | Planned |
-| P2-12 | qB + ffmpeg + 播放 206 canary | 受控 RSS/种子 → 任务 → 下载 → 转码 → READY → Range 206；失败告警 | Planned |
-| P2-13 | 真实栈 Playwright | 真实 Compose：登录、播放、Review、任务控制；保留 trace | Planned |
-| P2-14 | 备份恢复演练 | PostgreSQL dump → 空库恢复 → 启动 → 播放 smoke；记录 RPO/RTO | Planned |
-| P2-15 | bundle 预算、a11y、视觉回归 | 设置首屏/单 chunk 预算；axe smoke；关键页面截图对比 | Planned |
-| P2-16 | Node 最低版本矩阵 | 按 `engines` 最低版本和当前 LTS 跑矩阵；避免只在 Node 22 验证 | Planned |
+| P2-12 | qB + ffmpeg + 播放 206 canary   | 受控 RSS/种子 → 任务 → 下载 → 转码 → READY → Range 206；失败告警 | Planned |
+| P2-13 | 真实栈 Playwright               | 真实 Compose：登录、播放、Review、任务控制；保留 trace           | Planned |
+| P2-14 | 备份恢复演练                    | PostgreSQL dump → 空库恢复 → 启动 → 播放 smoke；记录 RPO/RTO     | Planned |
+| P2-15 | bundle 预算、a11y、视觉回归     | 设置首屏/单 chunk 预算；axe smoke；关键页面截图对比              | Planned |
+| P2-16 | Node 最低版本矩阵               | 按 `engines` 最低版本和当前 LTS 跑矩阵；避免只在 Node 22 验证    | Planned |
 
 ## 5. 建议执行顺序
 

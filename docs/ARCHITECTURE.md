@@ -9,20 +9,20 @@
 
 ## 1. 结论先行
 
-| 决策 | 选择 | 原因 |
-| --- | --- | --- |
-| 系统形态 | **模块化单体 + 独立 Worker** | 10 个用户不需要微服务；但下载/转码必须与 API 隔离，避免阻塞请求 |
-| 前端 | React 19 + Vite + TypeScript（SPA） | 私人站点不需要 SEO，部署简单，开发体验好 |
-| 后端 | Node.js 22 + **NestJS（Fastify 适配器）** + Prisma | 与前端同语言；Fastify 性能足够；Nest 的模块化便于长期维护 |
-| 数据库 | PostgreSQL 16 | 关系清晰、事务可靠、备份成熟；这个规模单机绰绰有余 |
-| 队列 / 缓存 | Redis 7 + BullMQ | 转码、刮削、RSS 轮询异步化；房间状态存 PostgreSQL |
-| 实时同步 | Socket.IO（当前单实例，未接 Redis adapter） | 只需要同步播放状态，不需要 WebRTC |
-| 播放 | HLS + hls.js；新入库媒体统一转码为单档 HLS | 兼容浏览器；历史 direct MP4 仅在回填前保留，当前不做多码率与按需转码 |
-| 下载 | **qBittorrent WebAPI**（磁力/BT）+ aria2（HTTP 备用） | qBittorrent 的 DHT、做种、限速、分类能力成熟 |
-| 刮削 | Bangumi API（当前唯一目录源，未接 AniList） | 中文番名、分集、放送日历最全；无需自建元数据库 |
-| 反向代理 | Caddy（TLS、静态文件、鉴权转发） | 自动 HTTPS，配置短；媒体文件由 Caddy 直接发送（需启用 `forward_auth`） |
-| 部署 | 单机 Docker Compose | 一台 N100/N305 或 4C8G VPS 即可；没有 K8s 的必要 |
-| 认证 | 管理员邀请制 + HttpOnly Session Cookie | 用户 ≤10，不需要开放注册和复杂权限系统 |
+| 决策        | 选择                                                  | 原因                                                                   |
+| ----------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| 系统形态    | **模块化单体 + 独立 Worker**                          | 10 个用户不需要微服务；但下载/转码必须与 API 隔离，避免阻塞请求        |
+| 前端        | React 19 + Vite + TypeScript（SPA）                   | 私人站点不需要 SEO，部署简单，开发体验好                               |
+| 后端        | Node.js 22 + **NestJS（Fastify 适配器）** + Prisma    | 与前端同语言；Fastify 性能足够；Nest 的模块化便于长期维护              |
+| 数据库      | PostgreSQL 16                                         | 关系清晰、事务可靠、备份成熟；这个规模单机绰绰有余                     |
+| 队列 / 缓存 | Redis 7 + BullMQ                                      | 转码、刮削、RSS 轮询异步化；房间状态存 PostgreSQL                      |
+| 实时同步    | Socket.IO（当前单实例，未接 Redis adapter）           | 只需要同步播放状态，不需要 WebRTC                                      |
+| 播放        | HLS + hls.js；新入库媒体统一转码为单档 HLS            | 兼容浏览器；历史 direct MP4 仅在回填前保留，当前不做多码率与按需转码   |
+| 下载        | **qBittorrent WebAPI**（磁力/BT）+ aria2（HTTP 备用） | qBittorrent 的 DHT、做种、限速、分类能力成熟                           |
+| 刮削        | Bangumi API（当前唯一目录源，未接 AniList）           | 中文番名、分集、放送日历最全；无需自建元数据库                         |
+| 反向代理    | Caddy（TLS、静态文件、鉴权转发）                      | 自动 HTTPS，配置短；媒体文件由 Caddy 直接发送（需启用 `forward_auth`） |
+| 部署        | 单机 Docker Compose                                   | 一台 N100/N305 或 4C8G VPS 即可；没有 K8s 的必要                       |
+| 认证        | 管理员邀请制 + HttpOnly Session Cookie                | 用户 ≤10，不需要开放注册和复杂权限系统                                 |
 
 **一句话拓扑**：浏览器（React + hls.js）→ Caddy → NestJS API / Socket.IO → PostgreSQL + Redis → Worker → qBittorrent / ffmpeg → 本地媒体盘（HLS）。
 
@@ -115,22 +115,24 @@ flowchart LR
 
 ### 3.1 为什么是「单体 + Worker」
 
-| 方案 | 适合度 | 判断 |
-| --- | --- | --- |
+| 方案          | 适合度  | 判断                                                                    |
+| ------------- | ------- | ----------------------------------------------------------------------- |
 | 单体 + Worker | ✅ 推荐 | 请求路径短、部署一个 compose、排障容易；Worker 独立进程，转码不拖垮 API |
-| 全套微服务 | ❌ | 10 个用户引入服务发现、网关、链路追踪，纯属负担 |
-| Serverless | ❌ | 长时间转码、BT 做种、文件系统、WebSocket 都不合适 |
-| Kubernetes | ❌ | 单机 Docker Compose 足够；K8s 只会增加运维成本 |
+| 全套微服务    | ❌      | 10 个用户引入服务发现、网关、链路追踪，纯属负担                         |
+| Serverless    | ❌      | 长时间转码、BT 做种、文件系统、WebSocket 都不合适                       |
+| Kubernetes    | ❌      | 单机 Docker Compose 足够；K8s 只会增加运维成本                          |
 
 ### 3.2 请求与数据流
 
 **播放页**：
+
 1. 前端请求 `/api/playback/anime/:slug/episodes/:number`（或 `/api/playback/episodes/:episodeId`）。
 2. API 返回 `{ hlsUrl, directUrl, subtitles, trickplayUrl, durationSec, width, height }`；`directUrl` 只用于历史 direct 数据，新入库媒体应只有 `hlsUrl`。
 3. hls.js 拉取 `master.m3u8`；同源 `/media` 由 API 静态服务并对播放资源校验会话，封面路径 `/media/covers/*` 公开，Caddy 直出需配置 `forward_auth`。
 4. 播放中按 15 秒节流 `PUT /api/progress/:episodeId`（暂停/拖动/结束时强制），带 `clientUpdatedAt`；本地先合并，服务端按客户端时间戳条件写入。
 
 **入库**：
+
 1. 前端提交磁力链 → `POST /api/admin/acquisitions`。
 2. API 校验 → 写 `DownloadTask` → BullMQ 入队。
 3. Worker 的 add 阶段只负责把种子加入 qBittorrent 并写 `DOWNLOADING`，随即返回，不占用 acquisition 并发槽；独立的 monitor 循环每 5 秒扫描 `SCRAPING`/`DOWNLOADING` 任务，更新进度、判断完成/停滞并转交转码。实际下载并发由 qBittorrent `max_active_downloads` 控制，应用层不再限制。低于 5% 进度的种子连续 30 分钟无种子、或 60 分钟无进度才标记为 `STALLED`；5% 以上只受 24 小时硬上限约束，失败时保留 qBittorrent 种子，不删除文件。
@@ -138,9 +140,11 @@ flowchart LR
 5. 转码完成后写 `MediaSource`，前端轮询/订阅任务状态，媒体库出现新集。
 
 Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会按“最新种子”猜测。Worker 启动时回收 `QUEUED` 和超时的 `SCRAPING`/`DOWNLOADING`/`TRANSCODING` 任务；monitor 循环每 5 秒扫描在途任务，低于 5% 进度连续 30 分钟无种子或 60 分钟无进度会标记为 `STALLED` 并保留 qBittorrent 种子；5% 以上不因停滞自动失败，仅受 24 小时硬上限约束。即使没有活动的 acquisition job，monitor 也会把符合条件的死种标记为 `STALLED: ...`，不再自动删除，便于用户重试或手动清理。暂停时间不计入停滞窗口和硬上限。停滞种仍会留在 qBittorrent，可能占用活动下载槽；可在管理页删除，或启用 qBittorrent 的慢种排队阈值。monitor 的 30 分钟/60 分钟/24 小时计时保存在进程内，Worker 重启会重新计时。转码锁是进程内锁，适合当前单 Worker 部署，多副本部署需要外部锁。
+
 - API 与管理页通过进程内 3 秒 TTL 的 `QbSnapshotService` 读取 qB 快照，任务列表补充 `downloadState/downloadProgress/downloadSpeedBps/downloadEtaSec/torrentState/downloadStale` 和 `downloads` 汇总；Worker monitor 使用同一快照服务做完成检测、hash/tag 认领、停滞/超时和转码交接，DB 进度只作为回退/统计。下载页的删除/暂停/继续以 qB 状态为准；删除先取消关联 job，再调用 qB `torrents/delete`，失败时保留任务。完整的冻结设计、时序图和测试矩阵见 [architecture/download-lifecycle.md](./architecture/download-lifecycle.md)。
 
 **放映室**：
+
 1. 创建房间 → 服务端存 `Room` 快照（集数、时间轴、播放状态、主持人）。
 2. 所有人加入后，主持人控制播放；服务端广播权威状态。
 3. 客户端用 ping 估计时钟偏移，用 `目标时间 = currentTime + 已流逝时间` 追帧。
@@ -149,26 +153,26 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 ## 4. 技术栈明细
 
-| 层 | 技术 | 版本建议 | 备注 |
-| --- | --- | --- | --- |
-| Web | React + Vite + TypeScript | React 19 / Vite 7 | 当前原型已使用 |
-| 路由 | React Router | 7 | SPA 路由 |
-| 服务端状态 | TanStack Query | 5 | 缓存、重试、失效 |
-| 播放 | hls.js | 1.6+ | 动态 import，只有播放页加载 |
-| 样式 | 原生 CSS + Design Tokens | - | 当前原型未引入 UI 框架 |
-| API | NestJS + @nestjs/platform-fastify | 11 | 模块化；Fastify 适配器 |
-| ORM | Prisma | 6 | 迁移与类型安全 |
-| 校验 | Zod + nestjs-zod | - | 请求/任务载荷校验 |
-| 队列 | BullMQ | 5 | Redis 驱动，支持重试/延迟/并发 |
-| 实时 | Socket.IO | 4 | 房间、ack、断线重连 |
-| 数据库 | PostgreSQL | 16 | 单实例 |
-| 缓存 | Redis | 7 | 队列 + presence + 房间快照 |
-| 下载 | qBittorrent | 5.x | WebAPI，仅内网 |
-| 转码 | ffmpeg | 7.x | 当前固定 libx264；QSV/NVENC 未接入 |
-| 识别 | 内置启发式解析 | - | 解析番名、季、集数、分辨率；未引入 Anitomy |
-| 代理 | Caddy | 2 | TLS + 静态文件 + 鉴权 |
-| 监控 | pino + Uptime Kuma | - | 日志 + 存活 |
-| 备份 | pg_dump + restic/rclone | - | 异地备份 |
+| 层         | 技术                              | 版本建议          | 备注                                       |
+| ---------- | --------------------------------- | ----------------- | ------------------------------------------ |
+| Web        | React + Vite + TypeScript         | React 19 / Vite 7 | 当前原型已使用                             |
+| 路由       | React Router                      | 7                 | SPA 路由                                   |
+| 服务端状态 | TanStack Query                    | 5                 | 缓存、重试、失效                           |
+| 播放       | hls.js                            | 1.6+              | 动态 import，只有播放页加载                |
+| 样式       | 原生 CSS + Design Tokens          | -                 | 当前原型未引入 UI 框架                     |
+| API        | NestJS + @nestjs/platform-fastify | 11                | 模块化；Fastify 适配器                     |
+| ORM        | Prisma                            | 6                 | 迁移与类型安全                             |
+| 校验       | Zod + nestjs-zod                  | -                 | 请求/任务载荷校验                          |
+| 队列       | BullMQ                            | 5                 | Redis 驱动，支持重试/延迟/并发             |
+| 实时       | Socket.IO                         | 4                 | 房间、ack、断线重连                        |
+| 数据库     | PostgreSQL                        | 16                | 单实例                                     |
+| 缓存       | Redis                             | 7                 | 队列 + presence + 房间快照                 |
+| 下载       | qBittorrent                       | 5.x               | WebAPI，仅内网                             |
+| 转码       | ffmpeg                            | 7.x               | 当前固定 libx264；QSV/NVENC 未接入         |
+| 识别       | 内置启发式解析                    | -                 | 解析番名、季、集数、分辨率；未引入 Anitomy |
+| 代理       | Caddy                             | 2                 | TLS + 静态文件 + 鉴权                      |
+| 监控       | pino + Uptime Kuma                | -                 | 日志 + 存活                                |
+| 备份       | pg_dump + restic/rclone           | -                 | 异地备份                                   |
 
 > 如果团队更熟悉 Go，也可以把 API/Worker 换为 Go；**架构不变**。本方案选 Node 是为了前后端同语言和开发速度。
 
@@ -178,16 +182,16 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 ### 5.1 当前实现
 
-| 路由 | 页面 | 关键交互 |
-| --- | --- | --- |
-| `/` | 首页 | 继续观看、新番、放映室 |
-| `/browse` | 番剧库 | 关键词 + 连载中/已完结，URL 可分享 |
-| `/anime/:slug` | 番剧详情 | 简介、评分、追番、分集网格、进度、相关推荐、评论 |
-| `/watch/:slug/:ep` | 播放页 | 自定义播放器、HLS、字幕、选集、断点续播、评论 |
-| `/rooms` | 放映室列表 | 创建房间、邀请码加入、说明 |
-| `/rooms/:id` | 放映室 | 播放器与选集对齐普通播放页、聊天、成员、Socket.IO 同步指标 |
-| `/library` | 我的追番 | 追番日历 + 在看/想看/已看完列表 |
-| `/manage` | 入库管理 | 磁力链、自动刮削确认、任务队列、RSS、流水线说明 |
+| 路由               | 页面       | 关键交互                                                   |
+| ------------------ | ---------- | ---------------------------------------------------------- |
+| `/`                | 首页       | 继续观看、新番、放映室                                     |
+| `/browse`          | 番剧库     | 关键词 + 连载中/已完结，URL 可分享                         |
+| `/anime/:slug`     | 番剧详情   | 简介、评分、追番、分集网格、进度、相关推荐、评论           |
+| `/watch/:slug/:ep` | 播放页     | 自定义播放器、HLS、字幕、选集、断点续播、评论              |
+| `/rooms`           | 放映室列表 | 创建房间、邀请码加入、说明                                 |
+| `/rooms/:id`       | 放映室     | 播放器与选集对齐普通播放页、聊天、成员、Socket.IO 同步指标 |
+| `/library`         | 我的追番   | 追番日历 + 在看/想看/已看完列表                            |
+| `/manage`          | 入库管理   | 磁力链、自动刮削确认、任务队列、RSS、流水线说明            |
 
 - **数据层**：目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 走 API；seed 与 localStorage 仅在 `VITE_DEMO_MODE=true` 时作为演示数据启用。
 - **播放器**：`src/components/player/VideoPlayer.tsx`，手写控制条、快捷键、HLS 动态加载、断点续播、画中画、字幕轨和宽屏切换；宽屏时选集移到播放器下方。Demo 额外保留本地弹幕层。
@@ -196,14 +200,14 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 ### 5.2 接口化改造清单
 
-| 现在 | 上线时 | 说明 |
-| --- | --- | --- |
-| `anime.seed.json` | `GET /api/anime` | 默认只读 API；seed 仅在 demo 模式启用 |
-| `LibraryContext` + localStorage | `GET/PUT /api/library` | 追番状态服务端为准；进度本地优先并写回，逐集历史未读取 |
-| `useRoomSocketSync.ts` Socket.IO | 生产房间同步 | 保留 `notifyPlay/Pause/Seek` 同构接口；Demo 仍用 BroadcastChannel |
-| `VideoPlayer src={DEMO_HLS}` | `sources.hlsUrl` | 默认只播放 API 片源；demo 模式才加载示例流；文本字幕已生成，trickplay 字段预留 |
-| 搜索使用本地过滤 | `GET /api/search?q=` | 数据量大后交给 Postgres `pg_trgm` |
-| 入库模拟任务 | `POST /api/admin/acquisitions` | 轮询更新任务（SSE 未实现） |
+| 现在                             | 上线时                         | 说明                                                                           |
+| -------------------------------- | ------------------------------ | ------------------------------------------------------------------------------ |
+| `anime.seed.json`                | `GET /api/anime`               | 默认只读 API；seed 仅在 demo 模式启用                                          |
+| `LibraryContext` + localStorage  | `GET/PUT /api/library`         | 追番状态服务端为准；进度本地优先并写回，逐集历史未读取                         |
+| `useRoomSocketSync.ts` Socket.IO | 生产房间同步                   | 保留 `notifyPlay/Pause/Seek` 同构接口；Demo 仍用 BroadcastChannel              |
+| `VideoPlayer src={DEMO_HLS}`     | `sources.hlsUrl`               | 默认只播放 API 片源；demo 模式才加载示例流；文本字幕已生成，trickplay 字段预留 |
+| 搜索使用本地过滤                 | `GET /api/search?q=`           | 数据量大后交给 Postgres `pg_trgm`                                              |
+| 入库模拟任务                     | `POST /api/admin/acquisitions` | 轮询更新任务（SSE 未实现）                                                     |
 
 ### 5.3 状态管理边界
 
@@ -425,46 +429,46 @@ model RoomMessage {
 
 ### 6.4 API 设计（REST）
 
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/api/auth/login` | 用户名/密码登录 |
-| POST | `/api/auth/logout` | 注销 |
-| GET | `/api/auth/me` | 当前用户 |
-| GET | `/api/auth/verify` | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用 |
-| POST | `/api/auth/register` | 邀请码注册 |
-| POST | `/api/auth/invites` | 管理员生成邀请码 |
-| GET | `/api/anime` | `q / genre / status / sort / page / pageSize` |
-| GET | `/api/anime/:slug` | 详情 + 分集 |
-| GET | `/api/anime/:slug/episodes` | 分集列表 |
-| GET | `/api/anime/calendar` | 本周放送日历 |
-| GET | `/api/playback/episodes/:episodeId` | 按分集 ID 取播放源 |
-| GET | `/api/playback/anime/:slug/episodes/:number` | 按番剧 slug + 集数取播放源 |
-| GET | `/api/library` | 当前用户追番，含每个番剧的 `latestProgress` |
-| PUT | `/api/library/:animeId` | 修改状态 |
-| DELETE | `/api/library/:animeId` | 取消追番 |
-| GET | `/api/library/continue` | 继续观看列表 |
-| GET | `/api/library/stats` | 追番与观看统计 |
-| PUT | `/api/progress/:episodeId` | `{ positionSec, durationSec, completed?, clientUpdatedAt? }` |
-| POST | `/api/rooms` | 创建房间 |
-| GET | `/api/rooms` | 公开房间列表 |
-| GET | `/api/rooms/:id` | 房间快照 |
-| POST | `/api/rooms/:id/join` | 邀请码加入 |
-| GET | `/api/rooms/:id/messages` | 最近 50 条聊天 |
-| POST | `/api/rooms/:id/messages` | 发送聊天 |
-| POST | `/api/admin/acquisitions` | 磁力 / RSS 入库 |
-| GET | `/api/admin/tasks` | 任务列表（DB 状态 + qB 下载快照/汇总） |
-| POST | `/api/admin/tasks/batch` | 批量 pause/resume/start/retry/delete（最多 100，逐项结果） |
-| POST | `/api/admin/tasks/:id/pause` | 暂停 qBittorrent 任务 |
-| POST | `/api/admin/tasks/:id/resume` | 继续 qBittorrent 任务 |
-| POST | `/api/admin/tasks/:id/retry` | 重试 |
-| DELETE | `/api/admin/tasks/:id` | 删除任务并踢出 qBittorrent 队列 |
-| POST | `/api/admin/tasks/:id/confirm` | 人工确认匹配 |
-| GET | `/api/admin/feeds` | RSS 列表 |
-| POST | `/api/admin/feeds` | 添加订阅 |
-| PATCH | `/api/admin/feeds/:id` | 修改订阅 |
-| DELETE | `/api/admin/feeds/:id` | 删除订阅 |
-| POST | `/api/admin/feeds/sync` | 手动同步 RSS |
-| GET | `/api/admin/stats` | 任务/订阅统计 |
+| 方法   | 路径                                         | 说明                                                                              |
+| ------ | -------------------------------------------- | --------------------------------------------------------------------------------- |
+| POST   | `/api/auth/login`                            | 用户名/密码登录                                                                   |
+| POST   | `/api/auth/logout`                           | 注销                                                                              |
+| GET    | `/api/auth/me`                               | 当前用户                                                                          |
+| GET    | `/api/auth/verify`                           | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用 |
+| POST   | `/api/auth/register`                         | 邀请码注册                                                                        |
+| POST   | `/api/auth/invites`                          | 管理员生成邀请码                                                                  |
+| GET    | `/api/anime`                                 | `q / genre / status / sort / page / pageSize`                                     |
+| GET    | `/api/anime/:slug`                           | 详情 + 分集                                                                       |
+| GET    | `/api/anime/:slug/episodes`                  | 分集列表                                                                          |
+| GET    | `/api/anime/calendar`                        | 本周放送日历                                                                      |
+| GET    | `/api/playback/episodes/:episodeId`          | 按分集 ID 取播放源                                                                |
+| GET    | `/api/playback/anime/:slug/episodes/:number` | 按番剧 slug + 集数取播放源                                                        |
+| GET    | `/api/library`                               | 当前用户追番，含每个番剧的 `latestProgress`                                       |
+| PUT    | `/api/library/:animeId`                      | 修改状态                                                                          |
+| DELETE | `/api/library/:animeId`                      | 取消追番                                                                          |
+| GET    | `/api/library/continue`                      | 继续观看列表                                                                      |
+| GET    | `/api/library/stats`                         | 追番与观看统计                                                                    |
+| PUT    | `/api/progress/:episodeId`                   | `{ positionSec, durationSec, completed?, clientUpdatedAt? }`                      |
+| POST   | `/api/rooms`                                 | 创建房间                                                                          |
+| GET    | `/api/rooms`                                 | 公开房间列表                                                                      |
+| GET    | `/api/rooms/:id`                             | 房间快照                                                                          |
+| POST   | `/api/rooms/:id/join`                        | 邀请码加入                                                                        |
+| GET    | `/api/rooms/:id/messages`                    | 最近 50 条聊天                                                                    |
+| POST   | `/api/rooms/:id/messages`                    | 发送聊天                                                                          |
+| POST   | `/api/admin/acquisitions`                    | 磁力 / RSS 入库                                                                   |
+| GET    | `/api/admin/tasks`                           | 任务列表（DB 状态 + qB 下载快照/汇总）                                            |
+| POST   | `/api/admin/tasks/batch`                     | 批量 pause/resume/start/retry/delete（最多 100，逐项结果）                        |
+| POST   | `/api/admin/tasks/:id/pause`                 | 暂停 qBittorrent 任务                                                             |
+| POST   | `/api/admin/tasks/:id/resume`                | 继续 qBittorrent 任务                                                             |
+| POST   | `/api/admin/tasks/:id/retry`                 | 重试                                                                              |
+| DELETE | `/api/admin/tasks/:id`                       | 删除任务并踢出 qBittorrent 队列                                                   |
+| POST   | `/api/admin/tasks/:id/confirm`               | 人工确认匹配                                                                      |
+| GET    | `/api/admin/feeds`                           | RSS 列表                                                                          |
+| POST   | `/api/admin/feeds`                           | 添加订阅                                                                          |
+| PATCH  | `/api/admin/feeds/:id`                       | 修改订阅                                                                          |
+| DELETE | `/api/admin/feeds/:id`                       | 删除订阅                                                                          |
+| POST   | `/api/admin/feeds/sync`                      | 手动同步 RSS                                                                      |
+| GET    | `/api/admin/stats`                           | 任务/订阅统计                                                                     |
 
 HTTP 契约由 `server/contract/` 生成到 `docs/api/openapi.yaml`，前端类型由
 `web/src/api/schema.d.ts` 生成并经 `web/src/api/types.ts` 复用。`server/` 的
@@ -505,12 +509,12 @@ library 进度和系统状态；这验证的是数据库/队列边界，仍不�
 
 ### 7.1 数据源
 
-| 来源 | 用途 | 说明 |
-| --- | --- | --- |
+| 来源            | 用途     | 说明                                                 |
+| --------------- | -------- | ---------------------------------------------------- |
 | **Bangumi API** | 主数据源 | 中文名、日文名、简介、评分、分集标题、放送星期、日历 |
-| AniList GraphQL | 未接入 | 预留：罗马音、英文艺名、跨语言别名 |
-| TMDB TV | 未接入 | 预留：欧美动画/剧集 |
-| 本地文件信息 | 校验 | 分辨率、字幕组、集数、片源版本 |
+| AniList GraphQL | 未接入   | 预留：罗马音、英文艺名、跨语言别名                   |
+| TMDB TV         | 未接入   | 预留：欧美动画/剧集                                  |
+| 本地文件信息    | 校验     | 分辨率、字幕组、集数、片源版本                       |
 
 当前实现只使用 Bangumi API 和本地文件名启发式解析；AniList/TMDB 客户端尚未实现。
 
@@ -688,11 +692,11 @@ ffprobe
 
 ### 9.2 带宽估算
 
-| 场景 | 码率 | 4 路并发 |
-| --- | --- | --- |
-| 1080p H.264 | 5 Mbps | 20 Mbps |
-| 720p | 2.8 Mbps | 11.2 Mbps |
-| 直连原片 | 8–12 Mbps | 32–48 Mbps |
+| 场景        | 码率      | 4 路并发   |
+| ----------- | --------- | ---------- |
+| 1080p H.264 | 5 Mbps    | 20 Mbps    |
+| 720p        | 2.8 Mbps  | 11.2 Mbps  |
+| 直连原片    | 8–12 Mbps | 32–48 Mbps |
 
 公网经 Cloudflare Tunnel 时，先测隧道/上传吞吐。当前 1080p HLS 分片约 3.5 Mbps，稳定播放至少需要高于该码率的持续带宽；不足时应降低输出码率，而不是继续依赖 direct MP4。
 
@@ -722,10 +726,10 @@ type RoomState = {
   roomId: string
   episodeId: string
   hostId: string
-  currentTime: number      // 服务端时间轴上的秒数
+  currentTime: number // 服务端时间轴上的秒数
   playing: boolean
-  updatedAt: number        // 服务端毫秒时间戳
-  version: number          // 每次控制 +1，用于丢弃乱序消息
+  updatedAt: number // 服务端毫秒时间戳
+  version: number // 每次控制 +1，用于丢弃乱序消息
   status: 'playing' | 'paused' | 'buffering'
 }
 ```
@@ -751,17 +755,17 @@ else:
 
 ### 10.3 事件
 
-| 方向 | 事件 | 载荷 | 说明 |
-| --- | --- | --- | --- |
-| C→S | `room:join` | `{ roomId }` | 加入并拿快照（房间 ID 或邀请码由 REST 先解析） |
-| C→S | `room:control` | `{ action, time, version }` | 仅 host/co-host |
-| C→S | `room:ping` | `{ t0 }` | 时钟同步 |
-| C→S | `room:chat` | `{ text }` | 聊天，限长 200 |
-| S→C | `room:snapshot` | `{ state, serverNow, members }` | 首次全量 |
-| S→C | `room:state` | `{ state, serverNow }` | 控制或心跳 |
-| S→C | `room:presence` | `{ members }` | 成员变化 |
-| S→C | `room:chat` | `{ message }` | 广播 |
-| S→C | `room:error` | `{ code }` | 房间关闭/无权限 |
+| 方向 | 事件            | 载荷                            | 说明                                           |
+| ---- | --------------- | ------------------------------- | ---------------------------------------------- |
+| C→S  | `room:join`     | `{ roomId }`                    | 加入并拿快照（房间 ID 或邀请码由 REST 先解析） |
+| C→S  | `room:control`  | `{ action, time, version }`     | 仅 host/co-host                                |
+| C→S  | `room:ping`     | `{ t0 }`                        | 时钟同步                                       |
+| C→S  | `room:chat`     | `{ text }`                      | 聊天，限长 200                                 |
+| S→C  | `room:snapshot` | `{ state, serverNow, members }` | 首次全量                                       |
+| S→C  | `room:state`    | `{ state, serverNow }`          | 控制或心跳                                     |
+| S→C  | `room:presence` | `{ members }`                   | 成员变化                                       |
+| S→C  | `room:chat`     | `{ message }`                   | 广播                                           |
+| S→C  | `room:error`    | `{ code }`                      | 房间关闭/无权限                                |
 
 控制事件只允许主持人/联合主持；生产前端对访客锁住播放/暂停/seek 和倍速，只保留音量、字幕、画中画和全屏。当前没有“申请接管/主持人转交”UI，Demo 仍让每个标签页都能操作。
 
@@ -769,13 +773,13 @@ else:
 
 ### 10.4 纠偏策略
 
-| 偏差 | 行为 |
-| --- | --- |
-| < 150 ms | 忽略，避免抖动 |
-| 150–800 ms | 目标设计为微调 `playbackRate`；当前实现先保持本地播放，暂未启用 rate nudge |
-| > 800 ms | 硬 seek 到目标时间；若正在缓冲，先显示“同步中” |
-| 暂停状态不一致 | 以服务端为准 pause/play |
-| 主持人缓冲 | 尚未实现；目标是由服务端广播 `buffering`，所有人暂停等待，恢复后统一 seek |
+| 偏差           | 行为                                                                       |
+| -------------- | -------------------------------------------------------------------------- |
+| < 150 ms       | 忽略，避免抖动                                                             |
+| 150–800 ms     | 目标设计为微调 `playbackRate`；当前实现先保持本地播放，暂未启用 rate nudge |
+| > 800 ms       | 硬 seek 到目标时间；若正在缓冲，先显示“同步中”                             |
+| 暂停状态不一致 | 以服务端为准 pause/play                                                    |
+| 主持人缓冲     | 尚未实现；目标是由服务端广播 `buffering`，所有人暂停等待，恢复后统一 seek  |
 
 生产前端 `useRoomSocketSync` 已接 Socket.IO：
 
@@ -813,16 +817,16 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 
 ### 容量基准
 
-| 指标 | 目标 |
-| --- | --- |
-| 注册用户 | ≤10 |
-| 日活 | 3–8 |
-| 峰值并发播放 | 4 |
-| API QPS | <10 |
-| 片库 | 100–300 部 / 2–5 TB |
-| 转码延迟 | 单集 3–8 分钟（目标；当前 libx264，未实测） |
-| 房间同步 P95 | <300 ms |
-| 恢复目标 | 数据库 RPO 24h、RTO 1h |
+| 指标         | 目标                                        |
+| ------------ | ------------------------------------------- |
+| 注册用户     | ≤10                                         |
+| 日活         | 3–8                                         |
+| 峰值并发播放 | 4                                           |
+| API QPS      | <10                                         |
+| 片库         | 100–300 部 / 2–5 TB                         |
+| 转码延迟     | 单集 3–8 分钟（目标；当前 libx264，未实测） |
+| 房间同步 P95 | <300 ms                                     |
+| 恢复目标     | 数据库 RPO 24h、RTO 1h                      |
 
 ---
 
@@ -830,11 +834,11 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 
 ### 12.1 硬件选择
 
-| 方案 | 配置 | 适合 |
-| --- | --- | --- |
-| 家用小主机（推荐） | N100/N305、16GB、256GB SSD + 8–16TB HDD、千兆内网 | 已有 NAS/家庭宽带；成本最低；iGPU 转码 |
-| VPS | 4 vCPU / 8GB / 500GB NVMe / 大带宽 | 不方便家庭公网；注意流量费与版权风险 |
-| NAS Docker | Synology/QNAP + Docker | 已有设备；注意 ARM 兼容与 ffmpeg 硬件加速 |
+| 方案               | 配置                                              | 适合                                      |
+| ------------------ | ------------------------------------------------- | ----------------------------------------- |
+| 家用小主机（推荐） | N100/N305、16GB、256GB SSD + 8–16TB HDD、千兆内网 | 已有 NAS/家庭宽带；成本最低；iGPU 转码    |
+| VPS                | 4 vCPU / 8GB / 500GB NVMe / 大带宽                | 不方便家庭公网；注意流量费与版权风险      |
+| NAS Docker         | Synology/QNAP + Docker                            | 已有设备；注意 ARM 兼容与 ffmpeg 硬件加速 |
 
 - 系统盘 SSD 放 Postgres/Redis/代码；媒体盘单独 HDD。
 - 内存 16GB 足够：Postgres 2GB、Redis 512MB、Node 1GB、其余给系统和页缓存。
@@ -846,7 +850,7 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 services:
   caddy:
     image: caddy:2-alpine
-    ports: ["80:80", "443:443"]
+    ports: ['80:80', '443:443']
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web/dist:/srv/web:ro
@@ -886,18 +890,18 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fanyu"]
+      test: ['CMD-SHELL', 'pg_isready -U fanyu']
       interval: 5s
       timeout: 3s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: ['redis-server', '--appendonly', 'yes']
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
 
   qbittorrent:
@@ -965,13 +969,13 @@ fanyu.example.com {
 
 ### 12.4 备份与恢复
 
-| 数据 | 频率 | 方式 | 保留 |
-| --- | --- | --- | --- |
-| PostgreSQL | 每日 03:30 | `pg_dump -Fc` → 本地 + 异地 | 30 天 |
-| 配置/密钥 | 变更时 | 加密后存密码管理器 | 长期 |
-| 封面/元数据 | 每周 | restic 增量 | 8 周 |
-| 媒体/HLS | 不备份 | 可从原片重转（或放弃） | - |
-| qBittorrent 配置 | 每周 | 配置目录打包 | 8 周 |
+| 数据             | 频率       | 方式                        | 保留  |
+| ---------------- | ---------- | --------------------------- | ----- |
+| PostgreSQL       | 每日 03:30 | `pg_dump -Fc` → 本地 + 异地 | 30 天 |
+| 配置/密钥        | 变更时     | 加密后存密码管理器          | 长期  |
+| 封面/元数据      | 每周       | restic 增量                 | 8 周  |
+| 媒体/HLS         | 不备份     | 可从原片重转（或放弃）      | -     |
+| qBittorrent 配置 | 每周       | 配置目录打包                | 8 周  |
 
 恢复演练：新机器拉代码 → 起 Postgres → `pg_restore` → 起 API/Worker → 挂媒体盘；目标 1 小时内恢复。
 
@@ -1053,17 +1057,17 @@ fanyu.example.com {
 
 ## 16. 前端与本方案的对应关系
 
-| 架构能力 | 当前实现位置 | 替换点 |
-| --- | --- | --- |
-| 路由与页面骨架 | `web/src/App.tsx`、`pages/` | 保持 |
-| 设计系统 | `web/src/styles/*.css` | 保持 |
-| 播放器 | `web/src/components/player/VideoPlayer.tsx` | 已接 API 播放源；文本字幕已生成并可切换，trickplay 未生成 |
-| 弹幕层 | `web/src/components/player/DanmakuLayer.tsx` | 当前不做弹幕系统；仅保留 Demo 本地层 |
-| 同步逻辑 | `web/src/lib/useRoomSocketSync.ts` | Socket.IO 生产同步；Demo 使用 `useRoomSync.ts` 的 BroadcastChannel |
-| 追番/进度 | `web/src/context/LibraryContext.tsx` | 追番状态 API + 乐观更新；进度本地优先 + API 写回，逐集历史未读取 |
-| 番剧数据 | `web/src/data/bangumi.seed.json` | 默认只读 API；demo 模式才启用 seed |
-| 入库 UI | `web/src/pages/ManagePage.tsx` | 管理员已接 API；非 demo 模式不再展示 mock 数据 |
-| 封面 | `web/public/covers/*.jpg` | API `coverPath` 优先；`/media/covers/*` 公开 |
+| 架构能力       | 当前实现位置                                 | 替换点                                                             |
+| -------------- | -------------------------------------------- | ------------------------------------------------------------------ |
+| 路由与页面骨架 | `web/src/App.tsx`、`pages/`                  | 保持                                                               |
+| 设计系统       | `web/src/styles/*.css`                       | 保持                                                               |
+| 播放器         | `web/src/components/player/VideoPlayer.tsx`  | 已接 API 播放源；文本字幕已生成并可切换，trickplay 未生成          |
+| 弹幕层         | `web/src/components/player/DanmakuLayer.tsx` | 当前不做弹幕系统；仅保留 Demo 本地层                               |
+| 同步逻辑       | `web/src/lib/useRoomSocketSync.ts`           | Socket.IO 生产同步；Demo 使用 `useRoomSync.ts` 的 BroadcastChannel |
+| 追番/进度      | `web/src/context/LibraryContext.tsx`         | 追番状态 API + 乐观更新；进度本地优先 + API 写回，逐集历史未读取   |
+| 番剧数据       | `web/src/data/bangumi.seed.json`             | 默认只读 API；demo 模式才启用 seed                                 |
+| 入库 UI        | `web/src/pages/ManagePage.tsx`               | 管理员已接 API；非 demo 模式不再展示 mock 数据                     |
+| 封面           | `web/public/covers/*.jpg`                    | API `coverPath` 优先；`/media/covers/*` 公开                       |
 
 ### 演示内容开关
 

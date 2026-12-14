@@ -231,12 +231,12 @@ The gate rejects a dossier when:
 
 A verdict is valid only for the exact review input.
 
-| Field | Source | Why it matters |
-| --- | --- | --- |
-| `branch` | `git symbolic-ref --short -q HEAD` | Prevents a verdict from another branch |
-| `head` | `git rev-parse HEAD`, or `ROOT` on the first commit | Prevents a verdict from another base |
-| `diff_hash` | SHA-256 of `git diff --cached --no-ext-diff --no-color --binary --no-renames` | Prevents a verdict from another staged diff |
-| `command_hash` | SHA-256 of the exact shell command | Prevents a verdict from another commit command |
+| Field          | Source                                                                        | Why it matters                                 |
+| -------------- | ----------------------------------------------------------------------------- | ---------------------------------------------- |
+| `branch`       | `git symbolic-ref --short -q HEAD`                                            | Prevents a verdict from another branch         |
+| `head`         | `git rev-parse HEAD`, or `ROOT` on the first commit                           | Prevents a verdict from another base           |
+| `diff_hash`    | SHA-256 of `git diff --cached --no-ext-diff --no-color --binary --no-renames` | Prevents a verdict from another staged diff    |
+| `command_hash` | SHA-256 of the exact shell command                                            | Prevents a verdict from another commit command |
 
 The diff is written to `diff.patch` and the reviewer is asked to verify its hash before deciding. The gate revalidates the dossier on the retry.
 
@@ -338,38 +338,38 @@ flowchart LR
 
 ## 9. Failure modes
 
-| Failure | Behavior |
-| --- | --- |
-| Reviewer writes no dossier | Retry is denied with the review task |
-| Dossier is malformed | Retry is denied with the review task |
-| Dossier binding does not match | Retry is denied with the review task |
-| Reviewer reports `FAIL` | Retry is denied with findings |
-| `git commit -a`, clustered `-a` flags | Denied before review; stage explicitly |
-| `git commit --amend` | Denied before review |
-| Compound shell command with a commit | Denied; run one plain commit command |
-| Subshell, `env`, `bash -c`, or other wrapper around a commit | Denied; run one plain commit command |
-| Command substitution (`$(...)` or backticks) | Denied, including inside double quotes |
+| Failure                                                                                     | Behavior                                                                                                        |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Reviewer writes no dossier                                                                  | Retry is denied with the review task                                                                            |
+| Dossier is malformed                                                                        | Retry is denied with the review task                                                                            |
+| Dossier binding does not match                                                              | Retry is denied with the review task                                                                            |
+| Reviewer reports `FAIL`                                                                     | Retry is denied with findings                                                                                   |
+| `git commit -a`, clustered `-a` flags                                                       | Denied before review; stage explicitly                                                                          |
+| `git commit --amend`                                                                        | Denied before review                                                                                            |
+| Compound shell command with a commit                                                        | Denied; run one plain commit command                                                                            |
+| Subshell, `env`, `bash -c`, or other wrapper around a commit                                | Denied; run one plain commit command                                                                            |
+| Command substitution (`$(...)` or backticks)                                                | Denied, including inside double quotes                                                                          |
 | Arbitrary environment prefix or global Git option (`GIT_INDEX_FILE`, `git -C`, `--git-dir`) | Denied; only `COMMIT_REVIEW_SKIP_REASON=...` may prefix the command, and only the current checkout is supported |
-| `-F`, editor message, or missing `-m` message | Denied; use one plain `git commit -m ...` |
-| Abbreviated `--amend` or pathspec options | Denied before review |
-| Path-limited commit or `--pathspec-from-file` | Denied before review; stage explicitly |
-| `--no-verify` without a reason | Denied with the exact skip form |
-| `--no-verify` with a reason | Allowed; `skip` waiver recorded |
-| Documentation-only diff | Allowed; `docs` waiver recorded |
-| Mixed docs and code | Reviewed as code |
-| Handoff missing, malformed, expired, or far in the future | Git `pre-commit` denies; rerun the reviewed command through OpenCode |
-| Newer FAIL dossier than PASS dossier | Newest evidence wins; commit is denied with the newer findings |
-| `git commit -F`, `-c`, `-C`, or an editor commit | Denied; only a bound `-m`/`--message` commit is supported |
-| Agent amend, merge, squash, cherry-pick, or revert | `prepare-commit-msg` denies when Git exposes the history source or marker |
-| Diff above 512 KiB, no waiver | Denied with a user waiver prompt |
-| Diff above 512 KiB, waiver present | Reviewed as one oversized diff |
-| Source lines above 2,000 | Non-blocking advisory; normal review proceeds |
-| Split waiver request expired | Retry the commit to create a new request |
-| Split waiver binding changed | Rejected; retry the commit for a new request |
-| Empty staged diff | Allowed; Git reports the empty commit |
-| Reviewer times out | The author agent reports the timeout; no dossier exists, so the commit stays blocked |
-| OpenCode plugin not loaded | No gate; this is a known boundary |
-| Commit from an external terminal | Git hooks gate it once installed; `--no-verify` remains the explicit bypass |
+| `-F`, editor message, or missing `-m` message                                               | Denied; use one plain `git commit -m ...`                                                                       |
+| Abbreviated `--amend` or pathspec options                                                   | Denied before review                                                                                            |
+| Path-limited commit or `--pathspec-from-file`                                               | Denied before review; stage explicitly                                                                          |
+| `--no-verify` without a reason                                                              | Denied with the exact skip form                                                                                 |
+| `--no-verify` with a reason                                                                 | Allowed; `skip` waiver recorded                                                                                 |
+| Documentation-only diff                                                                     | Allowed; `docs` waiver recorded                                                                                 |
+| Mixed docs and code                                                                         | Reviewed as code                                                                                                |
+| Handoff missing, malformed, expired, or far in the future                                   | Git `pre-commit` denies; rerun the reviewed command through OpenCode                                            |
+| Newer FAIL dossier than PASS dossier                                                        | Newest evidence wins; commit is denied with the newer findings                                                  |
+| `git commit -F`, `-c`, `-C`, or an editor commit                                            | Denied; only a bound `-m`/`--message` commit is supported                                                       |
+| Agent amend, merge, squash, cherry-pick, or revert                                          | `prepare-commit-msg` denies when Git exposes the history source or marker                                       |
+| Diff above 512 KiB, no waiver                                                               | Denied with a user waiver prompt                                                                                |
+| Diff above 512 KiB, waiver present                                                          | Reviewed as one oversized diff                                                                                  |
+| Source lines above 2,000                                                                    | Non-blocking advisory; normal review proceeds                                                                   |
+| Split waiver request expired                                                                | Retry the commit to create a new request                                                                        |
+| Split waiver binding changed                                                                | Rejected; retry the commit for a new request                                                                    |
+| Empty staged diff                                                                           | Allowed; Git reports the empty commit                                                                           |
+| Reviewer times out                                                                          | The author agent reports the timeout; no dossier exists, so the commit stays blocked                            |
+| OpenCode plugin not loaded                                                                  | No gate; this is a known boundary                                                                               |
+| Commit from an external terminal                                                            | Git hooks gate it once installed; `--no-verify` remains the explicit bypass                                     |
 
 ## 10. Why these choices
 

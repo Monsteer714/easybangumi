@@ -8,12 +8,12 @@
 后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路、Bangumi API 搜索/同步和 Mikan RSS 自动导入已实测，生产部署尚未验证。
 完整设计与部署说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)、[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) 和 [server/README.md](server/README.md)。
 
-| 首页 | 播放页 |
-| --- | --- |
+| 首页                           | 播放页                            |
+| ------------------------------ | --------------------------------- |
 | ![首页](docs/preview-home.jpg) | ![播放页](docs/preview-watch.jpg) |
 
-| 放映室 | 入库管理 |
-| --- | --- |
+| 放映室                            | 入库管理                       |
+| --------------------------------- | ------------------------------ |
 | ![放映室](docs/preview-rooms.jpg) | 打开 `/manage` 查看完整流程 UI |
 
 ---
@@ -149,17 +149,17 @@ npm run dev:demo
 
 或设置 `VITE_DEMO_MODE=true`。演示模式会加载 seed 目录、示例 HLS/MP4、mock 弹幕/评论/放映室/任务。
 
-| 能力 | 默认（生产） | 演示模式 |
-| --- | --- | --- |
-| 番剧数据 | `/api/anime`；失败时目录为空并提示 | seed 首屏与失败回退 |
-| 封面 | API `coverPath`（`/media/covers/...`） | `web/public/covers/` 或 API |
-| 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie | 同左 |
-| 追番状态 | 登录后 `/api/library`；匿名使用空本地库 | seed 追番/进度 |
-| 播放 | 登录后只播放 `/api/playback` 返回的 HLS/直连；未登录显示登录提示 | 未就绪回退 Big Buck Bunny |
-| 放映室 | 登录后使用 Socket.IO 实时同步；首页不展示示例房间，房间内播放真实 API 片源 | BroadcastChannel 本地演示、seed 房间与示例片源 |
-| 任务队列 | ADMIN 登录后从 `/api/admin` 读取 | 匿名/成员使用 mock 队列 |
-| 可观测性 | `/manage` 显示 worker 心跳、队列计数、DB/Redis 延迟、超时和卡住任务 | 同左 |
-| 评论/弹幕 | 评论未接入；生产不显示弹幕入口 | mock 评论与本地弹幕 |
+| 能力        | 默认（生产）                                                               | 演示模式                                       |
+| ----------- | -------------------------------------------------------------------------- | ---------------------------------------------- |
+| 番剧数据    | `/api/anime`；失败时目录为空并提示                                         | seed 首屏与失败回退                            |
+| 封面        | API `coverPath`（`/media/covers/...`）                                     | `web/public/covers/` 或 API                    |
+| 登录 / 会话 | `/login` 调用真实 API，HttpOnly Cookie                                     | 同左                                           |
+| 追番状态    | 登录后 `/api/library`；匿名使用空本地库                                    | seed 追番/进度                                 |
+| 播放        | 登录后只播放 `/api/playback` 返回的 HLS/直连；未登录显示登录提示           | 未就绪回退 Big Buck Bunny                      |
+| 放映室      | 登录后使用 Socket.IO 实时同步；首页不展示示例房间，房间内播放真实 API 片源 | BroadcastChannel 本地演示、seed 房间与示例片源 |
+| 任务队列    | ADMIN 登录后从 `/api/admin` 读取                                           | 匿名/成员使用 mock 队列                        |
+| 可观测性    | `/manage` 显示 worker 心跳、队列计数、DB/Redis 延迟、超时和卡住任务        | 同左                                           |
+| 评论/弹幕   | 评论未接入；生产不显示弹幕入口                                             | mock 评论与本地弹幕                            |
 
 - 登录且后端片源就绪时播放 API HLS/直连；匿名时不会播放示例视频。
 - `/manage` 只对管理员开放；API 不可用时显示错误，不显示演示任务/订阅。
@@ -171,18 +171,18 @@ npm run dev:demo
 
 ## 页面地图
 
-| 路由 | 说明 |
-| --- | --- |
-| `/` | 首页 |
-| `/login` | 登录 / 邀请码注册 |
-| `/browse` | 番剧库，支持 `?q=&status=` |
-| `/anime/:slug` | 作品详情 |
-| `/watch/:slug/:ep` | 播放页 |
-| `/rooms` | 放映室列表 / 创建房间 |
-| `/rooms/:id` | 放映室 |
-| `/library` | 我的追番（日历 + 列表） |
-| `/manage` | 磁力、RSS、刮削、任务队列 UI |
-| `*` | 404 |
+| 路由               | 说明                         |
+| ------------------ | ---------------------------- |
+| `/`                | 首页                         |
+| `/login`           | 登录 / 邀请码注册            |
+| `/browse`          | 番剧库，支持 `?q=&status=`   |
+| `/anime/:slug`     | 作品详情                     |
+| `/watch/:slug/:ep` | 播放页                       |
+| `/rooms`           | 放映室列表 / 创建房间        |
+| `/rooms/:id`       | 放映室                       |
+| `/library`         | 我的追番（日历 + 列表）      |
+| `/manage`          | 磁力、RSS、刮削、任务队列 UI |
+| `*`                | 404                          |
 
 ### 试试这些
 
@@ -275,12 +275,12 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 
 ### 上线路线
 
-| 阶段 | 内容 | 状态 |
-| --- | --- | --- |
-| Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出 | 登录、目录、追番、进度 API 与前端接入已实现；Caddy/媒体鉴权/TLS 未验证 |
-| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证 |
-| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步 | 前后端已接入，本地双浏览器验证；多设备实网未验证 |
-| Phase 4 | 备份、监控、缩略图、清理策略 | 未实现（文本字幕已完成） |
+| 阶段    | 内容                                                | 状态                                                                   |
+| ------- | --------------------------------------------------- | ---------------------------------------------------------------------- |
+| Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出      | 登录、目录、追番、进度 API 与前端接入已实现；Caddy/媒体鉴权/TLS 未验证 |
+| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证         |
+| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步        | 前后端已接入，本地双浏览器验证；多设备实网未验证                       |
+| Phase 4 | 备份、监控、缩略图、清理策略                        | 未实现（文本字幕已完成）                                               |
 
 ---
 

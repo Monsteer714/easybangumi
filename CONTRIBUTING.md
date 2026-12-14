@@ -117,15 +117,15 @@ PR 描述使用 [.github/pull_request_template.md](./.github/pull_request_templa
 
 只写“测试通过”不够；请在 PR 中写清命令和结果。
 
-| 改动 | 最低验证 |
-| --- | --- |
-| Server 代码 | `cd server && npm run typecheck && npm test && npm run build` |
-| Web 代码 | `cd web && npm run typecheck && npm test && npm run build` |
-| API 契约 / DTO | `cd server && npm run openapi:check`；`cd web && npm run api:check` |
-| 数据库 schema | `cd server && npx prisma validate`；在空库执行 `npm run prisma:deploy`；确认迁移可重复 |
-| 播放 / 媒体 | 浏览器实际播放；HLS/直连请求返回 200；Range 返回 206 |
-| UI | 桌面 1440、移动 390；检查控制台和资源加载 |
-| 文档 | 链接有效；行为、契约、部署变更同步更新对应文档 |
+| 改动           | 最低验证                                                                               |
+| -------------- | -------------------------------------------------------------------------------------- |
+| Server 代码    | `cd server && npm run typecheck && npm test && npm run build`                          |
+| Web 代码       | `cd web && npm run typecheck && npm test && npm run build`                             |
+| API 契约 / DTO | `cd server && npm run openapi:check`；`cd web && npm run api:check`                    |
+| 数据库 schema  | `cd server && npx prisma validate`；在空库执行 `npm run prisma:deploy`；确认迁移可重复 |
+| 播放 / 媒体    | 浏览器实际播放；HLS/直连请求返回 200；Range 返回 206                                   |
+| UI             | 桌面 1440、移动 390；检查控制台和资源加载                                              |
+| 文档           | 链接有效；行为、契约、部署变更同步更新对应文档                                         |
 
 无法执行的项目请明确写“未验证”，不要用推测代替结果。
 

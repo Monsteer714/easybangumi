@@ -19,6 +19,9 @@ jobs:
     # Keep this name stable: branch protection requires this check.
     # Integration tests run here so the required check covers real PG/Redis.
     name: Server / contract, typecheck, test, build
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -65,7 +68,14 @@ jobs:
       - run: npm run openapi:check
       - run: npm run typecheck
       - run: npm run test:coverage
-      - uses: actions/upload-artifact@v4
+      - uses: codecov/codecov-action@v7
+        with:
+          files: server/coverage/unit/lcov.info
+          flags: server-unit
+          use_oidc: true
+          disable_search: true
+          fail_ci_if_error: false
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: server-coverage-unit
@@ -75,7 +85,14 @@ jobs:
       - run: npm run prisma:deploy
       - run: npm run prisma:diff
       - run: npm run test:integration:coverage
-      - uses: actions/upload-artifact@v4
+      - uses: codecov/codecov-action@v7
+        with:
+          files: server/coverage/integration/lcov.info
+          flags: server-integration
+          use_oidc: true
+          disable_search: true
+          fail_ci_if_error: false
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: server-coverage-integration
@@ -86,6 +103,9 @@ jobs:
 
   web:
     name: Web / generated types, typecheck, build
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -103,7 +123,14 @@ jobs:
       - run: npm run api:check
       - run: npm run typecheck
       - run: npm run test:coverage
-      - uses: actions/upload-artifact@v4
+      - uses: codecov/codecov-action@v7
+        with:
+          files: web/coverage/lcov.info
+          flags: web
+          use_oidc: true
+          disable_search: true
+          fail_ci_if_error: false
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: web-coverage

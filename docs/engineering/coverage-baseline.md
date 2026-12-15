@@ -5,8 +5,9 @@
 > Vitest: `5.1.2`
 
 These are the first measured coverage values for the repository. They are a
-baseline, not a target. Vitest thresholds now guard against regression; merged
-server coverage and Codecov checks are added separately.
+baseline, not a target. Vitest thresholds guard against regression. Codecov
+merges server unit + integration reports and enforces the PR patch check;
+Codecov project/component status checks require Codecov Pro.
 
 ## Scope
 
@@ -122,13 +123,15 @@ PostgreSQL/Redis flows.
 
 ## Next steps
 
-1. Add Codecov flags, components, and project/patch checks in a separate PR.
-2. Keep these numbers stable and compare CI artifacts across changes.
-3. Raise thresholds only through explicit ratchet changes.
-4. Keep server integration report-only until unit + integration merged
-   coverage is available.
-5. Consider merging server unit and integration coverage through Codecov; do
-   not average the two current percentages.
+1. Keep these numbers stable and compare CI artifacts across changes.
+2. Raise thresholds only through explicit ratchet changes.
+3. Keep server integration report-only; Codecov merges it into the server
+   component for visibility.
+4. Codecov enforces the required `codecov/patch` PR check. Project/component
+   status checks are configured but require Codecov Pro; keep Vitest floors as
+   the project/component regression gate unless the plan changes.
+5. Do not average the two current percentages; use the merged Codecov server
+   component when comparing server coverage.
 
 Do not chase 100%. Coverage indicates which code was executed, not whether the
 assertions are meaningful.

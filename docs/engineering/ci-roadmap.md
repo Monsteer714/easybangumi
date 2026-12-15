@@ -55,20 +55,20 @@ Quality
 
 ## 2. P0 · 让 CI 真正成为门槛
 
-| ID   | 内容                    | 验收标准                                                                                                                                                                                                                  | 状态            |
-| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build` 和 `Quality / lint, format`；禁止直接 push `main`；只允许 Squash and merge                             | Done            |
-| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1)  |
-| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done (95 tests) |
-| P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                  | Done            |
-| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 baseline、Vitest floor 与 Codecov project/component/patch 检查                                                                                                              | Done (baseline) |
+| ID   | 内容                    | 验收标准                                                                                                                                                                                                                  | 状态                         |
+| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`、`Quality / lint, format` 和 `codecov/patch`；禁止直接 push `main`；只允许 Squash and merge            | Done                         |
+| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1)               |
+| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done (95 tests)              |
+| P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                  | Done                         |
+| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 baseline、Vitest floor；Codecov 提供 flags/components 数据与必填 `codecov/patch`（project/component status 需 Pro 计划）                                                    | Done (baseline + patch gate) |
 
 ### P0-1 补充
 
 已启用：
 
 - 要求 PR；单人项目 required approvals 为 0
-- required checks：`Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`、`Quality / lint, format`
+- required checks：`Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`、`Quality / lint, format`、`codecov/patch`
 - 分支必须基于最新 `main`
 - 禁止 force push 和删除 `main`
 - 管理员也不能绕过
@@ -128,7 +128,7 @@ CI 新增独立的 `Quality / lint, format` job，根目录 `npm ci --workspaces
 - server 集成：lines 13.17%、branches 4.47%（单独报告，未合并）
 - web：lines 35.14%、branches 35.74%
 
-CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`、`server-coverage-integration`、`web-coverage` artifact。Vitest 提供本地/CI 确定性 floor；Codecov 按 flag 上传并使用 project/component/patch 合并检查，详见 [codecov.md](./codecov.md)。Codecov 状态在真实 PR 验证后再加入 branch protection。
+CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`、`server-coverage-integration`、`web-coverage` artifact。Vitest 提供本地/CI 确定性 floor；Codecov 按 flag 上传并合并 server 组件、提供 components/flags 数据与 PR patch 检查。当前 Codecov Developer 计划不包含 Project Coverage，`codecov/project` 与组件 project status 不会发布；已验证并 required 的只有 `codecov/patch`，项目/核心模块回归继续由 Vitest floor 阻断。详见 [codecov.md](./codecov.md)。
 
 ## 3. P1 · 真实链路和交付物
 

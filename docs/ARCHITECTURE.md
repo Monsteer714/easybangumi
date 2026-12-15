@@ -155,7 +155,7 @@ Hashless RSS/HTTP 任务通过 `easybangumi:<taskId>` tag 认领种子，不会�
 
 | 层         | 技术                              | 版本建议          | 备注                                       |
 | ---------- | --------------------------------- | ----------------- | ------------------------------------------ |
-| Web        | React + Vite + TypeScript         | React 19 / Vite 7 | 当前原型已使用                             |
+| Web        | React + Vite + TypeScript         | React 19 / Vite 8 | 当前原型已使用                             |
 | 路由       | React Router                      | 7                 | SPA 路由                                   |
 | 服务端状态 | TanStack Query                    | 5                 | 缓存、重试、失效                           |
 | 播放       | hls.js                            | 1.6+              | 动态 import，只有播放页加载                |

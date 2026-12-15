@@ -5,3 +5,4 @@ dist
 
 # Agent runtime state
 .agents/state/
+coverage

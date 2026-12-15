@@ -2,7 +2,8 @@ name: easybangumi
 
 x-app: &app
   build:
-    context: .
+    context: ..
+    dockerfile: server/Dockerfile
     target: runtime
   image: easybangumi-server:local
   env_file:

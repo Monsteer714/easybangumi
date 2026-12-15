@@ -67,11 +67,11 @@
 
 ## 快速开始
 
-要求：Node.js **20.19+**（Vite 7 的最低要求；推荐 22 LTS）。
+要求：Node.js **22.22+**（Vitest 5 与 Vite 8 的最低运行时；推荐 Node 22 LTS 或 24 LTS）。
 
 ```bash
+npm ci       # 仓库根目录安装 workspace 依赖
 cd web
-npm install
 npm run dev
 ```
 
@@ -86,12 +86,12 @@ npm run typecheck   # 只做 TypeScript 检查
 
 ### 后端
 
-需要 PostgreSQL 16、Redis 7、Node.js 20.19+；媒体入库还需要 ffmpeg/ffprobe 和 qBittorrent。
+需要 PostgreSQL 16、Redis 7、Node.js 22.22+；媒体入库还需要 ffmpeg/ffprobe 和 qBittorrent。
 
 ```bash
+npm ci                    # 仓库根目录安装 workspace 依赖
 cd server
 cp .env.example .env       # 配置数据库、Redis、管理员密码、媒体目录
-npm install
 npm run prisma:generate
 npm run prisma:deploy
 npm run prisma:seed
@@ -263,7 +263,7 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 
 ## 架构摘要
 
-完整设计、数据模型、API、同步协议与部署方案见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。工程现状、成熟度与缺口矩阵见 **[docs/engineering/gaps.md](docs/engineering/gaps.md)**，CI 优先级路线见 **[docs/engineering/ci-roadmap.md](docs/engineering/ci-roadmap.md)**，贡献流程见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。核心决策：
+完整设计、数据模型、API、同步协议与部署方案见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。工程现状、成熟度与缺口矩阵见 **[docs/engineering/gaps.md](docs/engineering/gaps.md)**，CI 优先级路线见 **[docs/engineering/ci-roadmap.md](docs/engineering/ci-roadmap.md)**，coverage 基线见 **[docs/engineering/coverage-baseline.md](docs/engineering/coverage-baseline.md)**，贡献流程见 **[CONTRIBUTING.md](CONTRIBUTING.md)**。核心决策：
 
 - **模块化单体 + 独立 Worker**：10 个用户不需要微服务；转码/下载不阻塞 API。
 - **React SPA + NestJS(Fastify) + Prisma + PostgreSQL + Redis/BullMQ**。

@@ -9,7 +9,7 @@ catalog is demo data, not a production metadata source.
 
 ## Requirements
 
-- Node.js 20.19+ (the container image uses Node.js 22).
+- Node.js 22.22+ (the container image uses Node.js 22).
 - PostgreSQL 16 and Redis 7 for local development.
 - Docker + Docker Compose for the container workflow.
 - ffmpeg and qBittorrent for media acquisition, transcoding, and cover
@@ -19,12 +19,13 @@ catalog is demo data, not a production metadata source.
 
 ## Local development
 
-Run these commands from `server/`:
+From the repository root, install dependencies; then run the remaining commands from `server/`:
 
 ```sh
+npm ci
+cd server
 cp .env.example .env
 # edit ADMIN_PASSWORD, DATABASE_URL, REDIS_URL, MEDIA_ROOT, and other settings
-npm install
 npm run prisma:generate
 npm run prisma:deploy
 npm run prisma:seed
@@ -208,10 +209,10 @@ database when changing it.
 Build the frontend once so Caddy has a web root:
 
 ```sh
-cd ../web
+cd ..
 npm ci
-npm run build
-cd ../server
+npm run build --workspace=web
+cd server
 ```
 
 Add the Compose-only values to `server/.env`, at minimum:

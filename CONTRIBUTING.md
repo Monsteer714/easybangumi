@@ -12,13 +12,13 @@ EasyBangumi 是一个私人自托管的追番、下载、转码和同步放映�
 
 ## 本地开发
 
-要求 Node.js 20.19+（推荐 22 LTS）和 npm。
+要求 Node.js **22.22+**（推荐 Node 22 LTS 或 24 LTS）和 npm。
 
 ### Web
 
 ```sh
+npm ci          # 仓库根目录安装 workspace 依赖
 cd web
-npm ci
 npm run dev
 ```
 
@@ -36,9 +36,9 @@ npm run api:check   # 修改 API 契约或生成类型后
 ffprobe。只跑单元测试不需要这些服务。
 
 ```sh
+npm ci          # 仓库根目录安装 workspace 依赖
 cd server
 cp .env.example .env
-npm ci
 npm run prisma:generate
 npm run prisma:deploy
 npm run prisma:seed
@@ -119,16 +119,17 @@ PR 描述使用 [.github/pull_request_template.md](./.github/pull_request_templa
 
 只写“测试通过”不够；请在 PR 中写清命令和结果。
 
-| 改动           | 最低验证                                                                               |
-| -------------- | -------------------------------------------------------------------------------------- |
-| Server 代码    | `cd server && npm run typecheck && npm test && npm run build`                          |
-| Web 代码       | `cd web && npm run typecheck && npm test && npm run build`                             |
-| 任意代码改动   | 仓库根目录 `npm run lint && npm run format:check`                                      |
-| API 契约 / DTO | `cd server && npm run openapi:check`；`cd web && npm run api:check`                    |
-| 数据库 schema  | `cd server && npx prisma validate`；在空库执行 `npm run prisma:deploy`；确认迁移可重复 |
-| 播放 / 媒体    | 浏览器实际播放；HLS/直连请求返回 200；Range 返回 206                                   |
-| UI             | 桌面 1440、移动 390；检查控制台和资源加载                                              |
-| 文档           | 链接有效；行为、契约、部署变更同步更新对应文档                                         |
+| 改动           | 最低验证                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| Server 代码    | `cd server && npm run typecheck && npm test && npm run build`                              |
+| Web 代码       | `cd web && npm run typecheck && npm test && npm run build`                                 |
+| 任意代码改动   | 仓库根目录 `npm run lint && npm run format:check`                                          |
+| API 契约 / DTO | `cd server && npm run openapi:check`；`cd web && npm run api:check`                        |
+| 数据库 schema  | `cd server && npm run prisma:validate`；在空库执行 `npm run prisma:deploy`；确认迁移可重复 |
+| 迁移漂移       | `cd server && npm run prisma:diff`                                                         |
+| 播放 / 媒体    | 浏览器实际播放；HLS/直连请求返回 200；Range 返回 206                                       |
+| UI             | 桌面 1440、移动 390；检查控制台和资源加载                                                  |
+| 文档           | 链接有效；行为、契约、部署变更同步更新对应文档                                             |
 
 无法执行的项目请明确写“未验证”，不要用推测代替结果。
 

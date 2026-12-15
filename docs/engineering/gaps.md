@@ -58,7 +58,7 @@
 | 需求与范围       | L2    | L3   | 边界文档清楚，缺少需求到测试的追踪                                                                 |
 | 架构与设计       | L2    | L3   | 架构/解析器/API 文档完整，缺少 ADR 和威胁模型                                                      |
 | 后端代码质量     | L3    | L3   | strict TS、557 单测 + 18 集成测试；ESLint/Prettier 已进 CI                                         |
-| 前端代码质量     | L3    | L3   | 95 个 Vitest 测试；根目录 ESLint（完整 React Hooks recommended）与 Prettier 已进 CI                |
+| 前端代码质量     | L3    | L3   | 95 个 Vitest 测试；根目录 ESLint/Prettier 已进 CI；coverage baseline lines 35.14%                  |
 | 测试体系         | L2    | L3   | 单测/集成/前端组件测试和静态检查已有；E2E、可访问性、coverage 阈值缺失                             |
 | CI/CD            | L2    | L3   | PR/push 有 contract/typecheck/test/integration/build 和 root lint/format；无 Docker/E2E/发布流水线 |
 | 部署             | L1    | L3   | Compose/Caddy 配置存在，完整运行和 TLS 未验证                                                      |

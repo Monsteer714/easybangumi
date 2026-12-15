@@ -24,9 +24,9 @@ See [docs/REQUIREMENTS.md](./docs/REQUIREMENTS.md). Unless the user explicitly c
 
 ## Tech Stack
 
-- Frontend: React 19, Vite 7, TypeScript, React Router 7, hls.js, custom CSS.
+- Frontend: React 19, Vite 8, TypeScript, React Router 7, hls.js, custom CSS.
 - Backend: NestJS 12/Fastify, Prisma 6/PostgreSQL, Redis/BullMQ, Socket.IO, qBittorrent WebAPI, ffmpeg.
-- Node.js 20.19+ and npm; gate tests use Node's built-in test runner.
+- Node.js 22.22+ and npm workspaces; gate tests use Node's built-in test runner.
 
 ## Project Structure
 

@@ -58,15 +58,30 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=server
+        working-directory: .
       - run: npm run prisma:generate
       - run: npm run openapi:check
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-coverage-unit
+          path: server/coverage/unit
+          if-no-files-found: ignore
+          retention-days: 14
       - run: npm run prisma:deploy
-      - run: npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
-      - run: npm run test:integration
+      - run: npm run prisma:diff
+      - run: npm run test:integration:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-coverage-integration
+          path: server/coverage/integration
+          if-no-files-found: ignore
+          retention-days: 14
       - run: npm run build
 
   web:
@@ -82,11 +97,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=web
+        working-directory: .
       - run: npm run api:check
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run test:coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-coverage
+          path: web/coverage
+          if-no-files-found: ignore
+          retention-days: 14
       - run: npm run build
 
   quality:
@@ -100,6 +123,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --workspaces=false
       - run: npm run lint
       - run: npm run format:check

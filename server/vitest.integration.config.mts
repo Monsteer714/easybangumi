@@ -11,5 +11,12 @@ export default defineConfig({
     restoreMocks: true,
     testTimeout: 20_000,
     hookTimeout: 30_000,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/**/*.spec.ts', 'src/**/*.test.ts', 'src/**/*.d.ts'],
+      reporter: ['text', 'json-summary', 'lcov', 'html'],
+      reportsDirectory: './coverage/integration',
+    },
   },
 })

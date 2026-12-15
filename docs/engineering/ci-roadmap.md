@@ -61,7 +61,7 @@ Quality
 | P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1)  |
 | P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done (95 tests) |
 | P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                  | Done            |
-| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；先记录基线，再对核心模块逐步设阈值                                                                                                                                               | Planned         |
+| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 server/web baseline，后续再对核心模块逐步设阈值                                                                                                                             | Done (baseline) |
 
 ### P0-1 补充
 
@@ -119,6 +119,16 @@ CI 新增独立的 `Quality / lint, format` job，根目录 `npm ci --workspaces
 - `HomePage` / `BrowsePage` / `AnimePage` / `LibraryPage` / `LoginPage` / `NotFoundPage`：页面级 smoke
 
 仍未覆盖：`RoomPage` / `RoomsPage` 的 Socket.IO 同步、`VideoPlayer` 的 HLS/字幕/全屏/PiP、视觉回归和 a11y。这些留给 P1-7 / P2-13 / P2-15。
+
+### P0-5 补充
+
+已记录首版 baseline，详见 [coverage-baseline.md](./coverage-baseline.md)：
+
+- server 单测：lines 77.11%、branches 67.32%
+- server 集成：lines 13.17%、branches 4.47%（单独报告，未合并）
+- web：lines 35.14%、branches 35.74%
+
+CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`、`server-coverage-integration`、`web-coverage` artifact；暂不设阈值，后续单独做全局 floor、per-file floor、ratchet 和 diff coverage。
 
 ## 3. P1 · 真实链路和交付物
 

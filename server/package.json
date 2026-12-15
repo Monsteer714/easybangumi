@@ -22,7 +22,9 @@
     "hls:backfill": "tsx scripts/backfill-hls.ts",
     "setup": "npm run prisma:generate && npm run prisma:deploy && npm run prisma:seed",
     "prisma:validate": "prisma validate",
-    "prisma:diff": "prisma migrate diff --from-url \"$DATABASE_URL\" --to-schema-datamodel prisma/schema.prisma --exit-code"
+    "prisma:diff": "prisma migrate diff --from-url \"$DATABASE_URL\" --to-schema-datamodel prisma/schema.prisma --exit-code",
+    "test:coverage": "vitest run --coverage",
+    "test:integration:coverage": "vitest run --config vitest.integration.config.mts --coverage"
   },
   "engines": {
     "node": ">=22.22.3"
@@ -55,6 +57,7 @@
     "@nestjs/cli": "^12.0.0",
     "@nestjs/testing": "^12.6.3",
     "@types/node": "^22.12.0",
+    "@vitest/coverage-v8": "5.1.2",
     "prisma": "6.19.3",
     "socket.io-client": "^4.8.4",
     "tsx": "^4.23.15",

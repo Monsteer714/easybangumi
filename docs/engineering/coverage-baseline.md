@@ -5,7 +5,8 @@
 > Vitest: `5.1.2`
 
 These are the first measured coverage values for the repository. They are a
-baseline, not a target. No CI threshold is enforced yet.
+baseline, not a target. Vitest thresholds now guard against regression; merged
+server coverage and Codecov checks are added separately.
 
 ## Scope
 
@@ -68,6 +69,34 @@ npm run test:coverage
 | Functions  | 32.03%   |
 | Lines      | 35.14%   |
 
+## Enforced thresholds
+
+Server unit (`server/vitest.config.mts`):
+
+- Global: statements 70, branches 65, functions 70, lines 75
+- Per-file:
+  - `src/acquisitions/identify.service.ts`: lines 95, branches 80
+  - `src/acquisitions/release/parser.ts`: lines 85, branches 75
+  - `src/playback/playback.service.ts`: lines 95, branches 85
+  - `src/library/library.service.ts`: lines 100, branches 85
+  - `src/media/subtitles.ts`: lines 95, branches 85
+  - `src/media/probe.ts`: lines 95, branches 80
+  - `src/worker/pipeline.service.ts`: lines 85, branches 75
+
+Web (`web/vitest.config.ts`):
+
+- Global: statements 30, branches 35, functions 30, lines 35
+- Per-file:
+  - `src/pages/BrowsePage.tsx`: lines 95, branches 80
+  - `src/pages/HomePage.tsx`: lines 90, branches 60
+  - `src/pages/LoginPage.tsx`: lines 85, branches 60
+  - `src/pages/WatchPage.tsx`: lines 75, branches 65
+  - `src/pages/AnimePage.tsx`: lines 65, branches 50
+  - `src/pages/LibraryPage.tsx`: lines 75, branches 65
+  - `src/pages/ManagePage.tsx`: lines 50, branches 50
+
+Server integration stays report-only; no separate threshold is enforced.
+
 ## CI artifacts
 
 The existing Server and Web jobs run coverage instead of plain `npm test`:
@@ -93,14 +122,13 @@ PostgreSQL/Redis flows.
 
 ## Next steps
 
-1. Keep these numbers stable and compare CI artifacts across changes.
-2. Set global floors near the baseline after a few stable runs.
-3. Add per-file floors for core modules: release parser, acquisitions,
-   playback, auth, library, and transcode orchestration.
-4. Add ratchet updates only through explicit changes.
-5. Add PR diff coverage after the global baseline is stable.
-6. Consider merging server unit and integration coverage once the report
-   tooling is chosen; do not average the two current percentages.
+1. Add Codecov flags, components, and project/patch checks in a separate PR.
+2. Keep these numbers stable and compare CI artifacts across changes.
+3. Raise thresholds only through explicit ratchet changes.
+4. Keep server integration report-only until unit + integration merged
+   coverage is available.
+5. Consider merging server unit and integration coverage through Codecov; do
+   not average the two current percentages.
 
 Do not chase 100%. Coverage indicates which code was executed, not whether the
 assertions are meaningful.

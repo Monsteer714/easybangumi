@@ -8,7 +8,7 @@
 server 当前有 33 个 spec 文件、532 个测试，全部是单元测试：Prisma 用 fake，Jobs/Redis 用 mock，qBittorrent、ffmpeg、Bangumi、RSS HTTP 也都是 fake。CI 的 `server` job 只执行：
 
 ```text
-npm ci → prisma generate → openapi:check → typecheck → npm test → build
+npm ci --workspace=server → prisma generate → openapi:check → typecheck → npm test → build
 ```
 
 没有 PostgreSQL/Redis service，也没有真实数据库/队列测试。结果是以下行为没有被自动验证：
@@ -67,7 +67,7 @@ sequenceDiagram
     Git->>Runner: 启动 server job
     Runner->>PG: 启动容器 + health check
     Runner->>Redis: 启动容器 + health check
-    Runner->>Runner: npm ci / prisma generate
+    Runner->>Runner: npm ci --workspace=server / prisma generate
     Runner->>Runner: openapi:check / typecheck / npm test
     Runner->>PG: npm run prisma:deploy
     Runner->>PG: prisma migrate diff --exit-code
@@ -89,10 +89,7 @@ CI 约定：
 - 迁移后执行漂移检查：
 
 ```sh
-npx prisma migrate diff \
-  --from-url "$DATABASE_URL" \
-  --to-schema-datamodel prisma/schema.prisma \
-  --exit-code
+npm run prisma:diff
 ```
 
 返回 0 表示一致；返回 2 表示数据库与 schema 有差异，CI 失败。

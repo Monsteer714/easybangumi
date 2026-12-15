@@ -17,7 +17,7 @@
 
 ```text
 Server
-  npm ci
+  npm ci --workspace=server
   npm run prisma:generate
   npm run openapi:check
   npm run typecheck
@@ -26,14 +26,14 @@ Server
   npm run build
 
 Web
-  npm ci
+  npm ci --workspace=web
   npm run api:check
   npm run typecheck
   npm test                 # 95 个 Vitest 测试
   npm run build
 
 Quality
-  npm ci
+  npm ci --workspaces=false
   npm run lint             # eslint . --max-warnings=0
   npm run format:check     # prettier . --check
 ```
@@ -105,7 +105,7 @@ npm run format        # prettier . --write --cache
 npm run format:check  # prettier . --check
 ```
 
-CI 新增独立的 `Quality / lint, format` job，根目录 `npm ci` 后执行 lint 和 format check；该 check 已加入 branch protection。ESLint 使用完整 `eslint-plugin-react-hooks` v7 recommended，生成物、锁文件和运行时媒体目录均显式忽略。
+CI 新增独立的 `Quality / lint, format` job，根目录 `npm ci --workspaces=false` 后执行 lint 和 format check；该 check 已加入 branch protection。ESLint 使用完整 `eslint-plugin-react-hooks` v7 recommended，生成物、锁文件和运行时媒体目录均显式忽略。
 
 ### P0-3 补充
 

@@ -58,14 +58,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=server
+        working-directory: .
       - run: npm run prisma:generate
       - run: npm run openapi:check
       - run: npm run typecheck
       - run: npm test
       - run: npm run prisma:deploy
-      - run: npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+      - run: npm run prisma:diff
       - run: npm run test:integration
       - run: npm run build
 
@@ -82,8 +83,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=web
+        working-directory: .
       - run: npm run api:check
       - run: npm run typecheck
       - run: npm test
@@ -100,6 +102,6 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - run: npm ci --workspaces=false
       - run: npm run lint
       - run: npm run format:check

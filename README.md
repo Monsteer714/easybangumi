@@ -67,11 +67,11 @@
 
 ## 快速开始
 
-要求：Node.js **20.19+**（Vite 7 的最低要求；推荐 22 LTS）。
+要求：Node.js **22.22+**（Vitest 5 与 Vite 8 的最低运行时；推荐 Node 22 LTS 或 24 LTS）。
 
 ```bash
+npm ci       # 仓库根目录安装 workspace 依赖
 cd web
-npm install
 npm run dev
 ```
 
@@ -86,12 +86,12 @@ npm run typecheck   # 只做 TypeScript 检查
 
 ### 后端
 
-需要 PostgreSQL 16、Redis 7、Node.js 20.19+；媒体入库还需要 ffmpeg/ffprobe 和 qBittorrent。
+需要 PostgreSQL 16、Redis 7、Node.js 22.22+；媒体入库还需要 ffmpeg/ffprobe 和 qBittorrent。
 
 ```bash
+npm ci                    # 仓库根目录安装 workspace 依赖
 cd server
 cp .env.example .env       # 配置数据库、Redis、管理员密码、媒体目录
-npm install
 npm run prisma:generate
 npm run prisma:deploy
 npm run prisma:seed

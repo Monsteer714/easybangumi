@@ -51,7 +51,7 @@ Quality
 关键限制：
 
 - 前端测试覆盖数据映射、Context、播放页和主要页面，但不覆盖真实浏览器媒体、Socket.IO 和 E2E。
-- 没有 coverage、E2E、Docker、安全扫描和发布流水线；ESLint 暂未启用类型感知规则。
+- 没有 E2E、Docker、安全扫描和发布流水线；ESLint 暂未启用类型感知规则。
 
 ## 2. P0 · 让 CI 真正成为门槛
 
@@ -61,7 +61,7 @@ Quality
 | P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1)  |
 | P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done (95 tests) |
 | P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                  | Done            |
-| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 server/web baseline，后续再对核心模块逐步设阈值                                                                                                                             | Done (baseline) |
+| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 baseline、Vitest floor 与 Codecov project/component/patch 检查                                                                                                              | Done (baseline) |
 
 ### P0-1 补充
 
@@ -128,7 +128,7 @@ CI 新增独立的 `Quality / lint, format` job，根目录 `npm ci --workspaces
 - server 集成：lines 13.17%、branches 4.47%（单独报告，未合并）
 - web：lines 35.14%、branches 35.74%
 
-CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`、`server-coverage-integration`、`web-coverage` artifact；暂不设阈值，后续单独做全局 floor、per-file floor、ratchet 和 diff coverage。
+CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`、`server-coverage-integration`、`web-coverage` artifact。Vitest 提供本地/CI 确定性 floor；Codecov 按 flag 上传并使用 project/component/patch 合并检查，详见 [codecov.md](./codecov.md)。Codecov 状态在真实 PR 验证后再加入 branch protection。
 
 ## 3. P1 · 真实链路和交付物
 

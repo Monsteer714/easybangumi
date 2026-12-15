@@ -22,5 +22,9 @@
     "prettier": "3.10.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0"
-  }
+  },
+  "workspaces": [
+    "server",
+    "web"
+  ]
 }

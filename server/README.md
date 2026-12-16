@@ -4,11 +4,14 @@ NestJS API and BullMQ worker for EasyBangumi, with PostgreSQL, Redis,
 qBittorrent, and a Caddy web edge image. Core API, worker, database, Redis,
 Socket.IO, and HLS paths are implemented; live qBittorrent/Bangumi behavior,
 GHCR image publishing, production TLS, and target-host deployment still need
-verification. Local three-image builds and the local Compose loopback HTTP
-smoke are verified. See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)
-for the design and [`../docs/engineering/docker.md`](../docs/engineering/docker.md)
-for the container distribution contract. The seed catalog is demo data, not a
-production metadata source.
+verification. Local three-image builds, the previous loopback HTTP Compose smoke,
+and the new local-mode Compose config contract are verified; the full local-mode
+runtime smoke (one-command migration + `admin/admin`) runs once the local auth
+implementation is integrated. See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)
+for the design, [`../docs/engineering/docker.md`](../docs/engineering/docker.md)
+for the container distribution contract, and
+[`../docs/engineering/local-mode.md`](../docs/engineering/local-mode.md) for
+local mode. The seed catalog is demo data, not a production metadata source.
 
 ## Requirements
 
@@ -36,7 +39,8 @@ npm run dev
 ```
 
 `npm run setup` runs generate, deploy, and seed in one step once the database is
-reachable.
+reachable. For the Docker one-command local distribution (no `.env`, fixed
+`admin/admin` local login), see [Docker Compose](#docker-compose) below.
 
 The API listens on `PORT` (3000 by default) with the global `/api` prefix and
 serves `MEDIA_ROOT` at `/media`. The worker is a separate process:
@@ -115,40 +119,42 @@ start against an unmigrated database.
 
 ## Environment
 
-`.env.example` contains the shared development defaults. Compose also reads
-these values from `.env`:
+`.env.example` contains the shared development defaults. Host development and
+the production overlay read these values from `.env` or the environment; local
+Compose treats `.env` as optional and supplies local-only defaults:
 
-| Variable                                            | Purpose                                                                                                                                                                                                                                                                                                                           |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `APP_MODE`                                          | `production` (default) or `local`. Local enables fixed `admin/admin` login, disables register/invite creation/password change APIs, and requires `NODE_ENV` not `production` plus `COOKIE_SECURE=false`; production keeps normal invite/admin auth. See [`../docs/engineering/local-mode.md`](../docs/engineering/local-mode.md). |
-| `DATABASE_URL`                                      | PostgreSQL connection string for local runs. Compose replaces the host with `postgres`.                                                                                                                                                                                                                                           |
-| `REDIS_URL`                                         | Redis connection string. Compose replaces the host with `redis`.                                                                                                                                                                                                                                                                  |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME`    | Seeded admin account.                                                                                                                                                                                                                                                                                                             |
-| `MEDIA_ROOT`                                        | Media root; defaults to `./storage` relative to the process working directory. Compose uses `/srv/media`.                                                                                                                                                                                                                         |
-| `DOWNLOAD_ROOT`                                     | Completed download root for the worker. Compose uses the shared `/downloads` volume.                                                                                                                                                                                                                                              |
-| `WEB_ORIGIN`                                        | Allowed browser origins; comma-separated when more than one origin is used (for example a local dev URL and a tunnel URL).                                                                                                                                                                                                        |
-| `TRUST_PROXY`                                       | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers.                                                                                                                      |
-| `COOKIE_SECURE`                                     | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`.                                                                                                                                                                  |
-| `QBITTORRENT_*`                                     | qBittorrent WebAPI URL and credentials.                                                                                                                                                                                                                                                                                           |
-| `ACQUISITION_CONCURRENCY`                           | Concurrent “add torrent” jobs; default `3`. This does not limit active downloads; qBittorrent's `max_active_downloads` owns download concurrency.                                                                                                                                                                                 |
-| `DOWNLOAD_NO_SEED_MS`                               | How long a below-5% torrent may have no seeds before it is marked `STALLED`; default `1800000` (30 minutes).                                                                                                                                                                                                                      |
-| `DOWNLOAD_STALL_MS`                                 | How long a below-5% torrent may make no progress before it is marked `STALLED`; default `3600000` (60 minutes).                                                                                                                                                                                                                   |
-| `DOWNLOAD_STALL_MIN_PROGRESS`                       | Progress percentage at or above which a torrent is never auto-failed for stalling; default `5`.                                                                                                                                                                                                                                   |
-| `DOWNLOAD_MAX_MS`                                   | Hard download deadline excluding paused time; default `86400000` (24 hours).                                                                                                                                                                                                                                                      |
-| `TRANSCODE_CONCURRENCY`                             | Concurrent ffmpeg jobs; default `1`.                                                                                                                                                                                                                                                                                              |
-| `BANGUMI_TIMEOUT_MS`                                | Bangumi request timeout; default `120000`, max `300000`.                                                                                                                                                                                                                                                                          |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. `POSTGRES_PASSWORD` is required by `docker-compose.yml`; add it to `.env`.                                                                                                                                                                                                                          |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME`    | Explicit admin credentials for `prisma:bootstrap-admin` (the Compose `tools` command). `ADMIN_PASSWORD` must be 8–128 characters.                                                                                                                                                                                                 |
-| `APP_DOMAIN`                                        | Caddy site address. Local Compose defaults to `:80` (plain HTTP); the production overlay requires an HTTPS hostname for automatic TLS.                                                                                                                                                                                            |
-| `API_PORT`                                          | Loopback host port for the API in local Compose; defaults to `3000`.                                                                                                                                                                                                                                                              |
-| `WEB_BIND`, `WEB_PORT`                              | Host bind address and port for the web edge in local Compose; default to loopback `127.0.0.1:8080`.                                                                                                                                                                                                                               |
-| `EASYBANGUMI_VERSION`                               | Image tag for all three Compose images; defaults to `latest` for local/CI development. Release artifacts should pin a concrete version.                                                                                                                                                                                           |
-| `PUID`, `PGID`, `TZ`                                | qBittorrent file ownership and timezone. Defaults are `1000`, `1000`, and `UTC`.                                                                                                                                                                                                                                                  |
-| `SEED_DEMO_MEMBER`                                  | Development-only opt-in for a `guest` member.                                                                                                                                                                                                                                                                                     |
-| `SEED_DEMO_PASSWORD`                                | Optional password for that guest; defaults to `guest123`.                                                                                                                                                                                                                                                                         |
+| Variable                                            | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APP_MODE`                                          | `local` or `production` (default `production`). `local` requires `NODE_ENV!=production` and `COOKIE_SECURE=false`, accepts fixed `admin/admin`, and disables registration/invites/change-password; `production` keeps the existing auth rules. Compose local service environments force `local`; the production overlay forces `production`. Host `npm run dev` defaults to `production` unless you set `APP_MODE=local`. |
+| `DATABASE_URL`                                      | PostgreSQL connection string for local runs. Compose replaces the host with `postgres`.                                                                                                                                                                                                                                                                                                                                   |
+| `REDIS_URL`                                         | Redis connection string. Compose replaces the host with `redis`.                                                                                                                                                                                                                                                                                                                                                          |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME`    | Seed/bootstrap admin account. Host development and production bootstrap require an explicit `ADMIN_PASSWORD` (8–128 characters); the production Compose `tools` command also requires it via the overlay. Local Docker mode does not need it because local mode ensures fixed `admin/admin`.                                                                                                                              |
+| `MEDIA_ROOT`                                        | Media root; defaults to `./storage` relative to the process working directory. Compose uses `/srv/media`.                                                                                                                                                                                                                                                                                                                 |
+| `DOWNLOAD_ROOT`                                     | Completed download root for the worker. Compose uses the shared `/downloads` volume.                                                                                                                                                                                                                                                                                                                                      |
+| `WEB_ORIGIN`                                        | Allowed browser origins; comma-separated when more than one origin is used (for example a local dev URL and a tunnel URL).                                                                                                                                                                                                                                                                                                |
+| `TRUST_PROXY`                                       | Peers allowed to set `X-Forwarded-For`: `loopback` (default), `false`, or explicit IP/CIDR entries such as `10.0.0.5` or `172.18.0.0/16`. `true` is rejected because it trusts arbitrary forwarding headers.                                                                                                                                                                                                              |
+| `COOKIE_SECURE`                                     | Send the session cookie only over HTTPS. Must be `true` when `NODE_ENV=production`, otherwise the process refuses to start; development/test default to `false`.                                                                                                                                                                                                                                                          |
+| `QBITTORRENT_*`                                     | qBittorrent WebAPI URL and credentials.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ACQUISITION_CONCURRENCY`                           | Concurrent “add torrent” jobs; default `3`. This does not limit active downloads; qBittorrent's `max_active_downloads` owns download concurrency.                                                                                                                                                                                                                                                                         |
+| `DOWNLOAD_NO_SEED_MS`                               | How long a below-5% torrent may have no seeds before it is marked `STALLED`; default `1800000` (30 minutes).                                                                                                                                                                                                                                                                                                              |
+| `DOWNLOAD_STALL_MS`                                 | How long a below-5% torrent may make no progress before it is marked `STALLED`; default `3600000` (60 minutes).                                                                                                                                                                                                                                                                                                           |
+| `DOWNLOAD_STALL_MIN_PROGRESS`                       | Progress percentage at or above which a torrent is never auto-failed for stalling; default `5`.                                                                                                                                                                                                                                                                                                                           |
+| `DOWNLOAD_MAX_MS`                                   | Hard download deadline excluding paused time; default `86400000` (24 hours).                                                                                                                                                                                                                                                                                                                                              |
+| `TRANSCODE_CONCURRENCY`                             | Concurrent ffmpeg jobs; default `1`.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `BANGUMI_TIMEOUT_MS`                                | Bangumi request timeout; default `120000`, max `300000`.                                                                                                                                                                                                                                                                                                                                                                  |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. Local Compose uses internal-only defaults (`easybangumi` / `easybangumi-local-only`) so no `.env` is required; the production overlay requires an explicit strong `POSTGRES_PASSWORD`.                                                                                                                                                                                                      |
+| `APP_DOMAIN`                                        | Caddy site address. Local Compose defaults to `:80` (plain HTTP); the production overlay requires an explicit HTTPS hostname for automatic TLS.                                                                                                                                                                                                                                                                           |
+| `API_PORT`                                          | Loopback host port for the API in local Compose; defaults to `3000`.                                                                                                                                                                                                                                                                                                                                                      |
+| `WEB_BIND`, `WEB_PORT`                              | Host bind address and port for the web edge in local Compose; default to loopback `127.0.0.1:8080`.                                                                                                                                                                                                                                                                                                                       |
+| `EASYBANGUMI_VERSION`                               | Image tag for all three Compose images; defaults to `latest` for local/CI development. Release artifacts should pin a concrete version.                                                                                                                                                                                                                                                                                   |
+| `PUID`, `PGID`, `TZ`                                | qBittorrent file ownership and timezone. Defaults are `1000`, `1000`, and `UTC`.                                                                                                                                                                                                                                                                                                                                          |
+| `SEED_DEMO_MEMBER`                                  | Development-only opt-in for a `guest` member.                                                                                                                                                                                                                                                                                                                                                                             |
+| `SEED_DEMO_PASSWORD`                                | Optional password for that guest; defaults to `guest123`.                                                                                                                                                                                                                                                                                                                                                                 |
 
-Do not commit `.env`. Use a URL-safe database password because it is embedded in
-`DATABASE_URL`, or URL-encode reserved characters.
+Do not commit `.env`. It is optional for local Compose (local startup needs no
+`.env` file) and used for host overrides or the production overlay. Use a
+URL-safe database password because it is embedded in `DATABASE_URL`, or
+URL-encode reserved characters.
 
 ## Local mode
 
@@ -233,7 +239,7 @@ concise result, and disconnects Prisma; failures exit non-zero.
 
 ## Docker Compose
 
-The repository defines three images from the same source and a two-file Compose contract; details are in [`../docs/engineering/docker.md`](../docs/engineering/docker.md):
+The repository defines three images from the same source and a three-file Compose contract; details are in [`../docs/engineering/docker.md`](../docs/engineering/docker.md) and [`../docs/engineering/local-mode.md`](../docs/engineering/local-mode.md):
 
 - `ghcr.io/monsteer714/easybangumi-server` (`runtime` target): Node 22 alpine with openssl/tini/ffmpeg, production-only server dependencies, generated Prisma Client, `dist`, non-root `node`, and an `/api/health` healthcheck. It runs the API (`node dist/main.js`) and worker (`node dist/worker.js`).
 - `ghcr.io/monsteer714/easybangumi-tools` (`tools` target): full server dependencies with Prisma CLI/tsx, schema, migrations, and admin bootstrap; no demo catalog, covers, or seed data.
@@ -241,18 +247,7 @@ The repository defines three images from the same source and a two-file Compose 
 
 GHCR publishing/tagging is not yet part of this repository, so no remote images are published yet. `server/docker-compose.yml` references those GHCR names with `EASYBANGUMI_VERSION` (default `latest`); release artifacts should pin one concrete version for all three images, while local/CI validation builds temporary tags such as `ci`.
 
-Add explicit database and admin values to `server/.env`, at minimum:
-
-```dotenv
-POSTGRES_DB=easybangumi
-POSTGRES_USER=easybangumi
-POSTGRES_PASSWORD=replace-with-a-url-safe-password
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=replace-with-a-strong-admin-password
-APP_DOMAIN=:80
-```
-
-Local Compose sets `NODE_ENV=development` and `COOKIE_SECURE=false` only for loopback HTTP; the production overlay forces production values below.
+### Local one-command distribution
 
 Build the three images with a temporary tag (or use a pinned published version when available):
 
@@ -263,26 +258,43 @@ docker build -f server/Dockerfile --target tools -t ghcr.io/monsteer714/easybang
 docker build -f web/Dockerfile -t ghcr.io/monsteer714/easybangumi-web:ci .
 ```
 
-Start dependencies, apply migrations and bootstrap the admin with the one-off `tools` profile, then start the default services:
+Start the local stack without creating `.env` or configuring `ADMIN_USERNAME`/`ADMIN_PASSWORD`:
 
 ```sh
 cd server
-EASYBANGUMI_VERSION=ci docker compose --profile tools run --rm tools
 EASYBANGUMI_VERSION=ci docker compose up -d
 ```
 
-`tools` runs `npx prisma migrate deploy && npx tsx prisma/bootstrap-admin.ts` with no host volumes. It does not seed a demo catalog or covers; the first deployment starts with an empty catalog, and entries/covers come from the normal import flows. Repository development seed remains `npm run prisma:seed` on a host checkout.
+Open `http://127.0.0.1:8080` and log in with the fixed local credentials `admin` / `admin`. Local Compose sets `APP_MODE=local`, `NODE_ENV=development`, and `COOKIE_SECURE=false`; local mode requires `NODE_ENV!=production` and `COOKIE_SECURE=false`, uses a normal HttpOnly session cookie, and rejects registration, invite creation, and change-password with 403. The API ensures the real local admin user on startup (even if the database previously had another password); existing non-admin users are kept. `GET /api/auth/config` returns `{ mode: "local", registrationEnabled: false, inviteCreationEnabled: false, passwordChangeEnabled: false }`. Public multi-tenant support is not implemented and remains future work.
 
-Local Compose is image-only: no `build:`, no host source/`web/dist`/Caddyfile mounts, and no demo data/covers. `web` is a default service and publishes only `${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80` (default `http://127.0.0.1:8080`). The API publishes only `127.0.0.1:${API_PORT:-3000}:3000`. PostgreSQL, Redis, and qBittorrent stay on the internal Docker network with no host ports. qBittorrent's temporary WebUI password is printed in its container logs. During initial setup, use a temporary loopback-only port mapping in an untracked override file, then remove it; never publish the WebUI on a public interface. Set `QBITTORRENT_USERNAME` and `QBITTORRENT_PASSWORD` in `.env` to match its WebUI credentials.
+- `docker-compose.yml` is image-only: no `build:`, no host source/`web/dist`/Caddyfile mounts, and no demo data/covers. Its optional `.env` (`required: false`) and internal-only defaults (`easybangumi-local-only` database password) mean a fresh checkout starts with no `.env` editing. Production never uses those defaults because `docker-compose.prod.yml` requires explicit values.
+- The default one-shot `init` service runs only `npx prisma migrate deploy` (no admin bootstrap). `api` and `worker` wait for `init` to complete successfully plus PostgreSQL/Redis health; `web` waits for `api` health. `tools` stays behind `--profile tools` and is not needed locally; it remains the explicit production migrate + admin bootstrap command.
+- `web` publishes only `${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80` (default `http://127.0.0.1:8080`), and the API publishes only `127.0.0.1:${API_PORT:-3000}:3000`. PostgreSQL, Redis, and qBittorrent stay on the internal Docker network with no host ports. Fixed local `admin/admin` and local database defaults are only safe for loopback/trusted private networks; do not expose local mode publicly. qBittorrent's temporary WebUI password is printed in its container logs; set `QBITTORRENT_USERNAME` and `QBITTORRENT_PASSWORD` in optional `.env` to match. During initial setup, use a temporary loopback-only port mapping in an untracked override file, then remove it; never publish the WebUI on a public interface.
+- First start leaves the catalog empty; no seed JSON, demo catalog, or covers are copied. Repository development seed remains `npm run prisma:seed` on a host checkout. Host `npm run dev` still defaults to `APP_MODE=production` (normal admin/invite semantics) unless `APP_MODE=local` is set explicitly.
 
-For the production TLS/secure overlay, set a real HTTPS hostname and explicit strong credentials in `server/.env` (`APP_DOMAIN`, `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, ...), then run:
+For a source checkout, add the build-only override without changing service topology:
+
+```sh
+# from the repository root
+docker compose -f server/docker-compose.yml -f server/docker-compose.build.yml up -d --build
+
+# equivalent from server/
+cd server
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+`docker-compose.build.yml` uses the repository root as build context: api/worker build `server/Dockerfile` target `runtime`, init/tools build target `tools`, and web builds `web/Dockerfile`. The base distribution file remains image-only.
+
+### Production overlay
+
+Set explicit strong credentials in `server/.env` or the process environment (never commit `.env`): `APP_DOMAIN` (real HTTPS hostname), `POSTGRES_PASSWORD`, and `ADMIN_PASSWORD` (8–128 characters). The overlay requires these with `${VAR:?}`, then run:
 
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile tools run --rm tools
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-The overlay sets `NODE_ENV=production` and `COOKIE_SECURE=true` for api/worker/tools (the API refuses to start without secure cookies), requires `APP_DOMAIN`, and overrides the web ports to publish 80/443 (`!override`) for Caddy TLS. TLS issuance, `forward_auth` media auth, and target-host deployment remain unverified in this repository. The repository does not provide a development Compose file; use host `npm run dev` for development.
+The overlay sets `APP_MODE=production`, `NODE_ENV=production`, and `COOKIE_SECURE=true` for api/worker/init/tools (the API refuses production without secure cookies), and overrides web ports to publish 80/443 (`!override`) for Caddy TLS. Its `init` service is a no-op that exits 0, keeping api/worker's `service_completed_successfully` dependency valid without auto-running production migrations; production migrations and admin bootstrap happen only through the explicit `tools` profile command (`npx prisma migrate deploy && npx tsx prisma/bootstrap-admin.ts`). The `tools` image has no host volumes and does not seed demo catalog/covers. TLS issuance, `forward_auth` media auth, and target-host deployment remain unverified in this repository. The repository does not provide a development Compose file; use host `npm run dev` for development.
 
 Compose volumes are `pg_data`, `redis_data`, `media`, `downloads`, `qbittorrent_config`, `caddy_data`, and `caddy_config`. Back up the database and media separately; media is intentionally not part of any image.
 
@@ -345,4 +357,4 @@ measured before increasing concurrency.
 - `guest` is a development convenience and is rejected in production.
 - No demo users, libraries, progress, rooms, or download tasks are fabricated
   beyond the optional guest account.
-- The Docker files define the local distribution shape and production overlay. The local loopback HTTP smoke is verified; they are not a substitute for running migrations on a target host, checking logs, testing recovery, or configuring TLS/access control and `forward_auth` for production.
+- The Docker files define the local distribution shape, local-mode one-command flow, build override, and production overlay. The previous local loopback HTTP smoke and the new Compose config contracts are verified; the full local-mode runtime smoke runs after the local auth implementation is integrated; they are not a substitute for running migrations on a target host, checking logs, testing recovery, or configuring TLS/access control and `forward_auth` for production.

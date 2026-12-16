@@ -2,13 +2,17 @@ name: easybangumi
 
 x-app: &app
   image: ghcr.io/monsteer714/easybangumi-server:${EASYBANGUMI_VERSION:-latest}
+  # Local startup works without a server/.env file. Production values are
+  # required explicitly by docker-compose.prod.yml.
   env_file:
-    - .env
+    - path: .env
+      required: false
   environment: &app-environment
+    APP_MODE: local
     NODE_ENV: development
     COOKIE_SECURE: 'false'
     NODE_USE_ENV_PROXY: '1'
-    DATABASE_URL: postgresql://${POSTGRES_USER:-easybangumi}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in server/.env}@postgres:5432/${POSTGRES_DB:-easybangumi}?schema=public
+    DATABASE_URL: postgresql://${POSTGRES_USER:-easybangumi}:${POSTGRES_PASSWORD:-easybangumi-local-only}@postgres:5432/${POSTGRES_DB:-easybangumi}?schema=public
     REDIS_URL: redis://redis:6379
     MEDIA_ROOT: /srv/media
     DOWNLOAD_ROOT: /downloads
@@ -21,7 +25,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-easybangumi}
       POSTGRES_USER: ${POSTGRES_USER:-easybangumi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in server/.env}
+      # Loopback/internal-only default for local one-command startup. The
+      # production overlay replaces this with a required explicit value.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-easybangumi-local-only}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -43,6 +49,21 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Local one-command migration one-shot. It only runs `prisma migrate deploy`;
+  # local API mode ensures the fixed admin/admin account on startup. The
+  # production overlay overrides this service to a no-op so production
+  # migrations and admin bootstrap stay explicit via the tools profile.
+  init:
+    <<: *app
+    image: ghcr.io/monsteer714/easybangumi-tools:${EASYBANGUMI_VERSION:-latest}
+    command: ['sh', '-c', 'npx prisma migrate deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    healthcheck:
+      disable: true
+
   api:
     <<: *app
     command: ['node', 'dist/main.js']
@@ -55,6 +76,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      init:
+        condition: service_completed_successfully
     healthcheck:
       test:
         ['CMD-SHELL', 'wget -qO- "http://127.0.0.1:$${PORT:-3000}/api/health" >/dev/null || exit 1']
@@ -74,6 +97,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      init:
+        condition: service_completed_successfully
     healthcheck:
       disable: true
 
@@ -89,8 +114,8 @@ services:
       - downloads:/downloads
     restart: unless-stopped
 
-  # One-off migration + idempotent admin bootstrap. The tools image contains no
-  # demo catalog, covers, or seed data.
+  # Explicit production migration + idempotent admin bootstrap. Never starts
+  # by default. The tools image contains no demo catalog, covers, or seed data.
   tools:
     <<: *app
     image: ghcr.io/monsteer714/easybangumi-tools:${EASYBANGUMI_VERSION:-latest}

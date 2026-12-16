@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；三镜像构建、本地分发 Compose loopback HTTP smoke 与 Docker CI required check 已验证；GHCR 发布流水线、Caddy/TLS、`forward_auth` 媒体鉴权、批量聚合 RSS 和生产部署尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；三镜像构建、本地分发 Compose（含无需 `.env` 的本地模式一键启动、固定 `admin/admin` 与源码 build override）、loopback HTTP smoke 与 Docker CI required check 已实现；本地模式完整运行 smoke 已在本地整合认证实现后通过；GHCR 发布流水线、Caddy/TLS、`forward_auth` 媒体鉴权、批量聚合 RSS 和生产部署尚未验证。
 
 ---
 
@@ -268,6 +268,7 @@ server/src/worker.ts      独立 Worker 入口
 - 角色只有两种：`admin` / `member`。管理员可入库、删库、管理邀请码；成员只能看和同步。
 - 因为前后端同源，CSRF 风险低；所有写操作仍校验 `Origin`，并加 `SameSite=Lax`。
 - 如果站点不公开：优先放到 **Tailscale** 或 **Cloudflare Access** 后面，多一层设备/邮箱认证。
+- 以上为默认 `APP_MODE=production` 的认证行为。`APP_MODE=local`（必须 `NODE_ENV != production` 且 `COOKIE_SECURE=false`）仅用于本地/私有网络：接受固定 `admin/admin`、由 API 启动时确保真实管理员用户（Argon2 哈希，正常 HttpOnly Session），禁用注册/创建邀请码/修改密码（403），并公开 `GET /api/auth/config` 返回 `{ mode, registrationEnabled, inviteCreationEnabled, passwordChangeEnabled }`（local 全 false，production 全 true）。生产认证与邀请制不变；细节与安全警告见 [engineering/local-mode.md](./engineering/local-mode.md)。
 
 ### 6.3 数据模型
 
@@ -430,48 +431,48 @@ model RoomMessage {
 
 ### 6.4 API 设计（REST）
 
-| 方法   | 路径                                         | 说明                                                                                 |
-| ------ | -------------------------------------------- | ------------------------------------------------------------------------------------ |
-| POST   | `/api/auth/login`                            | 用户名/密码登录                                                                      |
-| POST   | `/api/auth/logout`                           | 注销                                                                                 |
-| GET    | `/api/auth/me`                               | 当前用户                                                                             |
-| GET    | `/api/auth/verify`                           | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用    |
-| GET    | `/api/auth/config`                           | 公开能力标志：`mode/registrationEnabled/inviteCreationEnabled/passwordChangeEnabled` |
-| POST   | `/api/auth/register`                         | 邀请码注册（local 模式返回 403）                                                     |
-| POST   | `/api/auth/invites`                          | 管理员生成邀请码（local 模式返回 403）                                               |
-| POST   | `/api/auth/change-password`                  | 修改当前用户密码（local 模式返回 403）                                               |
-| GET    | `/api/anime`                                 | `q / genre / status / sort / page / pageSize`                                        |
-| GET    | `/api/anime/:slug`                           | 详情 + 分集                                                                          |
-| GET    | `/api/anime/:slug/episodes`                  | 分集列表                                                                             |
-| GET    | `/api/anime/calendar`                        | 本周放送日历                                                                         |
-| GET    | `/api/playback/episodes/:episodeId`          | 按分集 ID 取播放源                                                                   |
-| GET    | `/api/playback/anime/:slug/episodes/:number` | 按番剧 slug + 集数取播放源                                                           |
-| GET    | `/api/library`                               | 当前用户追番，含每个番剧的 `latestProgress`                                          |
-| PUT    | `/api/library/:animeId`                      | 修改状态                                                                             |
-| DELETE | `/api/library/:animeId`                      | 取消追番                                                                             |
-| GET    | `/api/library/continue`                      | 继续观看列表                                                                         |
-| GET    | `/api/library/stats`                         | 追番与观看统计                                                                       |
-| PUT    | `/api/progress/:episodeId`                   | `{ positionSec, durationSec, completed?, clientUpdatedAt? }`                         |
-| POST   | `/api/rooms`                                 | 创建房间                                                                             |
-| GET    | `/api/rooms`                                 | 公开房间列表                                                                         |
-| GET    | `/api/rooms/:id`                             | 房间快照                                                                             |
-| POST   | `/api/rooms/:id/join`                        | 邀请码加入                                                                           |
-| GET    | `/api/rooms/:id/messages`                    | 最近 50 条聊天                                                                       |
-| POST   | `/api/rooms/:id/messages`                    | 发送聊天                                                                             |
-| POST   | `/api/admin/acquisitions`                    | 磁力 / RSS 入库                                                                      |
-| GET    | `/api/admin/tasks`                           | 任务列表（DB 状态 + qB 下载快照/汇总）                                               |
-| POST   | `/api/admin/tasks/batch`                     | 批量 pause/resume/start/retry/delete（最多 100，逐项结果）                           |
-| POST   | `/api/admin/tasks/:id/pause`                 | 暂停 qBittorrent 任务                                                                |
-| POST   | `/api/admin/tasks/:id/resume`                | 继续 qBittorrent 任务                                                                |
-| POST   | `/api/admin/tasks/:id/retry`                 | 重试                                                                                 |
-| DELETE | `/api/admin/tasks/:id`                       | 删除任务并踢出 qBittorrent 队列                                                      |
-| POST   | `/api/admin/tasks/:id/confirm`               | 人工确认匹配                                                                         |
-| GET    | `/api/admin/feeds`                           | RSS 列表                                                                             |
-| POST   | `/api/admin/feeds`                           | 添加订阅                                                                             |
-| PATCH  | `/api/admin/feeds/:id`                       | 修改订阅                                                                             |
-| DELETE | `/api/admin/feeds/:id`                       | 删除订阅                                                                             |
-| POST   | `/api/admin/feeds/sync`                      | 手动同步 RSS                                                                         |
-| GET    | `/api/admin/stats`                           | 任务/订阅统计                                                                        |
+| 方法   | 路径                                         | 说明                                                                                |
+| ------ | -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| POST   | `/api/auth/login`                            | 用户名/密码登录                                                                     |
+| POST   | `/api/auth/logout`                           | 注销                                                                                |
+| GET    | `/api/auth/me`                               | 当前用户                                                                            |
+| GET    | `/api/auth/verify`                           | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用   |
+| GET    | `/api/auth/config`                           | 公开能力开关：`mode` 与注册/邀请码/改密是否启用；local 全 false，production 全 true |
+| POST   | `/api/auth/register`                         | 邀请码注册（local 模式 403）                                                        |
+| POST   | `/api/auth/invites`                          | 管理员生成邀请码（local 模式 403）                                                  |
+| POST   | `/api/auth/change-password`                  | 修改密码（local 模式 403）                                                          |
+| GET    | `/api/anime`                                 | `q / genre / status / sort / page / pageSize`                                       |
+| GET    | `/api/anime/:slug`                           | 详情 + 分集                                                                         |
+| GET    | `/api/anime/:slug/episodes`                  | 分集列表                                                                            |
+| GET    | `/api/anime/calendar`                        | 本周放送日历                                                                        |
+| GET    | `/api/playback/episodes/:episodeId`          | 按分集 ID 取播放源                                                                  |
+| GET    | `/api/playback/anime/:slug/episodes/:number` | 按番剧 slug + 集数取播放源                                                          |
+| GET    | `/api/library`                               | 当前用户追番，含每个番剧的 `latestProgress`                                         |
+| PUT    | `/api/library/:animeId`                      | 修改状态                                                                            |
+| DELETE | `/api/library/:animeId`                      | 取消追番                                                                            |
+| GET    | `/api/library/continue`                      | 继续观看列表                                                                        |
+| GET    | `/api/library/stats`                         | 追番与观看统计                                                                      |
+| PUT    | `/api/progress/:episodeId`                   | `{ positionSec, durationSec, completed?, clientUpdatedAt? }`                        |
+| POST   | `/api/rooms`                                 | 创建房间                                                                            |
+| GET    | `/api/rooms`                                 | 公开房间列表                                                                        |
+| GET    | `/api/rooms/:id`                             | 房间快照                                                                            |
+| POST   | `/api/rooms/:id/join`                        | 邀请码加入                                                                          |
+| GET    | `/api/rooms/:id/messages`                    | 最近 50 条聊天                                                                      |
+| POST   | `/api/rooms/:id/messages`                    | 发送聊天                                                                            |
+| POST   | `/api/admin/acquisitions`                    | 磁力 / RSS 入库                                                                     |
+| GET    | `/api/admin/tasks`                           | 任务列表（DB 状态 + qB 下载快照/汇总）                                              |
+| POST   | `/api/admin/tasks/batch`                     | 批量 pause/resume/start/retry/delete（最多 100，逐项结果）                          |
+| POST   | `/api/admin/tasks/:id/pause`                 | 暂停 qBittorrent 任务                                                               |
+| POST   | `/api/admin/tasks/:id/resume`                | 继续 qBittorrent 任务                                                               |
+| POST   | `/api/admin/tasks/:id/retry`                 | 重试                                                                                |
+| DELETE | `/api/admin/tasks/:id`                       | 删除任务并踢出 qBittorrent 队列                                                     |
+| POST   | `/api/admin/tasks/:id/confirm`               | 人工确认匹配                                                                        |
+| GET    | `/api/admin/feeds`                           | RSS 列表                                                                            |
+| POST   | `/api/admin/feeds`                           | 添加订阅                                                                            |
+| PATCH  | `/api/admin/feeds/:id`                       | 修改订阅                                                                            |
+| DELETE | `/api/admin/feeds/:id`                       | 删除订阅                                                                            |
+| POST   | `/api/admin/feeds/sync`                      | 手动同步 RSS                                                                        |
+| GET    | `/api/admin/stats`                           | 任务/订阅统计                                                                       |
 
 HTTP 契约由 `server/contract/` 生成到 `docs/api/openapi.yaml`，前端类型由
 `web/src/api/schema.d.ts` 生成并经 `web/src/api/types.ts` 复用。`server/` 的
@@ -849,23 +850,25 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 
 ### 12.2 Docker Compose 契约
 
-当前分发冻结为三个同源镜像（`easybangumi-server`、`easybangumi-tools`、`easybangumi-web`）和两个 Compose 文件：
+当前分发冻结为三个同源镜像（`easybangumi-server`、`easybangumi-tools`、`easybangumi-web`）和 Compose 基础/构建 override/生产 overlay 文件：
 
-- `server/docker-compose.yml`：只引用镜像的本地分发；默认启动 web、API、Worker、PostgreSQL、Redis、qBittorrent；web 只绑定回环 `127.0.0.1:${WEB_PORT:-8080}:80`；无宿主机源码、`web/dist`、Caddyfile 或演示数据挂载；本地仅使用 `NODE_ENV=development` 与 `COOKIE_SECURE=false`；`--profile tools` 一次性执行迁移与管理员 bootstrap，不导入演示目录。
-- `server/docker-compose.prod.yml`：叠加覆盖 api/worker/tools 为 `NODE_ENV=production`、`COOKIE_SECURE=true`，要求显式 `APP_DOMAIN`，并用 `!override` 发布 web 的 80/443（含 UDP/QUIC）用于 Caddy TLS。
-- Release 产物必须为三个镜像固定同一个 `EASYBANGUMI_VERSION`；GHCR 发布/版本流水线仍待后续实现。Docker CI 门禁（三镜像构建、local/production Compose 校验与最小本地 smoke）已实现并作为 `Docker / build, compose, smoke` required check。仓库不提供开发用 Compose，主机开发继续使用 `npm run dev`；也不改变认证/注册行为。
+- `server/docker-compose.yml`：只引用镜像的本地分发；默认启动 web、API、Worker、PostgreSQL、Redis、qBittorrent 与一次性 `init`；无 `.env` 也可启动（`env_file` 可选，`APP_MODE=local`、`NODE_ENV=development`、`COOKIE_SECURE=false`，内部数据库默认口令仅用于私有网络）；`init` 默认只运行 `npx prisma migrate deploy`，api/worker 等待其成功完成及 PostgreSQL/Redis 健康，web 等 API 健康；本地 API 确保固定 `admin/admin` 管理员（正常 HttpOnly Session），禁用注册/邀请码/改密；web 只绑定回环 `127.0.0.1:${WEB_PORT:-8080}:80`，API 只绑定 `127.0.0.1:${API_PORT:-3000}:3000`；无宿主机源码、`web/dist`、Caddyfile 或演示数据挂载；`--profile tools` 保留为显式迁移 + 管理员 bootstrap，本地默认流程不需要它。
+- `server/docker-compose.build.yml`：源码 checkout 的构建 override，只添加 `build:`；api/worker 使用 `server/Dockerfile` 的 `runtime`，init/tools 使用 `tools`，web 使用 `web/Dockerfile`；构建上下文为仓库根（项目目录在 `server/`，因此 `context: ..`），基础分发包保持 image-only。源码启动命令：`docker compose -f server/docker-compose.yml -f server/docker-compose.build.yml up -d --build`（仓库根）或 `server/` 内 `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`。
+- `server/docker-compose.prod.yml`：叠加后强制 api/worker/init/tools 为 `APP_MODE=production`、`NODE_ENV=production`、`COOKIE_SECURE=true`；通过 `${VAR:?}` 强制要求显式 `APP_DOMAIN`（真实 HTTPS 主机名）、`POSTGRES_PASSWORD` 与 8–128 位 `ADMIN_PASSWORD`；`init` 覆盖为立即退出 0 的 no-op（不自动迁移生产库，只保持 api/worker 依赖有效），生产先显式运行 `--profile tools run --rm tools` 完成迁移与管理员 bootstrap；web 用 `!override` 发布 80/443（含 UDP/QUIC）用于 Caddy TLS。
+- Release 产物必须为三个镜像固定同一个 `EASYBANGUMI_VERSION`；GHCR 发布/版本流水线仍待后续实现。Docker CI 门禁（三镜像构建、local/production Compose 校验与本地模式 smoke 脚本）由 `Docker / build, compose, smoke` 执行并保持 required check 名称。仓库不提供开发用 Compose，主机开发继续使用 `npm run dev`（默认 production 模式）；公开多租户/开放注册未实现，属于后续独立路线。
 
 目标拓扑草图：
 
 ```text
 postgres:16-alpine, redis:7-alpine, qbittorrent   # internal network only
+init   = ghcr.io/monsteer714/easybangumi-tools:${EASYBANGUMI_VERSION}    # local default: prisma migrate deploy only
 api    = ghcr.io/monsteer714/easybangumi-server:${EASYBANGUMI_VERSION}   # node dist/main.js
 worker = ghcr.io/monsteer714/easybangumi-server:${EASYBANGUMI_VERSION}   # node dist/worker.js
-tools  = ghcr.io/monsteer714/easybangumi-tools:${EASYBANGUMI_VERSION}    # --profile tools: migrate + bootstrap admin
+tools  = ghcr.io/monsteer714/easybangumi-tools:${EASYBANGUMI_VERSION}    # --profile tools: migrate + bootstrap admin (prod; init no-op there)
 web    = ghcr.io/monsteer714/easybangumi-web:${EASYBANGUMI_VERSION}      # baked web/dist + web/Caddyfile
 ```
 
-完整契约、本地命令与未验证边界见 [engineering/docker.md](./engineering/docker.md)。
+完整契约、本地命令与未验证边界见 [engineering/docker.md](./engineering/docker.md) 与 [engineering/local-mode.md](./engineering/local-mode.md)。
 
 Caddy 目标草图（生产 TLS + 媒体鉴权；当前本地网络仍可不启用 `forward_auth`）：
 

@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；三镜像构建与本地分发 Compose loopback HTTP smoke 已验证；GHCR 发布流水线、Caddy/TLS、`forward_auth` 媒体鉴权、批量聚合 RSS 和生产部署尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；三镜像构建、本地分发 Compose loopback HTTP smoke 与 Docker CI required check 已验证；GHCR 发布流水线、Caddy/TLS、`forward_auth` 媒体鉴权、批量聚合 RSS 和生产部署尚未验证。
 
 ---
 
@@ -850,7 +850,7 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 
 - `server/docker-compose.yml`：只引用镜像的本地分发；默认启动 web、API、Worker、PostgreSQL、Redis、qBittorrent；web 只绑定回环 `127.0.0.1:${WEB_PORT:-8080}:80`；无宿主机源码、`web/dist`、Caddyfile 或演示数据挂载；本地仅使用 `NODE_ENV=development` 与 `COOKIE_SECURE=false`；`--profile tools` 一次性执行迁移与管理员 bootstrap，不导入演示目录。
 - `server/docker-compose.prod.yml`：叠加覆盖 api/worker/tools 为 `NODE_ENV=production`、`COOKIE_SECURE=true`，要求显式 `APP_DOMAIN`，并用 `!override` 发布 web 的 80/443（含 UDP/QUIC）用于 Caddy TLS。
-- Release 产物必须为三个镜像固定同一个 `EASYBANGUMI_VERSION`；GHCR 发布/版本流水线与 Docker CI 门禁仍待后续实现。仓库不提供开发用 Compose，主机开发继续使用 `npm run dev`；也不改变认证/注册行为。
+- Release 产物必须为三个镜像固定同一个 `EASYBANGUMI_VERSION`；GHCR 发布/版本流水线仍待后续实现。Docker CI 门禁（三镜像构建、local/production Compose 校验与最小本地 smoke）已实现并作为 `Docker / build, compose, smoke` required check。仓库不提供开发用 Compose，主机开发继续使用 `npm run dev`；也不改变认证/注册行为。
 
 目标拓扑草图：
 

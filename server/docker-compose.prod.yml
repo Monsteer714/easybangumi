@@ -1,0 +1,23 @@
+services:
+  api:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: 'true'
+
+  worker:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: 'true'
+
+  tools:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: 'true'
+
+  web:
+    environment:
+      APP_DOMAIN: '${APP_DOMAIN:?Set APP_DOMAIN to your HTTPS hostname}'
+    ports: !override
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'

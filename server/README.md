@@ -1,11 +1,14 @@
 # EasyBangumi server
 
 NestJS API and BullMQ worker for EasyBangumi, with PostgreSQL, Redis,
-qBittorrent, and an optional Caddy edge. Core API, worker, database, Redis,
-Socket.IO, and HLS paths are implemented; live qBittorrent/Bangumi behavior and
-production deployment still need target-environment verification. See
-[`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for the design. The seed
-catalog is demo data, not a production metadata source.
+qBittorrent, and a Caddy web edge image. Core API, worker, database, Redis,
+Socket.IO, and HLS paths are implemented; live qBittorrent/Bangumi behavior,
+GHCR image publishing, production TLS, and target-host deployment still need
+verification. Local three-image builds and the local Compose loopback HTTP
+smoke are verified. See [`../docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md)
+for the design and [`../docs/engineering/docker.md`](../docs/engineering/docker.md)
+for the container distribution contract. The seed catalog is demo data, not a
+production metadata source.
 
 ## Requirements
 
@@ -134,7 +137,11 @@ these values from `.env`:
 | `TRANSCODE_CONCURRENCY`                             | Concurrent ffmpeg jobs; default `1`.                                                                                                                                                                         |
 | `BANGUMI_TIMEOUT_MS`                                | Bangumi request timeout; default `120000`, max `300000`.                                                                                                                                                     |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose database credentials. `POSTGRES_PASSWORD` is required by `docker-compose.yml`; add it to `.env`.                                                                                                     |
-| `APP_DOMAIN`                                        | Caddy site address. Defaults to `:80` (plain HTTP). Set a hostname for automatic TLS.                                                                                                                        |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_NAME`    | Explicit admin credentials for `prisma:bootstrap-admin` (the Compose `tools` command). `ADMIN_PASSWORD` must be 8–128 characters.                                                                            |
+| `APP_DOMAIN`                                        | Caddy site address. Local Compose defaults to `:80` (plain HTTP); the production overlay requires an HTTPS hostname for automatic TLS.                                                                       |
+| `API_PORT`                                          | Loopback host port for the API in local Compose; defaults to `3000`.                                                                                                                                         |
+| `WEB_BIND`, `WEB_PORT`                              | Host bind address and port for the web edge in local Compose; default to loopback `127.0.0.1:8080`.                                                                                                          |
+| `EASYBANGUMI_VERSION`                               | Image tag for all three Compose images; defaults to `latest` for local/CI development. Release artifacts should pin a concrete version.                                                                      |
 | `PUID`, `PGID`, `TZ`                                | qBittorrent file ownership and timezone. Defaults are `1000`, `1000`, and `UTC`.                                                                                                                             |
 | `SEED_DEMO_MEMBER`                                  | Development-only opt-in for a `guest` member.                                                                                                                                                                |
 | `SEED_DEMO_PASSWORD`                                | Optional password for that guest; defaults to `guest123`.                                                                                                                                                    |
@@ -157,10 +164,10 @@ running more than one API instance, move the counters to a shared store such as
 Redis.
 
 `TRUST_PROXY` controls whose `X-Forwarded-For` is trusted. The default
-`loopback` is correct when the reverse proxy runs on the same host. The Compose
-Caddy profile proxies from another container, so set `TRUST_PROXY` to Caddy's
+`loopback` is correct when the reverse proxy runs on the same host. In Compose
+the web edge proxies from another container, so set `TRUST_PROXY` to the web
 container address or a narrow Compose network CIDR in that deployment; without
-it, every client appears to come from Caddy's address. Never use
+it, every client appears to come from the web container's address. Never use
 `TRUST_PROXY=true` or a `/0` range.
 
 ## Seed
@@ -204,72 +211,73 @@ under `web/`; it is not a production metadata importer. It mutates a live
 database and is not covered by automated tests; run it against a disposable
 database when changing it.
 
-## Docker Compose
-
-Build the frontend once so Caddy has a web root:
+For an admin-only bootstrap without the demo catalog or covers (used by the
+container `tools` image and usable on hosts):
 
 ```sh
-cd ..
-npm ci
-npm run build --workspace=web
-cd server
+npm run prisma:bootstrap-admin
 ```
 
-Add the Compose-only values to `server/.env`, at minimum:
+It loads `server/.env` quietly, requires `ADMIN_PASSWORD` unless `NODE_ENV=test`,
+and idempotently creates or updates the `ADMIN_USERNAME` account with role
+`ADMIN` using the shared logic in `prisma/admin.ts`. A changed password revokes
+that account's sessions. It does not read seed JSON or copy covers, logs a
+concise result, and disconnects Prisma; failures exit non-zero.
+
+## Docker Compose
+
+The repository defines three images from the same source and a two-file Compose contract; details are in [`../docs/engineering/docker.md`](../docs/engineering/docker.md):
+
+- `ghcr.io/monsteer714/easybangumi-server` (`runtime` target): Node 22 alpine with openssl/tini/ffmpeg, production-only server dependencies, generated Prisma Client, `dist`, non-root `node`, and an `/api/health` healthcheck. It runs the API (`node dist/main.js`) and worker (`node dist/worker.js`).
+- `ghcr.io/monsteer714/easybangumi-tools` (`tools` target): full server dependencies with Prisma CLI/tsx, schema, migrations, and admin bootstrap; no demo catalog, covers, or seed data.
+- `ghcr.io/monsteer714/easybangumi-web`: Node 22 multi-stage build of `web/dist` baked into a `caddy:2-alpine` runtime with `web/Caddyfile`. It serves the SPA, proxies `/api/*` and `/socket.io/*`, serves `/srv/media` read-only, and returns 404 for missing `/assets/*` instead of `index.html`.
+
+GHCR publishing/tagging is not yet part of this repository, so no remote images are published yet. `server/docker-compose.yml` references those GHCR names with `EASYBANGUMI_VERSION` (default `latest`); release artifacts should pin one concrete version for all three images, while local/CI validation builds temporary tags such as `ci`.
+
+Add explicit database and admin values to `server/.env`, at minimum:
 
 ```dotenv
 POSTGRES_DB=easybangumi
 POSTGRES_USER=easybangumi
 POSTGRES_PASSWORD=replace-with-a-url-safe-password
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=replace-with-a-strong-admin-password
 APP_DOMAIN=:80
-COOKIE_SECURE=true
 ```
 
-Compose runs the API with `NODE_ENV=production`, so `COOKIE_SECURE=true` is
-mandatory or the API exits during configuration. Secure cookies require HTTPS;
-use a real hostname with Caddy TLS for normal use. A plain-HTTP localhost smoke
-test may work in some browsers, but plain-HTTP LAN access will not persist the
-session cookie.
+Local Compose sets `NODE_ENV=development` and `COOKIE_SECURE=false` only for loopback HTTP; the production overlay forces production values below.
 
-Then apply migrations and import the demo catalog with the one-off tools
-profile. This mounts the repository catalog/cover directories and `server/src`
-into the same runtime image; the API/worker images do not bake either the
-catalog or media into the image. The runtime image includes ffmpeg/ffprobe for
-the worker and the generated Prisma client for the API and tools profile.
+Build the three images with a temporary tag (or use a pinned published version when available):
 
 ```sh
-docker compose --profile tools run --rm --build seed
+# from the repository root
+docker build -f server/Dockerfile --target runtime -t ghcr.io/monsteer714/easybangumi-server:ci .
+docker build -f server/Dockerfile --target tools -t ghcr.io/monsteer714/easybangumi-tools:ci .
+docker build -f web/Dockerfile -t ghcr.io/monsteer714/easybangumi-web:ci .
 ```
 
-Start the core stack:
+Start dependencies, apply migrations and bootstrap the admin with the one-off `tools` profile, then start the default services:
 
 ```sh
-docker compose up -d --build
+cd server
+EASYBANGUMI_VERSION=ci docker compose --profile tools run --rm tools
+EASYBANGUMI_VERSION=ci docker compose up -d
 ```
 
-The API is published only on `127.0.0.1:3000`. PostgreSQL, Redis, and the
-qBittorrent WebUI are on the internal Docker network and have no host port.
-qBittorrent's temporary WebUI password is printed in its container logs. During
-initial setup, use a temporary loopback-only port mapping in an untracked
-override file, then remove it; never publish the WebUI on a public interface.
-Set `QBITTORRENT_USERNAME` and `QBITTORRENT_PASSWORD` in `.env` to match its
-WebUI credentials.
+`tools` runs `npx prisma migrate deploy && npx tsx prisma/bootstrap-admin.ts` with no host volumes. It does not seed a demo catalog or covers; the first deployment starts with an empty catalog, and entries/covers come from the normal import flows. Repository development seed remains `npm run prisma:seed` on a host checkout.
 
-The optional Caddy profile serves `../web/dist`, proxies `/api/*` and
-`/socket.io/*` to `api:3000`, and serves `/media/*` from the shared media volume:
+Local Compose is image-only: no `build:`, no host source/`web/dist`/Caddyfile mounts, and no demo data/covers. `web` is a default service and publishes only `${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:80` (default `http://127.0.0.1:8080`). The API publishes only `127.0.0.1:${API_PORT:-3000}:3000`. PostgreSQL, Redis, and qBittorrent stay on the internal Docker network with no host ports. qBittorrent's temporary WebUI password is printed in its container logs. During initial setup, use a temporary loopback-only port mapping in an untracked override file, then remove it; never publish the WebUI on a public interface. Set `QBITTORRENT_USERNAME` and `QBITTORRENT_PASSWORD` in `.env` to match its WebUI credentials.
+
+For the production TLS/secure overlay, set a real HTTPS hostname and explicit strong credentials in `server/.env` (`APP_DOMAIN`, `POSTGRES_PASSWORD`, `ADMIN_PASSWORD`, ...), then run:
 
 ```sh
-docker compose --profile proxy up -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile tools run --rm tools
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-With `APP_DOMAIN=:80`, open `http://localhost`. With a real hostname, Caddy
-obtains TLS certificates and needs ports 80/443 reachable. For a private
-deployment, put Caddy behind Tailscale or Cloudflare Access; do not publish
-qBittorrent, Redis, or PostgreSQL.
+The overlay sets `NODE_ENV=production` and `COOKIE_SECURE=true` for api/worker/tools (the API refuses to start without secure cookies), requires `APP_DOMAIN`, and overrides the web ports to publish 80/443 (`!override`) for Caddy TLS. TLS issuance, `forward_auth` media auth, and target-host deployment remain unverified in this repository. The repository does not provide a development Compose file; use host `npm run dev` for development.
 
-Compose volumes are `pg_data`, `redis_data`, `media`, `downloads`,
-`qbittorrent_config`, `caddy_data`, and `caddy_config`. Back up the database and
-media separately; media is intentionally not part of the image.
+Compose volumes are `pg_data`, `redis_data`, `media`, `downloads`, `qbittorrent_config`, `caddy_data`, and `caddy_config`. Back up the database and media separately; media is intentionally not part of any image.
 
 ### Media output
 
@@ -293,10 +301,9 @@ failed transcode keeps the original direct source playable. It also picks up
 direct-only rows left in `PROCESSING` by an interrupted previous run.
 
 Run it from a source checkout with development dependencies and access to
-`DATABASE_URL` and `MEDIA_ROOT`. The runtime image does not include `scripts/`
-or `tsx`; for a Compose deployment, expose a one-off tools environment that
-mounts the database and media volumes rather than running this command inside
-the API container.
+`DATABASE_URL` and `MEDIA_ROOT`. Neither the runtime nor tools image includes
+`scripts/`; for a Compose deployment, run the script from the repository against
+the same database/media rather than inside the API container.
 
 ### Media access
 
@@ -312,11 +319,12 @@ header or a URL token.
 with no body for a valid session and 401 otherwise, for Caddy `forward_auth` or
 other session checks.
 
-The bundled Caddy profile still serves `/media/*` directly from the shared media
-volume, which bypasses the API hook. Before exposing that profile outside a
-trusted private network, replace its `handle_path /media/*` block with the
-`forward_auth` form in `Caddyfile` or proxy `/media/*` to the API. Caddy and TLS
-behavior has not been verified in this repository.
+The bundled Caddyfile (`../web/Caddyfile`, baked into the web image) still
+serves `/media/*` directly from the shared media volume, which bypasses the API
+hook. Before exposing it outside a trusted private network, replace its
+`handle_path /media/*` block with the `forward_auth` form in `../web/Caddyfile`
+or proxy `/media/*` to the API. Local loopback HTTP Compose smoke is verified;
+Caddy TLS and `forward_auth` behavior have not been verified in this repository.
 
 Each media request performs a session lookup, and `validateSession`
 opportunistically updates `lastSeenAt`. That is a per-segment database read, not
@@ -330,6 +338,4 @@ measured before increasing concurrency.
 - `guest` is a development convenience and is rejected in production.
 - No demo users, libraries, progress, rooms, or download tasks are fabricated
   beyond the optional guest account.
-- The Docker files define the intended deployment shape. They are not a
-  substitute for running migrations, checking logs, testing recovery, or
-  configuring TLS/access control for the target host.
+- The Docker files define the local distribution shape and production overlay. The local loopback HTTP smoke is verified; they are not a substitute for running migrations on a target host, checking logs, testing recovery, or configuring TLS/access control and `forward_auth` for production.

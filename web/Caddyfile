@@ -25,7 +25,15 @@
 		file_server
 	}
 
-	# React Router fallback. Omit this block when only proxying the API.
+	# Hashed Vite assets must resolve from the baked web root only. A missing
+	# asset returns 404 instead of the SPA shell, so a stale index.html cannot
+	# hide a broken deployment behind a 200 HTML response.
+	handle /assets/* {
+		root * /srv/web
+		file_server
+	}
+
+	# React Router fallback for every other non-API/non-media route.
 	handle {
 		root * /srv/web
 		try_files {path} /index.html

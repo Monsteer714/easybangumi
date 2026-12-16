@@ -1,7 +1,7 @@
 # Docker distribution contract
 
 > Frozen by GitHub issue #25: <https://github.com/Monsteer714/easybangumi/issues/25>
-> 本文记录 PR 1 落地的镜像、Compose 与 Caddy 边缘契约。Docker CI 门禁属于 PR 2；变更分发契约时同步更新本文件。
+> 本文记录镜像、Compose 与 Caddy 边缘契约，以及已 required 的 Docker CI 门禁；变更分发契约时同步更新本文件。
 
 ## 1. 目标与旧实现的问题
 
@@ -84,12 +84,13 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
 ## 6. 验证与未验证边界
 
-PR 1 本地已验证：三个镜像构建；本地与生产 Compose 配置校验（生产使用临时占位 `APP_DOMAIN` 与测试值）；最小本地 Compose smoke（空库迁移 + 管理员 bootstrap、web 首页 HTML、首页引用的 JS/CSS、SPA 深层路由、缺失 `/assets/*` 返回 4xx、`/api/health` 与真实数据库读取 `/api/anime`）。
+本地已验证：三个镜像构建；本地与生产 Compose 配置校验（生产使用临时占位 `APP_DOMAIN` 与测试值）；最小本地 Compose smoke（空库迁移 + 管理员 bootstrap、web 首页 HTML、首页引用的 JS/CSS、SPA 深层路由、缺失 `/assets/*` 返回 4xx、`/api/health` 与真实数据库读取 `/api/anime`）。
+
+CI 门禁验证：独立 job `Docker / build, compose, smoke` 在 PR CI 通过（冷缓存约 3m59s），执行三镜像构建、local/production Compose 配置校验和上述最小 smoke，失败上传诊断 artifact；该 check 已加入 `main` branch protection 并绑定 GitHub Actions app 15368。更丰富的 server API/浏览器 E2E 留在后续独立 CI。
 
 尚未验证或不在本轮范围：
 
 - GHCR 镜像发布、release 版本固定流程、多架构构建；
-- PR 2 的独立 Docker CI job 及 branch protection；
 - 生产域名 TLS 签发、`forward_auth` 媒体鉴权、目标主机完整部署；
 - 真实 qBittorrent/Bangumi/ffmpeg 实网链路与浏览器播放 E2E；
 - 本地 `admin/admin` 登录与一键初始化（后续单独设计）。

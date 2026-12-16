@@ -54,7 +54,7 @@ Docker
 - controller 路由覆盖、`$ref` 解析、代表性 payload 解析
 - 后端单测/集成测试、前端 Vitest 测试和前后端构建
 - 根目录 ESLint + Prettier 质量门禁
-- 独立 `Docker / build, compose, smoke` job（待 CI 实际运行验证）：本地构建 server runtime/tools 与 web 镜像（tag `:ci`、不推送、独立 GHA cache scope），校验 local 与 production override Compose 配置，并运行最小本地 Compose smoke（迁移、admin bootstrap、前端资源/SPA fallback、`/api/health`、`/api/anime` 读取）；失败上传诊断 artifact
+- 独立 `Docker / build, compose, smoke` job（已在 PR CI 运行通过并加入 `main` required checks，绑定 GitHub Actions app 15368）：本地构建 server runtime/tools 与 web 镜像（tag `:ci`、不推送、独立 GHA cache scope），校验 local 与 production override Compose 配置，并运行最小本地 Compose smoke（迁移、admin bootstrap、前端资源/SPA fallback、`/api/health`、`/api/anime` 读取）；失败上传诊断 artifact
 - `main` 的 branch protection、required checks、squash-only 合并
 
 关键限制：
@@ -65,13 +65,13 @@ Docker
 
 ## 2. P0 · 让 CI 真正成为门槛
 
-| ID   | 内容                    | 验收标准                                                                                                                                                                                                                  | 状态                         |
-| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`、`Quality / lint, format` 和 `codecov/patch`；禁止直接 push `main`；只允许 Squash and merge            | Done                         |
-| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md) | Done (Phase 1)               |
-| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                  | Done (95 tests)              |
-| P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                  | Done                         |
-| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 baseline、Vitest floor；Codecov 提供 flags/components 数据与必填 `codecov/patch`（project/component status 需 Pro 计划）                                                    | Done (baseline + patch gate) |
+| ID   | 内容                    | 验收标准                                                                                                                                                                                                                                         | 状态                         |
+| ---- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| P0-1 | 开启 branch protection  | 要求 PR；required checks 为 `Server / contract, typecheck, test, build`、`Web / generated types, typecheck, build`、`Quality / lint, format`、`codecov/patch` 和 `Docker / build, compose, smoke`；禁止直接 push `main`；只允许 Squash and merge | Done                         |
+| P0-2 | Postgres/Redis 集成测试 | CI 启动 service containers；`prisma migrate deploy` 到空库 + drift check；覆盖迁移、任务删除、转码恢复、BullMQ 取消、auth/session、library 进度、系统状态（Phase 1）；详见 [integration-tests.md](./integration-tests.md)                        | Done (Phase 1)               |
+| P0-3 | 前端测试                | 引入 Vitest + Testing Library；覆盖 API 映射、`LibraryContext`、播放页状态、管理页任务/RSS 映射和主要页面；`web` 有 `npm test` 并进入 CI                                                                                                         | Done (95 tests)              |
+| P0-4 | ESLint / Prettier       | 根目录统一 flat config；完整 React Hooks v7 recommended；CI 执行 `lint`（`--max-warnings=0`）和 `format:check`；失败阻断                                                                                                                         | Done                         |
+| P0-5 | coverage 基线           | 前后端生成 coverage 报告并上传 artifact；记录 baseline、Vitest floor；Codecov 提供 flags/components 数据与必填 `codecov/patch`（project/component status 需 Pro 计划）                                                                           | Done (baseline + patch gate) |
 
 ### P0-1 补充
 
@@ -142,17 +142,17 @@ CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`�
 
 ## 3. P1 · 真实链路和交付物
 
-| ID    | 内容                          | 验收标准                                                                                                                                                                                                                                                                                                                     | 状态                     |
-| ----- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| P1-6  | Docker build + compose config | 独立 CI job 构建 server runtime/tools 与 web 镜像（tag `ci`，不推送）；local 与 production override `docker compose config -q` 通过；最小本地 Compose smoke 完成迁移 + admin bootstrap，经 web edge 校验 HTML/assets/SPA fallback/缺失资源 4xx、`/api/health` 与 `/api/anime`；check 名称为 `Docker / build, compose, smoke` | Implemented (Unverified) |
-| P1-7  | Playwright PR smoke           | 提交 Playwright 套件；使用 mock/fixture API；覆盖登录、首页、目录、追番、播放页挂载、Review 绑定                                                                                                                                                                                                                             | Planned                  |
-| P1-8  | 安全扫描                      | `npm audit`（至少生产依赖）、Dependabot、CodeQL、SBOM；镜像扫描可后续加入                                                                                                                                                                                                                                                    | Planned                  |
-| P1-9  | 运行时 OpenAPI 契约测试       | 启动真实 API 后，对关键响应按 OpenAPI schema 校验；不是只检查生成文件是否最新                                                                                                                                                                                                                                                | Planned                  |
-| P1-10 | 测试报告 artifact             | 上传 JUnit、coverage、Playwright trace/video/screenshot；失败时可直接定位                                                                                                                                                                                                                                                    | Planned                  |
+| ID    | 内容                          | 验收标准                                                                                                                                                                                                                                                                                                                                  | 状态    |
+| ----- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| P1-6  | Docker build + compose config | 独立 CI job 构建 server runtime/tools 与 web 镜像（tag `ci`，不推送）；local 与 production override `docker compose config -q` 通过；最小本地 Compose smoke 完成迁移 + admin bootstrap，经 web edge 校验 HTML/assets/SPA fallback/缺失资源 4xx、`/api/health` 与 `/api/anime`；check 名称为 `Docker / build, compose, smoke`，已 required | Done    |
+| P1-7  | Playwright PR smoke           | 提交 Playwright 套件；使用 mock/fixture API；覆盖登录、首页、目录、追番、播放页挂载、Review 绑定                                                                                                                                                                                                                                          | Planned |
+| P1-8  | 安全扫描                      | `npm audit`（至少生产依赖）、Dependabot、CodeQL、SBOM；镜像扫描可后续加入                                                                                                                                                                                                                                                                 | Planned |
+| P1-9  | 运行时 OpenAPI 契约测试       | 启动真实 API 后，对关键响应按 OpenAPI schema 校验；不是只检查生成文件是否最新                                                                                                                                                                                                                                                             | Planned |
+| P1-10 | 测试报告 artifact             | 上传 JUnit、coverage、Playwright trace/video/screenshot；失败时可直接定位                                                                                                                                                                                                                                                                 | Planned |
 
 ### P1-6 补充
 
-已实现 Docker CI check，需在合并后的 CI 实际运行通过后才能将 P1-6 标为 Done：
+Docker CI check 已在 PR #27 的 CI 实际运行通过（冷缓存约 3m59s），并已加入 `main` branch protection（`Docker / build, compose, smoke` 绑定 GitHub Actions app 15368）：
 
 - `.github/workflows/ci.yml` 新增并行 job `Docker / build, compose, smoke`（`runs-on: ubuntu-latest`、`timeout-minutes: 15`、`permissions: contents: read`），运行事件与现有 workflow 一致；名称固定用于 branch protection。
 - 使用 Docker Buildx 本地构建三个镜像（`push: false`、`load: true`），tag 为 `ghcr.io/monsteer714/easybangumi-{server,tools,web}:ci`：`server/Dockerfile` target `runtime`（api/worker）、`server/Dockerfile` target `tools`（migrate + admin bootstrap）、`web/Dockerfile`（Caddy 静态资源与 edge proxy）。每个镜像使用独立 GHA cache scope（`server-runtime`、`server-tools`、`web`），`mode=max`。

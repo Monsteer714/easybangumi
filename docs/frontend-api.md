@@ -159,7 +159,7 @@ Remaining:
 1. Add pagination or a cursor for catalogs larger than 48 items.
 2. Add a dedicated full-library query for review binding when the catalog grows
    beyond the first page.
-3. Keep verifying the Caddy `forward_auth` profile and media auth in deployment.
+3. Keep verifying the Caddy `forward_auth` and media auth in deployment.
 
 ## Phase 2 · auth, library, and progress
 
@@ -217,8 +217,9 @@ episode ID and `clientUpdatedAt` when API playback is active. `/manage` reads
 admin tasks, feeds, and stats; create-magnet, retry, confirm, RSS sync, feed
 edit/delete, review bind/ignore, and Bangumi search/import are wired. Cover art
 under `/media/covers/*` is public; playback media remains session-guarded. The
-bundled Caddy profile serves `/media/*` directly until `forward_auth` is
-enabled, so it remains private-network-only and Caddy/TLS is unverified.
+bundled web edge Caddyfile serves `/media/*` directly until `forward_auth` is
+enabled, so it remains private-network-only; local loopback HTTP smoke is
+verified, while Caddy/TLS and `forward_auth` are unverified.
 
 Implemented:
 
@@ -290,8 +291,8 @@ Remaining:
 3. Add per-anime group/resolution preferences and batch torrent splitting.
 4. Let an operator pick a different anime for a low-confidence task; confirm
    currently uses the task's tentative `animeId`/`matchedEpisode`.
-5. Verify the Caddy `forward_auth` profile, TLS, and live deployment in the
-   target environment; media auth is verified locally.
+5. Verify the Caddy `forward_auth`, TLS, and live deployment in the target
+   environment; media auth is verified locally.
 
 ## Phase 4 · RSS auto-import
 

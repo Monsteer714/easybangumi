@@ -3,7 +3,7 @@
 > 一个只服务 10 人以内小圈的追番站：自动刮削、磁力入库、HLS 播放、多人同步放映。
 > 本文描述从当前代码到可上线系统的完整设计。前端代码见 [`web/`](../web)，后端与 Worker 见 [`server/`](../server)，演示数据来自 Bangumi。
 >
-> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；Caddy/TLS、批量聚合 RSS 和项目 Docker 镜像运行尚未验证。
+> **实现状态（2026-12）**：NestJS API、BullMQ Worker、Prisma/PostgreSQL、Redis、Socket.IO 房间后端和 ffmpeg HLS Worker 已实现；前端目录/详情/播放页元数据、登录会话、追番状态、播放源与进度写回、管理任务/RSS、放映室 Socket.IO 同步已接入 API。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS 自动导入、后端抓取 `.torrent`、真实单集下载与 1080p 直连播放、异步 RSS job 和待审核绑定已实测；三镜像构建与本地分发 Compose loopback HTTP smoke 已验证；GHCR 发布流水线、Caddy/TLS、`forward_auth` 媒体鉴权、批量聚合 RSS 和生产部署尚未验证。
 
 ---
 
@@ -491,7 +491,7 @@ library 进度和系统状态；这验证的是数据库/队列边界，仍不�
 
 `GET /api/auth/verify` 由同一个 `SessionGuard` 保护：有效会话返回 204 无 body，缺失/无效返回 401。它供 Caddy `forward_auth`、外部探活和媒体守卫使用。
 
-如果由 Caddy 直接 `file_server` 提供 `/media/*`，请求不会经过 API 钩子，必须配置 `forward_auth`（见 12.2）或改为反代到 API，否则媒体未受会话保护。仓库自带的 Caddy profile 仍属于这种未鉴权形态，只应在可信私有网络使用。当前每个 HLS 分片都会触发一次 session 查询，并机会性更新 `lastSeenAt`；目标规模下可接受，但这是逐请求数据库校验，不是缓存授权。Caddy/TLS 配置尚未在本仓库验证。
+如果由 Caddy 直接 `file_server` 提供 `/media/*`，请求不会经过 API 钩子，必须配置 `forward_auth`（见 12.2）或改为反代到 API，否则媒体未受会话保护。web 镜像内置的 `web/Caddyfile` 仍属于这种未鉴权形态，只应在可信私有网络使用。当前每个 HLS 分片都会触发一次 session 查询，并机会性更新 `lastSeenAt`；目标规模下可接受，但这是逐请求数据库校验，不是缓存授权。Caddy/TLS 与 `forward_auth` 配置尚未在本仓库验证。
 
 带会话的媒体响应不应被共享缓存长期复用；启用 `forward_auth` 时应检查 Caddy 的 `Cache-Control` 设置，避免把私有媒体标记为 `public`。
 
@@ -844,85 +844,27 @@ Demo 的 `useRoomSync` 仍用 BroadcastChannel 模拟同一套语义：主持锁
 - 内存 16GB 足够：Postgres 2GB、Redis 512MB、Node 1GB、其余给系统和页缓存。
 - 配 UPS 或至少定时备份；家庭断电对数据库不友好。
 
-### 12.2 Docker Compose 草图
+### 12.2 Docker Compose 契约
 
-```yaml
-services:
-  caddy:
-    image: caddy:2-alpine
-    ports: ['80:80', '443:443']
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./web/dist:/srv/web:ro
-      - /srv/media:/srv/media:ro
-      - caddy_data:/data
-    depends_on: [api]
+当前分发冻结为三个同源镜像（`easybangumi-server`、`easybangumi-tools`、`easybangumi-web`）和两个 Compose 文件：
 
-  api:
-    build: ./server
-    command: node dist/main.js
-    env_file: .env
-    volumes:
-      - /srv/media:/srv/media
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    restart: unless-stopped
+- `server/docker-compose.yml`：只引用镜像的本地分发；默认启动 web、API、Worker、PostgreSQL、Redis、qBittorrent；web 只绑定回环 `127.0.0.1:${WEB_PORT:-8080}:80`；无宿主机源码、`web/dist`、Caddyfile 或演示数据挂载；本地仅使用 `NODE_ENV=development` 与 `COOKIE_SECURE=false`；`--profile tools` 一次性执行迁移与管理员 bootstrap，不导入演示目录。
+- `server/docker-compose.prod.yml`：叠加覆盖 api/worker/tools 为 `NODE_ENV=production`、`COOKIE_SECURE=true`，要求显式 `APP_DOMAIN`，并用 `!override` 发布 web 的 80/443（含 UDP/QUIC）用于 Caddy TLS。
+- Release 产物必须为三个镜像固定同一个 `EASYBANGUMI_VERSION`；GHCR 发布/版本流水线与 Docker CI 门禁仍待后续实现。仓库不提供开发用 Compose，主机开发继续使用 `npm run dev`；也不改变认证/注册行为。
 
-  worker:
-    build: ./server
-    command: node dist/worker.js
-    env_file: .env
-    volumes:
-      - /srv/media:/srv/media
-      - /srv/downloads:/downloads
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    restart: unless-stopped
+目标拓扑草图：
 
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: fanyu
-      POSTGRES_USER: fanyu
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U fanyu']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    command: ['redis-server', '--appendonly', 'yes']
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-
-  qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
-    environment:
-      WEBUI_PORT: 8080
-      PUID: 1000
-      PGID: 1000
-    volumes:
-      - ./qbittorrent:/config
-      - /srv/downloads:/downloads
-    # 不映射 8080 到公网，只给 Docker 内网/本机访问
-    restart: unless-stopped
-
-volumes:
-  pg_data:
-  redis_data:
-  caddy_data:
+```text
+postgres:16-alpine, redis:7-alpine, qbittorrent   # internal network only
+api    = ghcr.io/monsteer714/easybangumi-server:${EASYBANGUMI_VERSION}   # node dist/main.js
+worker = ghcr.io/monsteer714/easybangumi-server:${EASYBANGUMI_VERSION}   # node dist/worker.js
+tools  = ghcr.io/monsteer714/easybangumi-tools:${EASYBANGUMI_VERSION}    # --profile tools: migrate + bootstrap admin
+web    = ghcr.io/monsteer714/easybangumi-web:${EASYBANGUMI_VERSION}      # baked web/dist + web/Caddyfile
 ```
 
-Caddy 草图：
+完整契约、本地命令与未验证边界见 [engineering/docker.md](./engineering/docker.md)。
+
+Caddy 目标草图（生产 TLS + 媒体鉴权；当前本地网络仍可不启用 `forward_auth`）：
 
 ```caddyfile
 fanyu.example.com {
@@ -945,6 +887,11 @@ fanyu.example.com {
     header Cache-Control "private, max-age=31536000, immutable"
   }
 
+  handle /assets/* {
+    root * /srv/web
+    file_server
+  }
+
   handle {
     root * /srv/web
     try_files {path} /index.html
@@ -953,11 +900,7 @@ fanyu.example.com {
 }
 ```
 
-> 这段 Caddy 配置是目标形态，尚未在本仓库验证。仓库自带的 `server/Caddyfile`
-> 仍直接提供 `/media/*`，只能在可信私有网络使用。`/media/*` 必须保留
-> `forward_auth`（或改为反代到 API）；直接 `file_server` 会绕过 API 的媒体
-> 会话检查。启用鉴权后还应把静态媒体的缓存策略改为 `private` 或重新评估
-> `public` 缓存，避免共享缓存复用私有媒体。
+> 这段 Caddy 配置是目标形态，生产 TLS 与 `forward_auth` 尚未在本仓库验证。web 镜像内置的 `web/Caddyfile` 仍直接提供 `/media/*`，只能在可信私有网络使用；`/assets/*` 只做静态文件服务，缺失资源返回 404，其余路由回退 `index.html`。`/media/*` 必须保留 `forward_auth`（或改为反代到 API）；直接 `file_server` 会绕过 API 的媒体会话检查。启用鉴权后还应把静态媒体的缓存策略改为 `private` 或重新评估 `public` 缓存，避免共享缓存复用私有媒体。
 
 ### 12.3 域名、访问与 TLS
 

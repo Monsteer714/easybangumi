@@ -2,7 +2,7 @@
 
 > 私人追番、媒体入库与同步放映的全栈项目。
 >
-> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端已接 Socket.IO 实时同步，Demo 保留 BroadcastChannel。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS → Bangumi 自动导入 → 后端抓种 → qBittorrent 下载 → 1080p 直连播放已实测；异步 RSS job 与待审核绑定已接入；Bangumi API 搜索/条目同步已实测；Caddy/TLS 与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
+> 前端与 NestJS API/BullMQ Worker 的核心链路已落地：目录、认证、追番、播放源与进度写回、入库任务已接入 API；放映室前端已接 Socket.IO 实时同步，Demo 保留 BroadcastChannel。qBittorrent 5.3.1 本地容器、媒体鉴权、Mikan RSS → Bangumi 自动导入 → 后端抓种 → qBittorrent 下载 → 1080p 直连播放已实测；异步 RSS job 与待审核绑定已接入；Bangumi API 搜索/条目同步已实测；三镜像（server/tools/web）与本地分发 Compose 已实现并完成本地 loopback HTTP smoke；GHCR 发布流水线、Caddy/TLS、媒体 `forward_auth` 鉴权与生产部署尚未验证。代码与仓库变更经过独立审查（文档提交豁免）。
 
 前端提供首页、番剧库、详情、自定义播放器、追番进度、放映室和入库管理；目录、播放页元数据、登录会话、追番状态、播放源/进度写回、管理任务/RSS 和放映室同步已接入 API。
 后端提供会话认证、Bangumi 目录、追番进度、播放源、Socket.IO 房间、磁力/RSS 入库和 ffmpeg 转码 Worker；qBittorrent 本地链路、Bangumi API 搜索/同步和 Mikan RSS 自动导入已实测，生产部署尚未验证。
@@ -37,7 +37,7 @@
 - **放映室**：后端 REST + Socket.IO 房间、主持人控制、版本号防乱序、聊天、时钟同步。
 - **入库**：磁力校验与去重、RSS/Atom 订阅、qBittorrent WebAPI、Mikan RSS 自动解析、Bangumi 自动建目/补集、后端抓取 `.torrent`、异步同步 job、待审核绑定/忽略、预绑定下载、启发式识别与人工确认。
 - **Worker**：BullMQ 队列、下载轮询、ffprobe/ffmpeg 单档 HLS 转码、失败状态与错误截断。
-- **部署**：Prisma migration、seed、Dockerfile、Docker Compose、Caddy 示例；镜像运行、媒体鉴权与 TLS 尚未验证。
+- **部署**：三镜像（server runtime、迁移+管理员 bootstrap tools、自包含 Caddy web）与本地/生产 Compose 契约；本地 loopback HTTP Compose smoke 已验证，GHCR 发布、媒体鉴权与 TLS 尚未验证。
 
 ### 播放器
 
@@ -100,7 +100,27 @@ npm run dev                # API，默认 http://localhost:3000/api
 npm run start:worker       # 另一个进程：BullMQ Worker
 ```
 
-更完整的本地/Docker 说明见 [server/README.md](server/README.md)。
+更完整的本地/Docker 说明见 [server/README.md](server/README.md) 与 [docs/engineering/docker.md](docs/engineering/docker.md)。
+
+### Docker 本地分发（镜像 / Compose）
+
+三个镜像来自同一份源码：`easybangumi-server`（API/Worker，仅生产依赖与生成的 Prisma Client）、`easybangumi-tools`（迁移与管理员 bootstrap，不含演示目录/封面）和 `easybangumi-web`（多阶段构建前端 + 内置 Caddyfile 的边缘镜像）。镜像命名为 `ghcr.io/monsteer714/easybangumi-*`；GHCR 发布/版本流水线尚未包含在本仓库，本地验证用临时 tag 构建，发布产物后续应固定 `EASYBANGUMI_VERSION`。
+
+```bash
+# 仓库根目录构建临时 tag，或使用后续发布的固定版本
+docker build -f server/Dockerfile --target runtime -t ghcr.io/monsteer714/easybangumi-server:ci .
+docker build -f server/Dockerfile --target tools -t ghcr.io/monsteer714/easybangumi-tools:ci .
+docker build -f web/Dockerfile -t ghcr.io/monsteer714/easybangumi-web:ci .
+
+cd server
+cp .env.example .env   # 至少设置 POSTGRES_PASSWORD、ADMIN_USERNAME、ADMIN_PASSWORD；不要提交
+EASYBANGUMI_VERSION=ci docker compose --profile tools run --rm tools
+EASYBANGUMI_VERSION=ci docker compose up -d
+```
+
+- `server/docker-compose.yml` 只引用镜像：没有 `build:`，不挂载宿主源码、`web/dist`、Caddyfile 或演示数据；web 默认只绑定 `127.0.0.1:8080`（`WEB_BIND`/`WEB_PORT` 可改），API 默认只绑定 `127.0.0.1:3000`。
+- 首次启动目录为空；`tools` 执行 `prisma migrate deploy` 与幂等管理员创建。演示目录/封面 seed 只用于仓库开发（`npm run prisma:seed`），不在镜像或容器初始化中。
+- 本地仅使用 `NODE_ENV=development` 与 `COOKIE_SECURE=false`；生产先 `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile tools run --rm tools`，再 `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d`，必须在 `server/.env` 配置真实 `APP_DOMAIN` 与显式强凭据，overlay 强制 production/安全 cookie 并发布 80/443。真实 TLS 签发、媒体 `forward_auth` 与生产部署尚未验证。
 
 ### 刷新 Bangumi 演示数据（可选）
 
@@ -164,7 +184,7 @@ npm run dev:demo
 - 登录且后端片源就绪时播放 API HLS/直连；匿名时不会播放示例视频。
 - `/manage` 只对管理员开放；API 不可用时显示错误，不显示演示任务/订阅。
 - 后端已经实现真实数据库、Redis 队列、HLS 转码和 API；Bangumi/qBittorrent 的实网行为、Docker 镜像构建和生产 TLS 仍需在目标环境验证。
-- API 的 `/media/covers/*` 公开（封面属于目录元数据）；`/media/originals`、`/media/hls`、字幕与其他播放资源使用会话校验。仓库自带的 Caddy profile 仍用 `file_server` 直接提供 `/media/*`，会绕过播放资源的检查，因此目前只适用于可信私有网络。启用 `Caddyfile` 中注释的 `forward_auth /api/auth/verify` 或改为反代到 API 前，不要暴露到公网；Caddy/TLS 尚未验证。
+- API 的 `/media/covers/*` 公开（封面属于目录元数据）；`/media/originals`、`/media/hls`、字幕与其他播放资源使用会话校验。仓库 web 边缘镜像内置的 `web/Caddyfile` 仍用 `file_server` 直接提供 `/media/*`，会绕过播放资源的检查，因此目前只适用于可信私有网络。启用 `Caddyfile` 中注释的 `forward_auth /api/auth/verify` 或改为反代到 API 前，不要暴露到公网；本地 loopback HTTP 已验证，Caddy/TLS 与媒体鉴权尚未验证。
 - 番剧条目与封面来自 [Bangumi](https://bgm.tv/)，版权归原作者与制作方所有，仅用于私人项目演示，请勿公开分发。
 
 ---
@@ -205,6 +225,7 @@ fanyu/
 │   ├── REQUIREMENTS.md          # 明确的需求边界
 │   ├── parser-engine.md         # 解析引擎架构与迁移路线
 │   ├── architecture/download-lifecycle.md # qB 下载快照/删除/状态契约
+│   ├── engineering/docker.md     # 三镜像、Compose 与 Caddy 契约
 │   ├── commit-review.md         # 独立提交审查门禁
 │   └── preview-*.jpg
 ├── scripts/
@@ -217,9 +238,12 @@ fanyu/
 ├── server/                      # NestJS API + Worker + Prisma
 │   ├── src/
 │   ├── prisma/
-│   ├── Dockerfile
-│   └── docker-compose.yml
+│   ├── Dockerfile               # server runtime + tools 多阶段
+│   ├── docker-compose.yml       # 本地分发（镜像引用）
+│   └── docker-compose.prod.yml  # 生产 TLS/安全 cookie overlay
 └── web/
+    ├── Dockerfile               # 前端构建 + Caddy 边缘镜像
+    ├── Caddyfile
     ├── public/covers/           # 本地化番剧封面
     └── src/
         ├── components/
@@ -270,17 +294,17 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 - **qBittorrent WebAPI** 负责磁力/BT；**ffmpeg** 在入库时生成单档 HLS（2 秒分片），不做多码率自适应。新入库媒体统一转 HLS；历史 direct MP4 通过 `npm run hls:backfill` 迁移。
 - **Bangumi API** 是当前唯一目录源；文件名使用启发式解析，按标题 70% + 年份 15% + 集数 15% 打分匹配，置信度低于 0.8 进入人工确认；RSS 导入还会接受达到 0.7 且明显领先第二名的 Bangumi 搜索首条结果。未接入 AniList 或 Anitomy。
 - **Socket.IO** 同步放映已接前端：服务端权威时间轴、房主心跳、访客 0.8 秒硬纠偏、聊天与成员列表；未接 Redis adapter。
-- **单机 Docker Compose** 是目标形态：N100/N305 + 8–16TB HDD；Caddy 负责 TLS 和媒体文件直出。镜像运行、`forward_auth` 媒体鉴权和 TLS 尚未验证。
+- **单机 Docker Compose** 是目标形态：N100/N305 + 8–16TB HDD；三镜像本地分发 + 生产 overlay，Caddy 负责 TLS 和媒体文件直出。本地镜像构建、Compose 配置校验与 loopback HTTP smoke 已验证；GHCR 发布、生产 TLS、媒体 `forward_auth` 鉴权尚未验证。
 - 私人站点不开注册，管理员邀请制 + HttpOnly Session；API 直连媒体带会话校验，Caddy 直出媒体需先启用 `forward_auth`。
 
 ### 上线路线
 
-| 阶段    | 内容                                                | 状态                                                                   |
-| ------- | --------------------------------------------------- | ---------------------------------------------------------------------- |
-| Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出      | 登录、目录、追番、进度 API 与前端接入已实现；Caddy/媒体鉴权/TLS 未验证 |
-| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证         |
-| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步        | 前后端已接入，本地双浏览器验证；多设备实网未验证                       |
-| Phase 4 | 备份、监控、缩略图、清理策略                        | 未实现（文本字幕已完成）                                               |
+| 阶段    | 内容                                                | 状态                                                                                                   |
+| ------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Phase 1 | 邀请登录、番剧/追番/进度 API、Caddy + HLS 直出      | 登录、目录、追番、进度 API 与前端接入已实现；本地三镜像 Compose smoke 已验证，Caddy/TLS/媒体鉴权未验证 |
+| Phase 2 | qBittorrent 入库、识别、Bangumi 刮削、RSS、转码队列 | 代码已实现；qBittorrent/Bangumi 本地链路已实测，生产部署未验证                                         |
+| Phase 3 | Socket.IO 放映室、聊天、主持人权限、时钟同步        | 前后端已接入，本地双浏览器验证；多设备实网未验证                                                       |
+| Phase 4 | 备份、监控、缩略图、清理策略                        | 未实现（文本字幕已完成）                                                                               |
 
 ---
 
@@ -290,4 +314,4 @@ node --test scripts/commit-review/lib.test.mjs .opencode/plugins/commit-review/i
 - 项目里的番剧信息来自 Bangumi，封面版权归各自权利人；演示数据可随时替换。
 - 若你准备真正上线，先把 README 中的演示片源、mock 任务和 seed 数据替换掉。
 
-下一步是剩余的前端接入（逐集进度读取、账号/管理表单），并在目标环境验证媒体鉴权、Caddy/TLS、Docker 运行、qBittorrent/Bangumi 实网行为、多设备放映室同步、备份与监控。
+下一步是剩余的前端接入（逐集进度读取、账号/管理表单），并在目标环境验证媒体鉴权、Caddy/TLS、GHCR 发布流水线、生产部署、qBittorrent/Bangumi 实网行为、多设备放映室同步、备份与监控。

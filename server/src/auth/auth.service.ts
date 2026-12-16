@@ -8,12 +8,19 @@ import {
   UnauthorizedException,
 } from '@nestjs/common'
 import { Algorithm, hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2'
-import { Prisma, type User } from '@prisma/client'
+import { Prisma, Role, type User } from '@prisma/client'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { AuthUser } from '../common/auth-user'
 import { env } from '../common/env'
 import { SlidingWindowRateLimiter, type RateLimitRule } from '../common/sliding-window-limiter'
 import { PrismaService } from '../prisma/prisma.service'
+import {
+  assertFeatureEnabled,
+  isLocalMode,
+  LOCAL_ADMIN_PASSWORD,
+  LOCAL_ADMIN_USERNAME,
+  LOCAL_MODE_DISABLED_MESSAGES,
+} from './local-mode'
 
 const ARGON2_OPTIONS = {
   algorithm: Algorithm.Argon2id,
@@ -250,6 +257,10 @@ export class AuthService {
 
     let credentialsFailed = false
     try {
+      if (isLocalMode() && normalizedUsername === LOCAL_ADMIN_USERNAME) {
+        await this.ensureLocalAdmin()
+      }
+
       const user = await this.prisma.user.findUnique({ where: { username: normalizedUsername } })
       const storedHash = user?.passwordHash ?? DUMMY_PASSWORD_HASH
       const valid = await this.verifyPassword(password, storedHash).catch(() => false)
@@ -292,6 +303,7 @@ export class AuthService {
     name: string,
     meta: SessionMeta = {},
   ): Promise<LoginResult> {
+    assertFeatureEnabled(LOCAL_MODE_DISABLED_MESSAGES.registration)
     const normalizedCode = validateInviteCode(code)
     const normalizedUsername = validateUsername(username)
     const validPassword = validatePassword(password)
@@ -373,6 +385,7 @@ export class AuthService {
   }
 
   async createInvite(adminId: string, expiresInHours = 168): Promise<CreatedInvite> {
+    assertFeatureEnabled(LOCAL_MODE_DISABLED_MESSAGES.inviteCreation)
     const hours = Math.trunc(expiresInHours)
     if (!Number.isFinite(hours) || hours < 1 || hours > 24 * 365) {
       throw new BadRequestException('Invite expiry must be between 1 and 8760 hours')
@@ -426,6 +439,7 @@ export class AuthService {
     newPassword: string,
     keepToken?: string,
   ): Promise<void> {
+    assertFeatureEnabled(LOCAL_MODE_DISABLED_MESSAGES.passwordChange)
     const validNewPassword = validatePassword(newPassword)
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -449,6 +463,57 @@ export class AuthService {
         where: keepTokenHash ? { userId, tokenHash: { not: keepTokenHash } } : { userId },
       })
     })
+  }
+
+  private async ensureLocalAdmin(): Promise<void> {
+    const existing = await this.prisma.user.findUnique({
+      where: { username: LOCAL_ADMIN_USERNAME },
+      select: { id: true, role: true, passwordHash: true },
+    })
+    if (!existing) {
+      const passwordHash = await this.hashPassword(LOCAL_ADMIN_PASSWORD)
+      try {
+        await this.prisma.user.create({
+          data: {
+            username: LOCAL_ADMIN_USERNAME,
+            name: env.ADMIN_NAME.trim() || 'Admin',
+            passwordHash,
+            role: Role.ADMIN,
+          },
+        })
+        return
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error
+      }
+    }
+
+    const current =
+      existing ??
+      (await this.prisma.user.findUnique({
+        where: { username: LOCAL_ADMIN_USERNAME },
+        select: { id: true, role: true, passwordHash: true },
+      }))
+    if (!current) {
+      throw new InternalServerErrorException('Could not initialize the local administrator')
+    }
+
+    const valid = await this.verifyPassword(LOCAL_ADMIN_PASSWORD, current.passwordHash).catch(
+      () => false,
+    )
+    if (current.role === Role.ADMIN && valid) return
+
+    const data: Prisma.UserUpdateInput = { role: Role.ADMIN }
+    if (!valid) {
+      data.passwordHash = await this.hashPassword(LOCAL_ADMIN_PASSWORD)
+    }
+    if (data.passwordHash) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.user.update({ where: { id: current.id }, data })
+        await tx.session.deleteMany({ where: { userId: current.id } })
+      })
+    } else {
+      await this.prisma.user.update({ where: { id: current.id }, data })
+    }
   }
 
   private async createSessionRecord(

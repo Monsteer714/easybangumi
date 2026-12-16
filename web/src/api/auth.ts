@@ -1,5 +1,9 @@
 import { apiFetch } from './client'
-import type { ApiLoginInput, ApiRegisterInput, ApiUser } from './types'
+import type { ApiAuthConfig, ApiLoginInput, ApiRegisterInput, ApiUser } from './types'
+
+export function authConfig(signal?: AbortSignal): Promise<ApiAuthConfig> {
+  return apiFetch<ApiAuthConfig>('/auth/config', { signal })
+}
 
 export function login(input: ApiLoginInput, signal?: AbortSignal): Promise<ApiUser> {
   return apiFetch<ApiUser>('/auth/login', { method: 'POST', json: input, signal })

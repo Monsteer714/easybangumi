@@ -10,6 +10,7 @@ import {
   Req,
   Res,
   UseGuards,
+  type PipeTransform,
 } from '@nestjs/common'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import '@fastify/cookie'
@@ -22,6 +23,7 @@ import { AuthService, type SessionMeta, type SessionSummary } from './auth.servi
 import {
   changePasswordSchema,
   createInviteSchema,
+  localLoginSchema,
   loginSchema,
   registerSchema,
   sessionIdSchema,
@@ -30,6 +32,14 @@ import {
   type LoginInput,
   type RegisterInput,
 } from './dto'
+import {
+  DisabledInLocalMode,
+  getAuthConfig,
+  isLocalMode,
+  LOCAL_MODE_DISABLED_MESSAGES,
+  LocalModeGuard,
+  type AuthConfig,
+} from './local-mode'
 import { getSessionToken, SessionGuard } from './session.guard'
 
 function requestMeta(request: FastifyRequest): SessionMeta {
@@ -39,14 +49,25 @@ function requestMeta(request: FastifyRequest): SessionMeta {
   }
 }
 
+class LoginSchemaPipe implements PipeTransform<unknown, LoginInput> {
+  transform(value: unknown): LoginInput {
+    return new ZodValidationPipe(isLocalMode() ? localLoginSchema : loginSchema).transform(value)
+  }
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Get('config')
+  config(): AuthConfig {
+    return getAuthConfig()
+  }
+
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(
-    @Body(new ZodValidationPipe(loginSchema)) body: LoginInput,
+    @Body(new LoginSchemaPipe()) body: LoginInput,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<AuthUser> {
@@ -83,6 +104,8 @@ export class AuthController {
   verify(): void {}
 
   @Post('register')
+  @UseGuards(LocalModeGuard)
+  @DisabledInLocalMode(LOCAL_MODE_DISABLED_MESSAGES.registration)
   async register(
     @Body(new ZodValidationPipe(registerSchema)) body: RegisterInput,
     @Req() request: FastifyRequest,
@@ -100,7 +123,8 @@ export class AuthController {
   }
 
   @Post('invites')
-  @UseGuards(SessionGuard, AdminGuard)
+  @UseGuards(LocalModeGuard, SessionGuard, AdminGuard)
+  @DisabledInLocalMode(LOCAL_MODE_DISABLED_MESSAGES.inviteCreation)
   createInvite(
     @CurrentUser() user: AuthUser,
     @Body(new ZodValidationPipe(createInviteSchema)) body: CreateInviteInput,
@@ -124,7 +148,8 @@ export class AuthController {
   }
 
   @Post('change-password')
-  @UseGuards(SessionGuard)
+  @UseGuards(LocalModeGuard, SessionGuard)
+  @DisabledInLocalMode(LOCAL_MODE_DISABLED_MESSAGES.passwordChange)
   @HttpCode(HttpStatus.OK)
   async changePassword(
     @CurrentUser() user: AuthUser,

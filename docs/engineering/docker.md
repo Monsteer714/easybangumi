@@ -47,7 +47,7 @@ PR 1 冻结如下形态：同一份源码/版本产出三个镜像；本地分�
 - 命名卷：`pg_data`、`redis_data`、`media`、`downloads`、`qbittorrent_config`、`caddy_data`、`caddy_config`。
 - 首次部署目录为空；目录与封面通过应用自己的导入流程进入数据库/媒体卷。本地开发 seed 不随容器初始化。
 - 不提供开发用 Compose；主机开发直接使用 `npm run dev`。
-- 本轮明确不改认证/注册代码；本地 `admin/admin` 默认登录与一键初始化推迟到单独的显式本地模式 PR，且必须由明确的本地部署模式保护，不能影响 production 配置。
+- Local `APP_MODE=local` 认证模式已实现（固定 `admin/admin`、启用正常 Session、关闭注册/邀请/改密接口、前端隐藏注册入口，详见 [local-mode.md](./local-mode.md)）；local Compose 的默认模式切换与一键初始化由后续本地启动 PR 接入，不能影响 production 配置。
 
 ### 生产 overlay（`server/docker-compose.prod.yml`）
 
@@ -93,4 +93,4 @@ CI 门禁验证：独立 job `Docker / build, compose, smoke` 在 PR CI 通过�
 - GHCR 镜像发布、release 版本固定流程、多架构构建；
 - 生产域名 TLS 签发、`forward_auth` 媒体鉴权、目标主机完整部署；
 - 真实 qBittorrent/Bangumi/ffmpeg 实网链路与浏览器播放 E2E；
-- 本地 `admin/admin` 登录与一键初始化（后续单独设计）。
+- local Compose 默认切换 `APP_MODE=local` 与一键初始化（启动体验后续 PR；认证模式本身已实现）。

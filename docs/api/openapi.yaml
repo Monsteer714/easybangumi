@@ -246,6 +246,25 @@ components:
         - acquisition
         - transcode
         - maintenance
+    AuthConfig:
+      type: object
+      properties:
+        mode:
+          type: string
+          enum:
+            - local
+            - production
+        registrationEnabled:
+          type: boolean
+        inviteCreationEnabled:
+          type: boolean
+        passwordChangeEnabled:
+          type: boolean
+      required:
+        - mode
+        - registrationEnabled
+        - inviteCreationEnabled
+        - passwordChangeEnabled
     AuthUser:
       type: object
       properties:
@@ -4284,6 +4303,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
+  /api/auth/config:
+    get:
+      tags:
+        - auth
+      summary: Public mode and capability configuration
+      security: []
+      responses:
+        "200":
+          description: Capability configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthConfig"
   /api/auth/login:
     post:
       tags:
@@ -4395,6 +4427,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Registration is disabled in local mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: Request conflicts with the current state
           content:
@@ -4440,7 +4478,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Administrator role required
+          description: Administrator access required; disabled in local mode
           content:
             application/json:
               schema:
@@ -4523,6 +4561,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Password change is disabled in local mode
           content:
             application/json:
               schema:

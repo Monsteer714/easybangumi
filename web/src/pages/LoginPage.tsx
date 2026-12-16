@@ -19,7 +19,7 @@ function safeRedirect(value: string | null): string {
 export function LoginPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { user, status, login, register } = useAuth()
+  const { user, status, login, register, config } = useAuth()
   const [mode, setMode] = useState<Mode>('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -30,6 +30,10 @@ export function LoginPage() {
   const mounted = useRef(true)
   const requestRef = useRef<AbortController | null>(null)
   const redirect = safeRedirect(params.get('from'))
+  const registrationEnabled = config.registrationEnabled
+  const activeMode: Mode = registrationEnabled ? mode : 'login'
+  const localAdminLogin =
+    config.mode === 'local' && username.trim().toLowerCase() === 'admin' && password === 'admin'
 
   useEffect(() => {
     mounted.current = true
@@ -45,10 +49,10 @@ export function LoginPage() {
     if (!/^[a-zA-Z0-9_-]{3,32}$/.test(username.trim())) {
       return '用户名需为 3–32 位字母、数字、下划线或连字符'
     }
-    if (password.length < 8 || password.length > 128) {
+    if (!localAdminLogin && (password.length < 8 || password.length > 128)) {
       return '密码需为 8–128 位'
     }
-    if (mode === 'register') {
+    if (activeMode === 'register') {
       if (name.trim().length < 1 || name.trim().length > 40) {
         return '昵称需为 1–40 个字符'
       }
@@ -72,7 +76,7 @@ export function LoginPage() {
     requestRef.current = controller
     const timer = window.setTimeout(() => controller.abort(), 10_000)
     try {
-      if (mode === 'login') {
+      if (activeMode === 'login') {
         await login({ username: username.trim(), password }, controller.signal)
       } else {
         await register(
@@ -121,34 +125,36 @@ export function LoginPage() {
           </span>
         </div>
 
-        <h1 className="auth-title">{mode === 'login' ? '欢迎回来' : '加入这个小圈子'}</h1>
+        <h1 className="auth-title">{activeMode === 'login' ? '欢迎回来' : '加入这个小圈子'}</h1>
         <p className="auth-sub">
-          {mode === 'login'
+          {activeMode === 'login'
             ? '登录后同步追番状态；播放进度本地优先并写回 API，完整逐集历史仍在接入中。'
             : '注册需要管理员签发的邀请码，邀请码只能使用一次。'}
         </p>
 
-        <div className="auth-tabs" role="group" aria-label="登录或注册">
-          <button
-            type="button"
-            className={mode === 'login' ? 'is-active' : undefined}
-            aria-pressed={mode === 'login'}
-            onClick={() => switchMode('login')}
-          >
-            登录
-          </button>
-          <button
-            type="button"
-            className={mode === 'register' ? 'is-active' : undefined}
-            aria-pressed={mode === 'register'}
-            onClick={() => switchMode('register')}
-          >
-            使用邀请码注册
-          </button>
-        </div>
+        {registrationEnabled && (
+          <div className="auth-tabs" role="group" aria-label="登录或注册">
+            <button
+              type="button"
+              className={activeMode === 'login' ? 'is-active' : undefined}
+              aria-pressed={activeMode === 'login'}
+              onClick={() => switchMode('login')}
+            >
+              登录
+            </button>
+            <button
+              type="button"
+              className={activeMode === 'register' ? 'is-active' : undefined}
+              aria-pressed={activeMode === 'register'}
+              onClick={() => switchMode('register')}
+            >
+              使用邀请码注册
+            </button>
+          </div>
+        )}
 
         <form className="auth-form" onSubmit={submit} noValidate>
-          {mode === 'register' && (
+          {activeMode === 'register' && (
             <>
               <label className="auth-field">
                 <span>邀请码</span>
@@ -196,8 +202,8 @@ export function LoginPage() {
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              placeholder="至少 8 位"
+              autoComplete={activeMode === 'login' ? 'current-password' : 'new-password'}
+              placeholder={config.mode === 'local' ? '本地模式默认 admin' : '至少 8 位'}
               required
             />
           </label>
@@ -223,7 +229,7 @@ export function LoginPage() {
           >
             {submitting ? (
               '请稍候…'
-            ) : mode === 'login' ? (
+            ) : activeMode === 'login' ? (
               <>
                 <LogIn size={15} /> 登录
               </>

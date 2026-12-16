@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LOCAL_ADMIN_PASSWORD, LOCAL_ADMIN_USERNAME } from './local-mode'
 
 export const usernameSchema = z
   .string()
@@ -29,6 +30,29 @@ export const loginSchema = z.object({
   username: usernameSchema,
   password: passwordSchema,
 })
+
+// Local mode accepts the fixed admin/admin credentials without loosening the
+// production login policy or the 8-character minimum for other accounts.
+export const localLoginSchema = z
+  .object({
+    username: usernameSchema,
+    password: z
+      .string()
+      .min(1, 'Password is required')
+      .max(128, 'Password must be at most 128 characters'),
+  })
+  .superRefine((value, ctx) => {
+    if (value.username === LOCAL_ADMIN_USERNAME && value.password === LOCAL_ADMIN_PASSWORD) {
+      return
+    }
+    if (value.password.length < 8) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['password'],
+        message: 'Password must be at least 8 characters',
+      })
+    }
+  })
 
 export const registerSchema = z.object({
   code: inviteCodeSchema,

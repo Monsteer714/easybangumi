@@ -4,8 +4,18 @@ import type {
   RevokeSessionResult,
   SessionSummary,
 } from '../../src/auth/auth.service'
+import type { AuthConfig } from '../../src/auth/local-mode'
 import type { AuthUser } from '../../src/common/auth-user'
 import { isoDate, responseSchema, RoleSchema } from './common'
+
+export const AuthConfigSchema = responseSchema<AuthConfig>()(
+  z.object({
+    mode: z.enum(['local', 'production']),
+    registrationEnabled: z.boolean(),
+    inviteCreationEnabled: z.boolean(),
+    passwordChangeEnabled: z.boolean(),
+  }),
+)
 
 export const AuthUserSchema = responseSchema<AuthUser>()(
   z.object({
@@ -62,6 +72,7 @@ export const RevokeSessionResultSchema = responseSchema<RevokeSessionResult>()(
 )
 
 export const authSchemas = {
+  AuthConfig: AuthConfigSchema,
   AuthUser: AuthUserSchema,
   LoginInput: LoginInputSchema,
   RegisterInput: RegisterInputSchema,

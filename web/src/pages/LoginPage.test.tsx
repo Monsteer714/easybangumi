@@ -4,15 +4,31 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LoginPage } from './LoginPage'
 import { ApiError } from '../api/client'
-import type { ApiUser } from '../api/types'
+import type { ApiAuthConfig, ApiUser } from '../api/types'
 import type { AuthStatus } from '../context/AuthContext'
 
 const auth = vi.hoisted(() => ({
   user: null as ApiUser | null,
   status: 'anonymous' as AuthStatus,
+  config: {
+    mode: 'production',
+    registrationEnabled: true,
+    inviteCreationEnabled: true,
+    passwordChangeEnabled: true,
+  } as ApiAuthConfig,
   login: vi.fn(),
   register: vi.fn(),
 }))
+
+function authConfig(overrides: Partial<ApiAuthConfig> = {}): ApiAuthConfig {
+  return {
+    mode: 'production',
+    registrationEnabled: true,
+    inviteCreationEnabled: true,
+    passwordChangeEnabled: true,
+    ...overrides,
+  }
+}
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => auth,
@@ -39,6 +55,7 @@ function submitButton() {
 beforeEach(() => {
   auth.user = null
   auth.status = 'anonymous'
+  auth.config = authConfig()
   auth.login.mockReset()
   auth.register.mockReset()
 })
@@ -97,6 +114,55 @@ describe('LoginPage', () => {
     await userEvent.click(submitButton())
 
     expect(await screen.findByText('library page')).toBeInTheDocument()
+  })
+
+  it('hides registration UI in local mode and submits admin/admin', async () => {
+    auth.config = authConfig({
+      mode: 'local',
+      registrationEnabled: false,
+      inviteCreationEnabled: false,
+      passwordChangeEnabled: false,
+    })
+    auth.login.mockResolvedValue({
+      id: 'admin-1',
+      username: 'admin',
+      name: 'Admin',
+      role: 'ADMIN',
+    })
+    renderLogin()
+
+    expect(screen.getByText('欢迎回来')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '使用邀请码注册' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: '登录或注册' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('邀请码')).not.toBeInTheDocument()
+    expect(screen.queryByText(/注册需要管理员签发的邀请码/)).not.toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('用户名'), 'admin')
+    await userEvent.type(screen.getByLabelText('密码'), 'admin')
+    await userEvent.click(submitButton())
+
+    expect(auth.login).toHaveBeenCalledWith(
+      { username: 'admin', password: 'admin' },
+      expect.anything(),
+    )
+    expect(await screen.findByText('library page')).toBeInTheDocument()
+  })
+
+  it('keeps 8-character password validation for non-admin accounts in local mode', async () => {
+    auth.config = authConfig({
+      mode: 'local',
+      registrationEnabled: false,
+      inviteCreationEnabled: false,
+      passwordChangeEnabled: false,
+    })
+    renderLogin()
+
+    await userEvent.type(screen.getByLabelText('用户名'), 'alice')
+    await userEvent.type(screen.getByLabelText('密码'), 'short')
+    await userEvent.click(submitButton())
+
+    expect(screen.getByRole('alert')).toHaveTextContent('密码需为 8–128 位')
+    expect(auth.login).not.toHaveBeenCalled()
   })
 
   it('redirects an authenticated visitor and rejects an unsafe return path', () => {

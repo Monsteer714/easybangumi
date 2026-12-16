@@ -172,8 +172,13 @@ per-episode history and complete cross-device sync are still missing.
 
 Implemented:
 
-- `/login` offers login and invite-code registration, validates the same
-  username/password rules as the API, and shows server errors inline.
+- `/login` offers login and invite-code registration in production, validates
+  the same username/password rules as the API, and shows server errors inline.
+- `AuthProvider` fetches public `GET /api/auth/config` (`mode`,
+  `registrationEnabled`, `inviteCreationEnabled`, `passwordChangeEnabled`).
+  When registration is disabled (local mode), the register tab and copy are
+  hidden and the fixed local `admin/admin` login is accepted while other
+  accounts retain the 8-character rule; backend mode guards remain authoritative.
 - `AuthProvider` bootstraps `GET /api/auth/me` with a 5-second timeout, exposes
   `loading`/`authenticated`/`anonymous`/`unavailable`, and treats non-JSON or
   unreachable responses as unavailable instead of an authenticated user.

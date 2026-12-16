@@ -21,6 +21,7 @@ export type ApiRoomStatus = Schemas['RoomStatus']
 export type ApiRoomRole = Schemas['RoomRole']
 
 export type ApiUser = Schemas['AuthUser']
+export type ApiAuthConfig = Schemas['AuthConfig']
 export type ApiLoginInput = Schemas['LoginInput']
 export type ApiRegisterInput = Schemas['RegisterInput']
 

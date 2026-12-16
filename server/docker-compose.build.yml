@@ -1,0 +1,34 @@
+services:
+  # Source-clone local build override. Distribution Compose stays image-only;
+  # use this file from the repo root:
+  #   docker compose -f server/docker-compose.yml -f server/docker-compose.build.yml up -d --build
+  # Compose resolves relative build paths from server/ (the base file directory),
+  # so `context: ..` is the repository root from either invocation directory.
+  api:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      target: runtime
+
+  worker:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      target: runtime
+
+  init:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      target: tools
+
+  tools:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      target: tools
+
+  web:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile

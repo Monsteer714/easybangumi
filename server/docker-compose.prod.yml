@@ -1,18 +1,36 @@
 services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set an explicit strong POSTGRES_PASSWORD for production}
+
   api:
     environment:
+      APP_MODE: production
       NODE_ENV: production
       COOKIE_SECURE: 'true'
 
   worker:
     environment:
+      APP_MODE: production
       NODE_ENV: production
       COOKIE_SECURE: 'true'
 
-  tools:
+  # Production migrations and admin bootstrap stay explicit via the tools
+  # profile. Keep the service present and exiting 0 so api/worker's
+  # service_completed_successfully dependency remains valid.
+  init:
     environment:
+      APP_MODE: production
       NODE_ENV: production
       COOKIE_SECURE: 'true'
+    command: ['sh', '-c', 'echo "production init is a no-op; run the tools profile"']
+
+  tools:
+    environment:
+      APP_MODE: production
+      NODE_ENV: production
+      COOKIE_SECURE: 'true'
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set an explicit strong ADMIN_PASSWORD (8-128 chars) for production}
 
   web:
     environment:

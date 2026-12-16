@@ -41,9 +41,10 @@ Docker
   docker/build-push-action@v7
     # server runtime、server tools、web 三个镜像，仅本地 tag :ci，不推送
   bash scripts/ci/docker-smoke.sh
-    # 校验 local 与 production override 的 docker compose config -q
-    # 启动 postgres/redis → tools（prisma migrate deploy + admin bootstrap）
-    # 启动 api/web → 经 web edge 校验 HTML/assets/SPA/404/API health/DB read
+    # 无 .env 校验 local 与 production override 的 docker compose config -q
+    # 启动 postgres/redis → api/web 由 init 自动迁移（不手动跑 tools）
+    # 经 web edge 校验本地 auth/config、admin/admin 登录与会话、
+    # HTML/assets/SPA/404/API health/DB read
 ```
 
 已具备：
@@ -54,7 +55,7 @@ Docker
 - controller 路由覆盖、`$ref` 解析、代表性 payload 解析
 - 后端单测/集成测试、前端 Vitest 测试和前后端构建
 - 根目录 ESLint + Prettier 质量门禁
-- 独立 `Docker / build, compose, smoke` job（已在 PR CI 运行通过并加入 `main` required checks，绑定 GitHub Actions app 15368）：本地构建 server runtime/tools 与 web 镜像（tag `:ci`、不推送、独立 GHA cache scope），校验 local 与 production override Compose 配置，并运行最小本地 Compose smoke（迁移、admin bootstrap、前端资源/SPA fallback、`/api/health`、`/api/anime` 读取）；失败上传诊断 artifact
+- 独立 `Docker / build, compose, smoke` job（已在 PR CI 运行通过并加入 `main` required checks，绑定 GitHub Actions app 15368）：本地构建 server runtime/tools 与 web 镜像（tag `:ci`、不推送、独立 GHA cache scope），校验 local 与 production override Compose 配置，并运行本地模式 smoke（无 `.env`、`init` 自动迁移、本地 `admin/admin` 登录与能力开关、前端资源/SPA fallback、`/api/health`、`/api/anime` 读取）；失败上传诊断 artifact
 - `main` 的 branch protection、required checks、squash-only 合并
 
 关键限制：
@@ -142,13 +143,13 @@ CI 在现有 Server/Web job 内运行 coverage 并上传 `server-coverage-unit`�
 
 ## 3. P1 · 真实链路和交付物
 
-| ID    | 内容                          | 验收标准                                                                                                                                                                                                                                                                                                                                  | 状态    |
-| ----- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| P1-6  | Docker build + compose config | 独立 CI job 构建 server runtime/tools 与 web 镜像（tag `ci`，不推送）；local 与 production override `docker compose config -q` 通过；最小本地 Compose smoke 完成迁移 + admin bootstrap，经 web edge 校验 HTML/assets/SPA fallback/缺失资源 4xx、`/api/health` 与 `/api/anime`；check 名称为 `Docker / build, compose, smoke`，已 required | Done    |
-| P1-7  | Playwright PR smoke           | 提交 Playwright 套件；使用 mock/fixture API；覆盖登录、首页、目录、追番、播放页挂载、Review 绑定                                                                                                                                                                                                                                          | Planned |
-| P1-8  | 安全扫描                      | `npm audit`（至少生产依赖）、Dependabot、CodeQL、SBOM；镜像扫描可后续加入                                                                                                                                                                                                                                                                 | Planned |
-| P1-9  | 运行时 OpenAPI 契约测试       | 启动真实 API 后，对关键响应按 OpenAPI schema 校验；不是只检查生成文件是否最新                                                                                                                                                                                                                                                             | Planned |
-| P1-10 | 测试报告 artifact             | 上传 JUnit、coverage、Playwright trace/video/screenshot；失败时可直接定位                                                                                                                                                                                                                                                                 | Planned |
+| ID    | 内容                          | 验收标准                                                                                                                                                                                                                                                                                                                                                              | 状态    |
+| ----- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| P1-6  | Docker build + compose config | 独立 CI job 构建 server runtime/tools 与 web 镜像（tag `ci`，不推送）；local 与 production override `docker compose config -q` 通过；本地模式 Compose smoke 完成 `init` 自动迁移、本地 `admin/admin` 登录/能力开关，经 web edge 校验 HTML/assets/SPA fallback/缺失资源 4xx、`/api/health` 与 `/api/anime`；check 名称为 `Docker / build, compose, smoke`，已 required | Done    |
+| P1-7  | Playwright PR smoke           | 提交 Playwright 套件；使用 mock/fixture API；覆盖登录、首页、目录、追番、播放页挂载、Review 绑定                                                                                                                                                                                                                                                                      | Planned |
+| P1-8  | 安全扫描                      | `npm audit`（至少生产依赖）、Dependabot、CodeQL、SBOM；镜像扫描可后续加入                                                                                                                                                                                                                                                                                             | Planned |
+| P1-9  | 运行时 OpenAPI 契约测试       | 启动真实 API 后，对关键响应按 OpenAPI schema 校验；不是只检查生成文件是否最新                                                                                                                                                                                                                                                                                         | Planned |
+| P1-10 | 测试报告 artifact             | 上传 JUnit、coverage、Playwright trace/video/screenshot；失败时可直接定位                                                                                                                                                                                                                                                                                             | Planned |
 
 ### P1-6 补充
 
@@ -156,11 +157,13 @@ Docker CI check 已在 PR #27 的 CI 实际运行通过（冷缓存约 3m59s）�
 
 - `.github/workflows/ci.yml` 新增并行 job `Docker / build, compose, smoke`（`runs-on: ubuntu-latest`、`timeout-minutes: 15`、`permissions: contents: read`），运行事件与现有 workflow 一致；名称固定用于 branch protection。
 - 使用 Docker Buildx 本地构建三个镜像（`push: false`、`load: true`），tag 为 `ghcr.io/monsteer714/easybangumi-{server,tools,web}:ci`：`server/Dockerfile` target `runtime`（api/worker）、`server/Dockerfile` target `tools`（migrate + admin bootstrap）、`web/Dockerfile`（Caddy 静态资源与 edge proxy）。每个镜像使用独立 GHA cache scope（`server-runtime`、`server-tools`、`web`），`mode=max`。
-- `scripts/ci/docker-smoke.sh` 将 `server/docker-compose.yml` 与 `server/docker-compose.prod.yml` 复制到隔离临时目录，生成权限 600 的临时 `.env`（仅 CI 测试值，`EASYBANGUMI_VERSION=ci`）并使用唯一 Compose project name：
-  - `docker compose config -q` 校验 local 配置，以及设置 `APP_DOMAIN=ci.example.test` 时的 production override；
-  - 启动 postgres/redis，运行 `--profile tools run --rm tools`（`prisma migrate deploy` + `prisma/bootstrap-admin.ts`），再启动 api/web；
+- `scripts/ci/docker-smoke.sh` 将 `server/docker-compose.yml` 与 `server/docker-compose.prod.yml` 复制到隔离临时目录，不生成 `.env`（通过命令环境传入 `EASYBANGUMI_VERSION=ci`、`WEB_PORT`、`API_PORT`、`WEB_BIND` 或生产占位测试值）并使用唯一 Compose project name：
+  - `docker compose config -q` 无 `.env` 校验 local 配置；用占位 `APP_DOMAIN=ci.example.test`、`POSTGRES_PASSWORD`、`ADMIN_PASSWORD` 校验 production override（不打印/不提交凭据）；
+  - 启动 postgres/redis，再启动 api/web 由默认 `init` 服务自动执行 `prisma migrate deploy`（不手动运行 `tools`/admin bootstrap）；
+  - 经 web edge 校验本地能力开关 `GET /api/auth/config`（local 且三项 disabled）、`POST /api/auth/login` 使用 `admin/admin` 返回 2xx 并设置 HttpOnly Cookie、携带 Cookie 的 `GET /api/auth/me` 返回管理员用户；
   - 经 web edge 校验：`/` 返回 2xx HTML；index 引用的 `/assets/*.js`/`*.css` 非空、2xx 且 Content-Type 正确；SPA deep route fallback 返回 index HTML；缺失 `/assets/does-not-exist.js` 返回 4xx 且不是 HTML；`/api/health` 返回 JSON `status=ok`；`/api/anime` 返回合法 JSON 对象/数组；
   - 失败时收集 `docker compose ps -a`（`docker-ps.json`）和带时间戳/无颜色的日志（`docker-compose.log`，测试凭据脱敏）到 `.docker-smoke-logs`（可由 `SMOKE_LOG_DIR` 覆盖）并上传 artifact；始终 `down -v --remove-orphans` 清理容器/卷并删除临时目录。本地可用 `WEB_PORT`（默认 18080）/`API_PORT`（默认 13000）覆盖端口。
+- 本地模式 smoke 的脚本与配置校验已更新；本地整合认证实现后已通过完整运行 smoke（`init` 迁移、`admin/admin` 登录、`/api/auth/config`、SPA/资源/API 检查），PR CI 会复跑该流程。
 - 边界：CI 不推送或发布镜像；不验证生产 Caddy TLS、`forward_auth` 媒体鉴权、真实 staging 或外部服务。版本 tag、镜像推送/发布和漏洞扫描留待后续。
 
 ### P1-7 分层

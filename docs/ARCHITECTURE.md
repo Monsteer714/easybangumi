@@ -259,6 +259,7 @@ server/src/worker.ts      独立 Worker 入口
 ### 6.2 认证与权限
 
 - **不开放注册**。管理员生成一次性邀请码（默认 7 天有效），用户凭码设置用户名/密码。
+- **显式 local 模式**（`APP_MODE=local`，默认 `production`）：仅非 production 且 `COOKIE_SECURE=false` 时允许，提供固定 `admin/admin` 登录（真实 Argon2 hash + 正常 HttpOnly Session），关闭注册、邀请创建和改密接口；`GET /api/auth/config` 返回前端所需能力标志。local 模式与 production 模式通过启动校验硬隔离，不改变 production 的邀请制/密码策略。
 - 注册先校验邀请码，再计算 Argon2 哈希；邀请码只在用户和会话创建成功时标记已用。注册按 IP 限制为 10 次/小时。
 - 密码使用 Argon2id；登录成功发 **HttpOnly + Secure + SameSite=Lax** 的 session cookie。`NODE_ENV=production` 时必须显式设置 `COOKIE_SECURE=true`，否则进程拒绝启动；开发/测试默认不要求 Secure。
 - 登录失败在 Argon2 校验前计数：IP+用户名 5 次/15 分钟，IP 20 次/15 分钟，用户名 10 次/15 分钟。当前是单进程内存滑动窗口，多副本部署时每个副本独立计数，横向扩展前应迁移到 Redis。
@@ -429,46 +430,48 @@ model RoomMessage {
 
 ### 6.4 API 设计（REST）
 
-| 方法   | 路径                                         | 说明                                                                              |
-| ------ | -------------------------------------------- | --------------------------------------------------------------------------------- |
-| POST   | `/api/auth/login`                            | 用户名/密码登录                                                                   |
-| POST   | `/api/auth/logout`                           | 注销                                                                              |
-| GET    | `/api/auth/me`                               | 当前用户                                                                          |
-| GET    | `/api/auth/verify`                           | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用 |
-| POST   | `/api/auth/register`                         | 邀请码注册                                                                        |
-| POST   | `/api/auth/invites`                          | 管理员生成邀请码                                                                  |
-| GET    | `/api/anime`                                 | `q / genre / status / sort / page / pageSize`                                     |
-| GET    | `/api/anime/:slug`                           | 详情 + 分集                                                                       |
-| GET    | `/api/anime/:slug/episodes`                  | 分集列表                                                                          |
-| GET    | `/api/anime/calendar`                        | 本周放送日历                                                                      |
-| GET    | `/api/playback/episodes/:episodeId`          | 按分集 ID 取播放源                                                                |
-| GET    | `/api/playback/anime/:slug/episodes/:number` | 按番剧 slug + 集数取播放源                                                        |
-| GET    | `/api/library`                               | 当前用户追番，含每个番剧的 `latestProgress`                                       |
-| PUT    | `/api/library/:animeId`                      | 修改状态                                                                          |
-| DELETE | `/api/library/:animeId`                      | 取消追番                                                                          |
-| GET    | `/api/library/continue`                      | 继续观看列表                                                                      |
-| GET    | `/api/library/stats`                         | 追番与观看统计                                                                    |
-| PUT    | `/api/progress/:episodeId`                   | `{ positionSec, durationSec, completed?, clientUpdatedAt? }`                      |
-| POST   | `/api/rooms`                                 | 创建房间                                                                          |
-| GET    | `/api/rooms`                                 | 公开房间列表                                                                      |
-| GET    | `/api/rooms/:id`                             | 房间快照                                                                          |
-| POST   | `/api/rooms/:id/join`                        | 邀请码加入                                                                        |
-| GET    | `/api/rooms/:id/messages`                    | 最近 50 条聊天                                                                    |
-| POST   | `/api/rooms/:id/messages`                    | 发送聊天                                                                          |
-| POST   | `/api/admin/acquisitions`                    | 磁力 / RSS 入库                                                                   |
-| GET    | `/api/admin/tasks`                           | 任务列表（DB 状态 + qB 下载快照/汇总）                                            |
-| POST   | `/api/admin/tasks/batch`                     | 批量 pause/resume/start/retry/delete（最多 100，逐项结果）                        |
-| POST   | `/api/admin/tasks/:id/pause`                 | 暂停 qBittorrent 任务                                                             |
-| POST   | `/api/admin/tasks/:id/resume`                | 继续 qBittorrent 任务                                                             |
-| POST   | `/api/admin/tasks/:id/retry`                 | 重试                                                                              |
-| DELETE | `/api/admin/tasks/:id`                       | 删除任务并踢出 qBittorrent 队列                                                   |
-| POST   | `/api/admin/tasks/:id/confirm`               | 人工确认匹配                                                                      |
-| GET    | `/api/admin/feeds`                           | RSS 列表                                                                          |
-| POST   | `/api/admin/feeds`                           | 添加订阅                                                                          |
-| PATCH  | `/api/admin/feeds/:id`                       | 修改订阅                                                                          |
-| DELETE | `/api/admin/feeds/:id`                       | 删除订阅                                                                          |
-| POST   | `/api/admin/feeds/sync`                      | 手动同步 RSS                                                                      |
-| GET    | `/api/admin/stats`                           | 任务/订阅统计                                                                     |
+| 方法   | 路径                                         | 说明                                                                                 |
+| ------ | -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| POST   | `/api/auth/login`                            | 用户名/密码登录                                                                      |
+| POST   | `/api/auth/logout`                           | 注销                                                                                 |
+| GET    | `/api/auth/me`                               | 当前用户                                                                             |
+| GET    | `/api/auth/verify`                           | 会话校验：有效 204 无 body，无效/缺失 401；供 Caddy `forward_auth` 与媒体守卫使用    |
+| GET    | `/api/auth/config`                           | 公开能力标志：`mode/registrationEnabled/inviteCreationEnabled/passwordChangeEnabled` |
+| POST   | `/api/auth/register`                         | 邀请码注册（local 模式返回 403）                                                     |
+| POST   | `/api/auth/invites`                          | 管理员生成邀请码（local 模式返回 403）                                               |
+| POST   | `/api/auth/change-password`                  | 修改当前用户密码（local 模式返回 403）                                               |
+| GET    | `/api/anime`                                 | `q / genre / status / sort / page / pageSize`                                        |
+| GET    | `/api/anime/:slug`                           | 详情 + 分集                                                                          |
+| GET    | `/api/anime/:slug/episodes`                  | 分集列表                                                                             |
+| GET    | `/api/anime/calendar`                        | 本周放送日历                                                                         |
+| GET    | `/api/playback/episodes/:episodeId`          | 按分集 ID 取播放源                                                                   |
+| GET    | `/api/playback/anime/:slug/episodes/:number` | 按番剧 slug + 集数取播放源                                                           |
+| GET    | `/api/library`                               | 当前用户追番，含每个番剧的 `latestProgress`                                          |
+| PUT    | `/api/library/:animeId`                      | 修改状态                                                                             |
+| DELETE | `/api/library/:animeId`                      | 取消追番                                                                             |
+| GET    | `/api/library/continue`                      | 继续观看列表                                                                         |
+| GET    | `/api/library/stats`                         | 追番与观看统计                                                                       |
+| PUT    | `/api/progress/:episodeId`                   | `{ positionSec, durationSec, completed?, clientUpdatedAt? }`                         |
+| POST   | `/api/rooms`                                 | 创建房间                                                                             |
+| GET    | `/api/rooms`                                 | 公开房间列表                                                                         |
+| GET    | `/api/rooms/:id`                             | 房间快照                                                                             |
+| POST   | `/api/rooms/:id/join`                        | 邀请码加入                                                                           |
+| GET    | `/api/rooms/:id/messages`                    | 最近 50 条聊天                                                                       |
+| POST   | `/api/rooms/:id/messages`                    | 发送聊天                                                                             |
+| POST   | `/api/admin/acquisitions`                    | 磁力 / RSS 入库                                                                      |
+| GET    | `/api/admin/tasks`                           | 任务列表（DB 状态 + qB 下载快照/汇总）                                               |
+| POST   | `/api/admin/tasks/batch`                     | 批量 pause/resume/start/retry/delete（最多 100，逐项结果）                           |
+| POST   | `/api/admin/tasks/:id/pause`                 | 暂停 qBittorrent 任务                                                                |
+| POST   | `/api/admin/tasks/:id/resume`                | 继续 qBittorrent 任务                                                                |
+| POST   | `/api/admin/tasks/:id/retry`                 | 重试                                                                                 |
+| DELETE | `/api/admin/tasks/:id`                       | 删除任务并踢出 qBittorrent 队列                                                      |
+| POST   | `/api/admin/tasks/:id/confirm`               | 人工确认匹配                                                                         |
+| GET    | `/api/admin/feeds`                           | RSS 列表                                                                             |
+| POST   | `/api/admin/feeds`                           | 添加订阅                                                                             |
+| PATCH  | `/api/admin/feeds/:id`                       | 修改订阅                                                                             |
+| DELETE | `/api/admin/feeds/:id`                       | 删除订阅                                                                             |
+| POST   | `/api/admin/feeds/sync`                      | 手动同步 RSS                                                                         |
+| GET    | `/api/admin/stats`                           | 任务/订阅统计                                                                        |
 
 HTTP 契约由 `server/contract/` 生成到 `docs/api/openapi.yaml`，前端类型由
 `web/src/api/schema.d.ts` 生成并经 `web/src/api/types.ts` 复用。`server/` 的

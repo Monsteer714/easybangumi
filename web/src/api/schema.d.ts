@@ -40,6 +40,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public mode and capability configuration */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Capability configuration */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuthConfig"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -272,6 +308,15 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorResponse"];
                     };
                 };
+                /** @description Registration is disabled in local mode */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
                 /** @description Request conflicts with the current state */
                 409: {
                     headers: {
@@ -348,7 +393,7 @@ export interface paths {
                         "application/json": components["schemas"]["ErrorResponse"];
                     };
                 };
-                /** @description Administrator role required */
+                /** @description Administrator access required; disabled in local mode */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -501,6 +546,15 @@ export interface paths {
                 };
                 /** @description Authentication required */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description Password change is disabled in local mode */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3305,6 +3359,13 @@ export interface components {
                 delayed: number;
                 paused: number;
             };
+        };
+        AuthConfig: {
+            /** @enum {string} */
+            mode: "local" | "production";
+            registrationEnabled: boolean;
+            inviteCreationEnabled: boolean;
+            passwordChangeEnabled: boolean;
         };
         AuthUser: {
             id: string;

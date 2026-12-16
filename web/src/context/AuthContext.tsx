@@ -9,20 +9,29 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  authConfig as authConfigRequest,
   currentUser,
   login as loginRequest,
   logout as logoutRequest,
   register as registerRequest,
 } from '../api/auth'
 import { ApiError } from '../api/client'
-import type { ApiLoginInput, ApiRegisterInput, ApiUser } from '../api/types'
+import type { ApiAuthConfig, ApiLoginInput, ApiRegisterInput, ApiUser } from '../api/types'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous' | 'unavailable'
+
+const FALLBACK_AUTH_CONFIG: ApiAuthConfig = {
+  mode: 'production',
+  registrationEnabled: true,
+  inviteCreationEnabled: true,
+  passwordChangeEnabled: true,
+}
 
 interface AuthContextValue {
   user: ApiUser | null
   status: AuthStatus
   error: string | null
+  config: ApiAuthConfig
   login: (input: ApiLoginInput, signal?: AbortSignal) => Promise<ApiUser>
   register: (input: ApiRegisterInput, signal?: AbortSignal) => Promise<ApiUser>
   logout: () => Promise<void>
@@ -45,11 +54,56 @@ function assertApiUser(value: unknown): ApiUser {
   return { id: user.id, username: user.username, name: user.name, role: user.role }
 }
 
+function parseAuthConfig(value: unknown): ApiAuthConfig | null {
+  if (!value || typeof value !== 'object') return null
+  const config = value as Partial<ApiAuthConfig>
+  if (
+    (config.mode !== 'local' && config.mode !== 'production') ||
+    typeof config.registrationEnabled !== 'boolean' ||
+    typeof config.inviteCreationEnabled !== 'boolean' ||
+    typeof config.passwordChangeEnabled !== 'boolean'
+  ) {
+    return null
+  }
+  return {
+    mode: config.mode,
+    registrationEnabled: config.registrationEnabled,
+    inviteCreationEnabled: config.inviteCreationEnabled,
+    passwordChangeEnabled: config.passwordChangeEnabled,
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(null)
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [error, setError] = useState<string | null>(null)
+  const [config, setConfig] = useState<ApiAuthConfig>(FALLBACK_AUTH_CONFIG)
   const requestId = useRef(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 5_000)
+    let active = true
+    void authConfigRequest(controller.signal)
+      .then((value) => {
+        if (!active) return
+        const parsed = parseAuthConfig(value)
+        if (parsed) setConfig(parsed)
+      })
+      .catch(() => {
+        // Mode capabilities are advisory UI hints; keep production defaults
+        // (all capabilities enabled) when the public config cannot be loaded.
+        // The API still enforces the real mode on every request.
+      })
+      .finally(() => {
+        window.clearTimeout(timer)
+      })
+    return () => {
+      active = false
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [])
 
   const refresh = useCallback(async () => {
     const id = ++requestId.current
@@ -114,8 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, error, login, register, logout, refresh }),
-    [user, status, error, login, register, logout, refresh],
+    () => ({ user, status, error, config, login, register, logout, refresh }),
+    [user, status, error, config, login, register, logout, refresh],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

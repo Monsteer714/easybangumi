@@ -60,6 +60,7 @@ export function parseTrustProxy(value: string): false | string | string[] {
 const EnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    APP_MODE: z.enum(['local', 'production']).default('production'),
     PORT: z.coerce.number().int().positive().default(3000),
     DATABASE_URL: z
       .string()
@@ -126,6 +127,24 @@ const EnvSchema = z
       .default(24 * 60 * 60_000),
   })
   .superRefine((value, ctx) => {
+    if (value.APP_MODE === 'local') {
+      if (value.NODE_ENV === 'production') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['APP_MODE'],
+          message:
+            'APP_MODE=local requires NODE_ENV to be development or test; NODE_ENV=production requires APP_MODE=production',
+        })
+      }
+      if (value.COOKIE_SECURE) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['COOKIE_SECURE'],
+          message:
+            'APP_MODE=local requires COOKIE_SECURE=false; local mode is served over plain HTTP',
+        })
+      }
+    }
     if (value.NODE_ENV === 'production' && !value.COOKIE_SECURE) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -137,6 +156,7 @@ const EnvSchema = z
   })
 
 export type AppEnv = z.infer<typeof EnvSchema>
+export type AppMode = AppEnv['APP_MODE']
 
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   return EnvSchema.parse(source)

@@ -9,7 +9,7 @@ import {
 import { Role } from '@prisma/client'
 import type { FastifyRequest } from 'fastify'
 import { createHash } from 'node:crypto'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AuthUser } from '../common/auth-user'
 import { env } from '../common/env'
 import type { PrismaService } from '../prisma/prisma.service'
@@ -94,6 +94,64 @@ const member: AuthUser = {
   username: 'alice',
   name: 'Alice',
   role: Role.MEMBER,
+}
+
+const originalAppMode = env.APP_MODE
+
+afterEach(() => {
+  env.APP_MODE = originalAppMode
+})
+
+interface StoredAdminUser {
+  id: string
+  username: string
+  name: string
+  passwordHash: string
+  role: Role
+}
+
+interface UserCreateArgs {
+  data: {
+    username: string
+    name: string
+    passwordHash: string
+    role: Role
+  }
+}
+
+interface UserUpdateArgs {
+  where: { id: string }
+  data: {
+    role?: Role
+    passwordHash?: string
+    lastLoginAt?: Date
+  }
+}
+
+function stubAdminStore(prisma: PrismaMock, initial: StoredAdminUser | null = null) {
+  let stored = initial
+  prisma.user.findUnique.mockImplementation(async () => stored)
+  prisma.user.create.mockImplementation(async (args: UserCreateArgs) => {
+    stored = { id: 'admin-1', ...args.data }
+    return stored
+  })
+  prisma.user.update.mockImplementation(async (args: UserUpdateArgs) => {
+    if (!stored || stored.id !== args.where.id) return null
+    stored = {
+      ...stored,
+      ...(args.data.role ? { role: args.data.role } : {}),
+      ...(args.data.passwordHash ? { passwordHash: args.data.passwordHash } : {}),
+    }
+    return stored
+  })
+  prisma.session.create.mockImplementation(async (args: { data: { expiresAt: Date } }) => ({
+    expiresAt: args.data.expiresAt,
+  }))
+  return {
+    get user(): StoredAdminUser | null {
+      return stored
+    },
+  }
 }
 
 describe('password hashing', () => {
@@ -518,6 +576,172 @@ describe('SessionGuard', () => {
     await expect(guard.canActivate(createContext(request))).rejects.toBeInstanceOf(
       UnauthorizedException,
     )
+  })
+})
+
+describe('local mode administration and login', () => {
+  it('creates a real Argon2-hashed admin account and signs in with admin/admin', async () => {
+    env.APP_MODE = 'local'
+    const prisma = createPrismaMock()
+    const service = createService(prisma)
+    const store = stubAdminStore(prisma)
+
+    const result = await service.login('Admin', 'admin', { ip: '127.0.0.1' })
+
+    expect(result.user).toEqual({
+      id: 'admin-1',
+      username: 'admin',
+      name: 'Admin',
+      role: Role.ADMIN,
+    })
+    expect(store.user).not.toBeNull()
+    expect(store.user?.username).toBe('admin')
+    expect(store.user?.role).toBe(Role.ADMIN)
+    expect(store.user?.passwordHash).toMatch(/^\$argon2id\$/)
+    await expect(service.verifyPassword('admin', store.user?.passwordHash ?? '')).resolves.toBe(
+      true,
+    )
+    expect(prisma.session.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: 'admin-1',
+          tokenHash: sha256(result.token),
+        }),
+      }),
+    )
+  })
+
+  it('resets an existing admin account whose stored password differs', async () => {
+    env.APP_MODE = 'local'
+    const prisma = createPrismaMock()
+    const service = createService(prisma)
+    const oldHash = await service.hashPassword('old-password')
+    const store = stubAdminStore(prisma, {
+      id: 'admin-1',
+      username: 'admin',
+      name: 'Existing Admin',
+      passwordHash: oldHash,
+      role: Role.ADMIN,
+    })
+
+    const result = await service.login('admin', 'admin', { ip: '127.0.0.1' })
+
+    expect(result.user.role).toBe(Role.ADMIN)
+    expect(store.user?.passwordHash).not.toBe(oldHash)
+    await expect(service.verifyPassword('admin', store.user?.passwordHash ?? '')).resolves.toBe(
+      true,
+    )
+    await expect(
+      service.verifyPassword('old-password', store.user?.passwordHash ?? ''),
+    ).resolves.toBe(false)
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'admin-1' },
+      data: expect.objectContaining({
+        role: Role.ADMIN,
+        passwordHash: expect.stringMatching(/^\$argon2id\$/),
+      }),
+    })
+  })
+
+  it('promotes an existing admin user to the ADMIN role without rehashing a matching password', async () => {
+    env.APP_MODE = 'local'
+    const prisma = createPrismaMock()
+    const service = createService(prisma)
+    const adminHash = await service.hashPassword('admin')
+    const store = stubAdminStore(prisma, {
+      id: 'admin-1',
+      username: 'admin',
+      name: 'Admin',
+      passwordHash: adminHash,
+      role: Role.MEMBER,
+    })
+    const hashSpy = vi.spyOn(service, 'hashPassword')
+
+    const result = await service.login('admin', 'admin')
+
+    expect(result.user.role).toBe(Role.ADMIN)
+    expect(store.user?.role).toBe(Role.ADMIN)
+    expect(store.user?.passwordHash).toBe(adminHash)
+    expect(hashSpy).not.toHaveBeenCalled()
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'admin-1' },
+      data: { role: Role.ADMIN },
+    })
+  })
+
+  it('still signs in existing non-admin users with their own passwords', async () => {
+    env.APP_MODE = 'local'
+    const prisma = createPrismaMock()
+    const service = createService(prisma)
+    const passwordHash = await service.hashPassword('alice-password')
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      username: 'alice',
+      name: 'Alice',
+      passwordHash,
+      role: Role.MEMBER,
+    })
+    prisma.session.create.mockImplementation(async (args: { data: { expiresAt: Date } }) => ({
+      expiresAt: args.data.expiresAt,
+    }))
+
+    const result = await service.login('Alice', 'alice-password', { ip: '127.0.0.1' })
+
+    expect(result.user).toEqual({
+      id: 'user-1',
+      username: 'alice',
+      name: 'Alice',
+      role: Role.MEMBER,
+    })
+    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1)
+    expect(prisma.user.create).not.toHaveBeenCalled()
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { lastLoginAt: expect.any(Date) },
+    })
+  })
+
+  it('does not bootstrap the fixed admin account outside local mode', async () => {
+    env.APP_MODE = 'production'
+    const prisma = createPrismaMock()
+    const service = createService(prisma)
+    prisma.user.findUnique.mockResolvedValue(null)
+
+    await expect(service.login('admin', 'admin', { ip: '127.0.0.1' })).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    )
+    expect(prisma.user.create).not.toHaveBeenCalled()
+  })
+
+  it('rejects registration, invite creation, and password change with 403 before DB mutations', async () => {
+    env.APP_MODE = 'local'
+    const prisma = createPrismaMock()
+    const service = createService(prisma)
+    const hashSpy = vi.spyOn(service, 'hashPassword')
+
+    await expect(
+      service.registerWithInvite('invite-code', 'newuser', 'password123', 'New User'),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      message: 'Registration is disabled in local mode',
+    })
+    await expect(service.createInvite('admin-1')).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      message: 'Invite creation is disabled in local mode',
+    })
+    await expect(
+      service.changePassword('admin-1', 'current-password', 'new-password'),
+    ).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+      message: 'Password change is disabled in local mode',
+    })
+
+    expect(hashSpy).not.toHaveBeenCalled()
+    expect(prisma.invite.findFirst).not.toHaveBeenCalled()
+    expect(prisma.invite.create).not.toHaveBeenCalled()
+    expect(prisma.user.findUnique).not.toHaveBeenCalled()
+    expect(prisma.user.update).not.toHaveBeenCalled()
+    expect(prisma.$transaction).not.toHaveBeenCalled()
   })
 })
 

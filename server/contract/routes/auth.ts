@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  AuthConfigSchema,
   AuthUserSchema,
   ChangePasswordInputSchema,
   CreateInviteInputSchema,
@@ -13,7 +14,6 @@ import { OkResponseSchema } from '../schemas/common'
 import {
   BAD_REQUEST,
   CONFLICT,
-  FORBIDDEN,
   RATE_LIMITED,
   UNAUTHORIZED,
   errorResponse,
@@ -23,6 +23,17 @@ import {
 } from '../context'
 
 export function registerAuthRoutes(ctx: ContractContext): void {
+  ctx.registry.registerPath({
+    method: 'get',
+    path: '/api/auth/config',
+    tags: ['auth'],
+    summary: 'Public mode and capability configuration',
+    security: [],
+    responses: {
+      200: ctx.jsonResponse('Capability configuration', AuthConfigSchema),
+    },
+  })
+
   ctx.registry.registerPath({
     method: 'post',
     path: '/api/auth/login',
@@ -83,6 +94,7 @@ export function registerAuthRoutes(ctx: ContractContext): void {
     responses: {
       201: ctx.jsonResponse('Registered user', AuthUserSchema),
       400: BAD_REQUEST,
+      403: errorResponse('Registration is disabled in local mode'),
       409: CONFLICT,
       429: RATE_LIMITED,
     },
@@ -99,7 +111,7 @@ export function registerAuthRoutes(ctx: ContractContext): void {
       201: ctx.jsonResponse('Created invite', CreatedInviteSchema),
       400: BAD_REQUEST,
       401: UNAUTHORIZED,
-      403: FORBIDDEN,
+      403: errorResponse('Administrator access required; disabled in local mode'),
     },
   })
 
@@ -139,6 +151,7 @@ export function registerAuthRoutes(ctx: ContractContext): void {
       200: ctx.jsonResponse('Password changed', OkResponseSchema),
       400: BAD_REQUEST,
       401: UNAUTHORIZED,
+      403: errorResponse('Password change is disabled in local mode'),
     },
   })
 }

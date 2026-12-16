@@ -153,3 +153,57 @@ jobs:
       - run: npm ci --workspaces=false
       - run: npm run lint
       - run: npm run format:check
+
+  docker:
+    # Keep this name stable: branch protection can require this check.
+    name: Docker / build, compose, smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build server runtime image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          target: runtime
+          tags: ghcr.io/monsteer714/easybangumi-server:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=server-runtime
+          cache-to: type=gha,mode=max,scope=server-runtime
+      - name: Build server tools image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          target: tools
+          tags: ghcr.io/monsteer714/easybangumi-tools:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=server-tools
+          cache-to: type=gha,mode=max,scope=server-tools
+      - name: Build web image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: web/Dockerfile
+          tags: ghcr.io/monsteer714/easybangumi-web:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Run Docker compose smoke
+        run: bash scripts/ci/docker-smoke.sh
+      - name: Upload Docker smoke diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-smoke-diagnostics
+          path: .docker-smoke-logs
+          if-no-files-found: ignore
+          retention-days: 14

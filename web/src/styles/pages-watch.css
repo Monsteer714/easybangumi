@@ -66,7 +66,7 @@
   border: 1px solid var(--line);
   border-radius: 9px;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--ink-rgb), 0.03);
   font-size: 9.5px;
   line-height: 1.5;
 }
@@ -136,7 +136,7 @@
   margin: 10px 0 15px;
   border: 1px solid var(--line);
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
 }
 
 .danmaku-bar:focus-within {
@@ -509,7 +509,7 @@
 }
 
 .watch-ep:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--ink-rgb), 0.045);
 }
 
 .watch-ep__num {
@@ -624,7 +624,7 @@
   overflow: hidden;
   background:
     radial-gradient(240px 180px at 100% 0%, rgba(255, 107, 157, 0.14), transparent 70%),
-    rgba(255, 255, 255, 0.02);
+    rgba(var(--ink-rgb), 0.02);
 }
 
 .watch-party-mini__top {
@@ -717,7 +717,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 
 .locked-state h3 {
@@ -750,7 +750,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 11px;
   color: var(--muted-dim);
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--ink-rgb), 0.035);
 }
 
 .rooms-join:focus-within {
@@ -800,7 +800,7 @@
   border: 1px dashed var(--line-strong);
   border-radius: 18px;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.016);
+  background: rgba(var(--ink-rgb), 0.016);
   transition:
     border-color 0.2s ease,
     background 0.2s ease;
@@ -851,7 +851,7 @@
   border: 1px solid var(--line);
   border-radius: 9px;
   color: var(--muted-dim);
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--ink-rgb), 0.02);
   font-size: 9.5px;
 }
 

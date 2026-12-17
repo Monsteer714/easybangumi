@@ -7,7 +7,10 @@ import './styles/pages-core.css'
 import './styles/pages-watch.css'
 import './styles/pages-rooms.css'
 import './styles/pages-manage.css'
+import './styles/pages-home.css'
 import './styles/typography.css'
+import './styles/site-shell.css'
+import './styles/theme-light.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -7,7 +7,7 @@ import { env } from '../common/env'
 import { PrismaService } from '../prisma/prisma.service'
 import type { BangumiEpisode, BangumiSubject } from './bangumi.client'
 import { BangumiClient } from './bangumi.client'
-import { normalizeCoverJpeg } from './cover-image'
+import { normalizeBannerJpeg, normalizeCoverJpeg } from './cover-image'
 
 const COVER_MAX_BYTES = 10 * 1024 * 1024
 const COVER_TIMEOUT_MS = 15_000
@@ -34,6 +34,7 @@ interface AnimeMapping {
   tags: Prisma.InputJsonValue
   genres: string[]
   coverPath?: string
+  bannerCoverPath?: string
 }
 
 interface EpisodeMapping {
@@ -70,6 +71,12 @@ export interface BangumiServiceOptions {
   now?: () => Date
   coverTimeoutMs?: number
   coverProcessor?: CoverProcessor
+  bannerCoverProcessor?: CoverProcessor
+}
+
+interface DownloadedCovers {
+  coverPath: string | null
+  bannerCoverPath: string | null
 }
 
 function cleanText(value: unknown): string {
@@ -406,6 +413,10 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
 }
 
+function safeCoverStem(stem: string, fallback: string): string {
+  return /^[A-Za-z0-9._-]+$/.test(stem) && !stem.includes('..') ? stem : fallback
+}
+
 @Injectable()
 export class BangumiService {
   private readonly logger = new Logger(BangumiService.name)
@@ -414,6 +425,7 @@ export class BangumiService {
   private readonly now: () => Date
   private readonly coverTimeoutMs: number
   private readonly coverProcessor: CoverProcessor
+  private readonly bannerCoverProcessor: CoverProcessor
 
   constructor(
     private readonly prisma: PrismaService,
@@ -427,6 +439,9 @@ export class BangumiService {
     this.coverProcessor =
       options?.coverProcessor ??
       ((buffer) => normalizeCoverJpeg(buffer, { ffmpegPath: env.FFMPEG_PATH }))
+    this.bannerCoverProcessor =
+      options?.bannerCoverProcessor ??
+      ((buffer) => normalizeBannerJpeg(buffer, { ffmpegPath: env.FFMPEG_PATH }))
   }
 
   async syncSubject(bangumiId: number): Promise<SyncSubjectResult> {
@@ -435,15 +450,21 @@ export class BangumiService {
       this.bangumi.getEpisodes(bangumiId),
     ])
     const mapping = mapSubject(bangumiId, subject, episodes, this.now())
-    const coverPath = await this.downloadCover(bangumiId, subject)
+    const { coverPath, bannerCoverPath } = await this.downloadCovers(bangumiId, subject)
 
     const { slug: _slug, ...animeData } = mapping.anime
     if (coverPath) animeData.coverPath = coverPath
+    if (bannerCoverPath) animeData.bannerCoverPath = bannerCoverPath
 
     return this.prisma.$transaction(async (tx) => {
       const anime = await tx.anime.upsert({
         where: { bangumiId },
-        create: { bangumiId, ...mapping.anime, ...(coverPath ? { coverPath } : {}) },
+        create: {
+          bangumiId,
+          ...mapping.anime,
+          ...(coverPath ? { coverPath } : {}),
+          ...(bannerCoverPath ? { bannerCoverPath } : {}),
+        },
         update: animeData,
         select: { id: true, slug: true },
       })
@@ -506,7 +527,19 @@ export class BangumiService {
     return update
   }
 
-  private async downloadCover(bangumiId: number, subject: BangumiSubject): Promise<string | null> {
+  /**
+   * Downloads only the native-resolution banner derivative for an existing
+   * catalog row. Used by the one-time banner cover backfill script.
+   */
+  async syncBannerCover(bangumiId: number, fileStem: string): Promise<string | null> {
+    const subject = await this.bangumi.getSubject(bangumiId)
+    return this.downloadBannerCover(bangumiId, subject, fileStem)
+  }
+
+  private async fetchCoverOriginal(
+    bangumiId: number,
+    subject: BangumiSubject,
+  ): Promise<Buffer | null> {
     const raw = subject.images?.large ?? subject.images?.common ?? subject.images?.medium
     if (!raw) return null
 
@@ -540,29 +573,7 @@ export class BangumiService {
 
       const buffer = Buffer.from(await response.arrayBuffer())
       if (buffer.length === 0 || buffer.length > COVER_MAX_BYTES) return null
-
-      let cover: Buffer
-      try {
-        cover = await this.coverProcessor(buffer)
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'unknown error'
-        this.logger.warn(`Cover resize failed for subject ${bangumiId}: ${message}`)
-        return null
-      }
-      if (cover.length === 0 || cover.length > COVER_MAX_BYTES) return null
-
-      const directory = path.join(this.mediaRoot, 'covers')
-      const temporaryDirectory = path.join(directory, '.tmp')
-      await mkdir(temporaryDirectory, { recursive: true })
-      const target = path.join(directory, `bgm-${bangumiId}.jpg`)
-      const temporary = path.join(temporaryDirectory, `bgm-${bangumiId}-${randomUUID()}.jpg`)
-      try {
-        await writeFile(temporary, cover)
-        await rename(temporary, target)
-      } finally {
-        await rm(temporary, { force: true })
-      }
-      return `/media/covers/bgm-${bangumiId}.jpg`
+      return buffer
     } catch (error) {
       if (isAbortError(error)) {
         this.logger.warn(`Cover download timed out for subject ${bangumiId}`)
@@ -574,5 +585,107 @@ export class BangumiService {
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  private async processCover(
+    bangumiId: number,
+    label: string,
+    processor: CoverProcessor,
+    original: Buffer,
+  ): Promise<Buffer | null> {
+    try {
+      const processed = await processor(original)
+      if (processed.length === 0 || processed.length > COVER_MAX_BYTES) return null
+      return processed
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error'
+      this.logger.warn(`${label} resize failed for subject ${bangumiId}: ${message}`)
+      return null
+    }
+  }
+
+  private async writeCoverFile(filename: string, bytes: Buffer): Promise<void> {
+    const directory = path.join(this.mediaRoot, 'covers')
+    const temporaryDirectory = path.join(directory, '.tmp')
+    await mkdir(temporaryDirectory, { recursive: true })
+    const target = path.join(directory, filename)
+    const temporary = path.join(
+      temporaryDirectory,
+      `${filename.replace(/\.jpg$/i, '')}-${randomUUID()}.jpg`,
+    )
+    try {
+      await writeFile(temporary, bytes)
+      await rename(temporary, target)
+    } finally {
+      await rm(temporary, { force: true })
+    }
+  }
+
+  private async downloadCovers(
+    bangumiId: number,
+    subject: BangumiSubject,
+  ): Promise<DownloadedCovers> {
+    const original = await this.fetchCoverOriginal(bangumiId, subject)
+    if (!original) return { coverPath: null, bannerCoverPath: null }
+
+    const cover = await this.processCover(bangumiId, 'Cover', this.coverProcessor, original)
+    if (!cover) return { coverPath: null, bannerCoverPath: null }
+
+    const banner = await this.processCover(
+      bangumiId,
+      'Banner cover',
+      this.bannerCoverProcessor,
+      original,
+    )
+
+    const coverFilename = `bgm-${bangumiId}.jpg`
+    try {
+      await this.writeCoverFile(coverFilename, cover)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error'
+      this.logger.warn(`Cover write failed for subject ${bangumiId}: ${message}`)
+      return { coverPath: null, bannerCoverPath: null }
+    }
+
+    let bannerCoverPath: string | null = null
+    if (banner) {
+      const bannerFilename = `bgm-${bangumiId}-banner.jpg`
+      try {
+        await this.writeCoverFile(bannerFilename, banner)
+        bannerCoverPath = `/media/covers/${bannerFilename}`
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'unknown error'
+        this.logger.warn(`Banner cover write failed for subject ${bangumiId}: ${message}`)
+      }
+    }
+
+    return { coverPath: `/media/covers/${coverFilename}`, bannerCoverPath }
+  }
+
+  private async downloadBannerCover(
+    bangumiId: number,
+    subject: BangumiSubject,
+    fileStem: string,
+  ): Promise<string | null> {
+    const original = await this.fetchCoverOriginal(bangumiId, subject)
+    if (!original) return null
+
+    const banner = await this.processCover(
+      bangumiId,
+      'Banner cover',
+      this.bannerCoverProcessor,
+      original,
+    )
+    if (!banner) return null
+
+    const filename = `${safeCoverStem(fileStem, `bgm-${bangumiId}`)}-banner.jpg`
+    try {
+      await this.writeCoverFile(filename, banner)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error'
+      this.logger.warn(`Banner cover write failed for subject ${bangumiId}: ${message}`)
+      return null
+    }
+    return `/media/covers/${filename}`
   }
 }

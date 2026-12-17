@@ -1,0 +1,100 @@
+/* Global light-theme tokens and overrides. Loaded after page styles. */
+
+:root {
+  --ink-rgb: 255, 255, 255;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --ink-rgb: 24, 25, 28;
+  --bg: #f6f7f8;
+  --bg-soft: #f1f2f3;
+  --bg-elev: #ffffff;
+  --surface: rgba(24, 25, 28, 0.035);
+  --surface-strong: rgba(24, 25, 28, 0.065);
+  --line: rgba(24, 25, 28, 0.09);
+  --line-strong: rgba(24, 25, 28, 0.16);
+  --text: #18191c;
+  --text-soft: #2f3238;
+  --muted: #61666d;
+  --muted-dim: #9499a0;
+  --pink: #fb7299;
+  --pink-bright: #e84b85;
+  --pink-deep: #d03171;
+  --cyan: #0e9f96;
+  --gold: #c26e00;
+  --violet: #723ecc;
+  --danger: #e23d3d;
+}
+
+html[data-theme='light'] body {
+  background: var(--bg);
+}
+
+html[data-theme='light'] body::before {
+  opacity: 0.012;
+}
+
+/* Video/player surfaces stay dark in light mode, so keep their glass highlights white. */
+.player,
+.player-gate,
+.room-player {
+  --ink-rgb: 255, 255, 255;
+}
+
+html[data-theme='light'] .modal-overlay {
+  background: rgba(24, 25, 28, 0.45);
+}
+
+html[data-theme='light'] .modal {
+  background:
+    radial-gradient(600px 260px at 100% 0%, rgba(255, 107, 157, 0.05), transparent 60%), #ffffff;
+  box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.2);
+}
+
+html[data-theme='light'] .toast {
+  background: rgba(255, 255, 255, 0.97);
+  color: var(--text);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+}
+
+html[data-theme='light'] .search__pop {
+  background: var(--bg-elev);
+  border-color: var(--line-strong);
+  box-shadow: 0 22px 50px -24px rgba(0, 0, 0, 0.22);
+}
+
+html[data-theme='light'] .btn--dark {
+  background: var(--bg-elev);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+html[data-theme='light'] .chip.is-active {
+  background: var(--text);
+  color: var(--bg-elev);
+}
+
+html[data-theme='light'] .status-picker option {
+  background: var(--bg-elev);
+}
+
+html[data-theme='light'] .aside-progress__ring span {
+  background: var(--bg-elev);
+}
+
+html[data-theme='light'] .avatar-stack .avatar {
+  border-color: var(--bg-elev);
+}
+
+html[data-theme='light'] .player-gate {
+  color: #fff;
+}
+
+html[data-theme='light'] .player-gate p {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+html[data-theme='light'] .search__all:hover {
+  color: var(--pink-deep);
+}

@@ -129,7 +129,7 @@ raw error bodies as HTML.
 
 ## Phase 1 · catalog read path
 
-Status: the browse list, sidebar airing count, global search, anime detail,
+Status: the browse list, unified top-nav shell, global search, anime detail,
 home page, room anime lookups, and watch-page anime/episode metadata load API
 data. `CatalogProvider` starts empty in production, requests the API, and shows
 an unavailable banner on failure. Demo mode keeps the seed as the initial and
@@ -144,7 +144,9 @@ Implemented:
    5-second timeout, and shows an unavailable banner instead of seed rows.
 2. `mapCatalogItems` adapts `ApiAnimeSummary` to the existing `Anime` view
    model. The API is authoritative for title, year, season, status, episode
-   counts, rating, rank, votes, weekday, studio, genres, and `coverPath`; the
+   counts, rating, rank, votes, weekday, studio, genres, `coverPath`, and the
+   nullable `bannerCoverPath` (native-resolution banner derivative; cards keep
+   using `coverPath` and the homepage banner falls back when it is absent); the
    optional seed supplies demo-only fields when demo mode is enabled.
 3. The detail and watch pages request `/api/anime/:slug` and replace the
    metadata and episode list with the response; a failed detail request does not

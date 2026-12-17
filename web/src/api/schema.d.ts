@@ -3445,6 +3445,7 @@ export interface components {
             titleJa: string;
             titleRomaji: string | null;
             coverPath: string | null;
+            bannerCoverPath: string | null;
             year: number | null;
             season: string | null;
             /** @enum {string} */
@@ -3471,6 +3472,7 @@ export interface components {
             titleJa: string;
             titleRomaji: string | null;
             coverPath: string | null;
+            bannerCoverPath: string | null;
             year: number | null;
             season: string | null;
             /** @enum {string} */
@@ -3519,6 +3521,7 @@ export interface components {
                 titleJa: string;
                 titleRomaji: string | null;
                 coverPath: string | null;
+                bannerCoverPath: string | null;
                 year: number | null;
                 season: string | null;
                 /** @enum {string} */
@@ -3551,6 +3554,7 @@ export interface components {
                 titleJa: string;
                 titleRomaji: string | null;
                 coverPath: string | null;
+                bannerCoverPath: string | null;
                 year: number | null;
                 season: string | null;
                 /** @enum {string} */

@@ -55,7 +55,7 @@ Two product shapes share the codebase:
 
 ### 3.1 Mode separation and compatibility
 
-- Keep implemented `APP_MODE=local` and `APP_MODE=production` behavior unchanged. A future public multi-tenant deployment mode (exact mode flag value and migration behavior defined in Phase 1) must be explicit and fail-safe: local `admin/admin` and local disabled-auth shortcuts can only be enabled by explicit local mode, never by public/production config.
+- Keep implemented `APP_MODE=local` and `APP_MODE=production` behavior unchanged. A future public multi-tenant deployment mode (exact mode flag value and migration behavior defined before public mode implementation) must be explicit and fail-safe: local `admin/admin` and local disabled-auth shortcuts can only be enabled by explicit local mode, never by public/production config.
 - Same repository, target workspace-aware schema, single long-term codebase; no long-lived fork/branch split. Local mode runs one default workspace; public mode runs multiple workspaces. Local-only behavior remains available and covered by tests during the workspace migration.
 
 ### 3.2 Tenancy, roles and scoping
@@ -121,4 +121,4 @@ Two product shapes share the codebase:
 
 ## 5. Implementation phases
 
-Implementation order, acceptance gates, dependencies and status are frozen in [engineering/ci-roadmap.md](./engineering/ci-roadmap.md); current gaps/limits are tracked in [engineering/gaps.md](./engineering/gaps.md). Phase 1 (workspace schema/tenant context migration + isolation tests + local single-workspace compatibility) must complete before public auth/UI/media phases; object storage/API media endpoint precedes public media exposure; staging/release/backup/monitoring gates precede public invite beta.
+Product implementation sequence (context; not a CI roadmap): workspace schema/tenant context + legacy migration + local single-workspace compatibility → explicit public mode + auth/invites/reset/platform-admin API/CLI → workspace product UI/rooms/library permissions → storage abstraction/API media endpoint/MinIO → staging/release/backups/monitoring/compliance → hardening/deferred features. Product requirements and acceptance live in [REQUIREMENTS.md](./REQUIREMENTS.md) and [gaps.md](./engineering/gaps.md); CI gates and automation phases are frozen in [engineering/ci-roadmap.md](./engineering/ci-roadmap.md).

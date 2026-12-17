@@ -19,7 +19,7 @@ export function AnimeRedirect() {
       </div>
     )
   }
-  const progress = slug ? latestProgress(slug) : undefined
-  const episode = progress?.episode && progress.episode > 0 ? progress.episode : 1
+  const progress = latestProgress(slug)
+  const episode = Math.max(1, progress?.episode ?? 1)
   return <Navigate to={`/watch/${encodeURIComponent(slug)}/${episode}`} replace />
 }

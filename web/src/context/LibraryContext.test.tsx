@@ -90,6 +90,7 @@ describe('LibraryContext', () => {
       hours: 2,
     })
     expect(api.listLibrary).not.toHaveBeenCalled()
+    expect(result.current.libraryReady).toBe(true)
   })
 
   it('maps server entries and completed progress', async () => {
@@ -109,6 +110,7 @@ describe('LibraryContext', () => {
     const { result } = renderHook(() => useLibrary(), { wrapper })
 
     await waitFor(() => expect(result.current.entriesSource).toBe('server'))
+    expect(result.current.libraryReady).toBe(true)
 
     expect(result.current.entries).toEqual([
       {
@@ -126,6 +128,30 @@ describe('LibraryContext', () => {
         updatedAt: Date.parse('2026-01-02T00:00:00.000Z'),
       },
     ])
+  })
+
+  it('waits for auth and server library before becoming ready', async () => {
+    auth.status = 'loading'
+    const pending = deferred<ReturnType<typeof makeLibraryEntry>[]>()
+    api.listLibrary.mockReturnValue(pending.promise)
+    const { result, rerender } = renderHook(() => useLibrary(), { wrapper })
+    expect(result.current.libraryReady).toBe(false)
+
+    auth.status = 'authenticated'
+    rerender()
+    expect(result.current.libraryReady).toBe(false)
+
+    pending.resolve([])
+    await waitFor(() => expect(result.current.libraryReady).toBe(true))
+  })
+
+  it('becomes ready with local state when the library request fails', async () => {
+    auth.status = 'authenticated'
+    api.listLibrary.mockRejectedValue(new Error('offline'))
+
+    const { result } = renderHook(() => useLibrary(), { wrapper })
+    await waitFor(() => expect(result.current.libraryReady).toBe(true))
+    expect(result.current.entriesSource).toBe('local')
   })
 
   it('follows locally without calling the API when anonymous', () => {

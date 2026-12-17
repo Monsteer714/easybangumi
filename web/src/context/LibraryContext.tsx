@@ -242,16 +242,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         void refresh()
       }
       // Otherwise keep the local/demo entries available.
+      setState((current) => ({ ...current, libraryReady: true }))
     } finally {
       window.clearTimeout(timer)
       if (libraryAbortRef.current === controller) libraryAbortRef.current = null
-      if (
-        mountedRef.current &&
-        id === libraryRequestId.current &&
-        authStatusRef.current === 'authenticated'
-      ) {
-        setState((current) => (current.libraryReady ? current : { ...current, libraryReady: true }))
-      }
     }
   }, [refresh])
 

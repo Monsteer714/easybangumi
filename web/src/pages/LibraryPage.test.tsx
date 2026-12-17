@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LibraryPage } from './LibraryPage'
 import { makeAnime, makeLocalEntry, makeProgress } from '../test/factories'
 import type { LibraryEntry, ProgressEntry } from '../types'
+import { todayWeekday } from '../lib/format'
 
 const library = vi.hoisted(() => ({
   entries: [] as LibraryEntry[],
@@ -61,6 +62,21 @@ describe('LibraryPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /已看完/ }))
     expect(screen.getByText('还没有看完的番')).toBeInTheDocument()
+  })
+
+  it('links today’s followed shows to the watch page with saved progress', () => {
+    catalog.items = [
+      makeAnime({ slug: 'today-show', title: '今日更新番', weekday: todayWeekday() }),
+    ]
+    library.entries = [makeLocalEntry({ slug: 'today-show', status: 'watching' })]
+    library.progress = new Map([['today-show', makeProgress({ slug: 'today-show', episode: 4 })]])
+
+    renderLibrary()
+
+    const link = document.querySelector<HTMLAnchorElement>('.calendar-item')
+    expect(link).toHaveAttribute('href', '/watch/today-show/4')
+    expect(link).toHaveTextContent('今日更新番')
+    expect(link).toHaveTextContent(/看到\s*第 4 话/)
   })
 
   it('counts entries per tab and filters the grid', async () => {

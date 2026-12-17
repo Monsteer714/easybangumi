@@ -123,6 +123,39 @@ describe('IndexPage', () => {
     )
   })
 
+  it('sorts ties, renders upcoming/card fallbacks, and hides broken covers', () => {
+    catalog.items = [
+      makeAnime({ slug: 'b', title: 'B 番', rating: 8, votes: 100, rank: 5, year: 2025 }),
+      makeAnime({ slug: 'a', title: 'A 番', rating: 8, votes: 100, rank: 5, year: 2025 }),
+      makeAnime({ slug: 'd', title: 'D 番', rating: 8, votes: 100, rank: 2, year: null }),
+      makeAnime({
+        slug: 'e',
+        title: 'E 番',
+        rating: 8,
+        votes: 100,
+        rank: null,
+        year: 2025,
+        status: 'upcoming',
+      }),
+      makeAnime({ slug: 'c', title: 'C 番', rating: 8, votes: 50, rank: 1, year: 2025 }),
+    ]
+
+    const { container } = renderIndex()
+
+    expect(cardTitles()).toEqual(['D 番', 'A 番', 'B 番', 'E 番', 'C 番'])
+    expect(screen.getByText('即将开播')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('group', { name: '年份' }))
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['全部', '2025'])
+
+    const image = container.querySelector<HTMLImageElement>('.index-card__poster img')
+    if (!image) throw new Error('Missing card image')
+    fireEvent.error(image)
+    expect(image.style.visibility).toBe('hidden')
+  })
+
   it('filters by 全部 / 连载 / 完结 and resets pagination', async () => {
     renderIndex('/index?page=2')
 
@@ -179,6 +212,10 @@ describe('IndexPage', () => {
 
     await userEvent.click(within(seasonGroup).getByRole('button', { name: '10月' }))
     expect(cardTitles()).toEqual(['中分番'])
+
+    await userEvent.click(within(seasonGroup).getByRole('button', { name: '全部' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index')
+    expect(cardTitles()).toHaveLength(4)
   })
 
   it('filters by keyword from the URL and clears only the keyword', async () => {
@@ -235,6 +272,29 @@ describe('IndexPage', () => {
     expect(screen.getByText('没有找到匹配的番剧')).toBeInTheDocument()
   })
 
+  it('renders pagination windows with both gap styles for long catalogs', () => {
+    catalog.items = Array.from({ length: 161 }, (_, index) =>
+      makeAnime({
+        slug: `long-${index + 1}`,
+        title: `长番 ${index + 1}`,
+        rating: 10 - index * 0.01,
+        votes: 1000 - index,
+        year: 2026,
+        season: '春',
+        status: 'airing',
+      }),
+    )
+
+    for (const page of [1, 4, 5, 9]) {
+      const view = renderIndex(`/index?page=${page}`)
+      const active = document.querySelector('.index-page-btn.is-active')
+      expect(active).toHaveTextContent(String(page))
+      expect(active).toHaveAttribute('aria-current', 'page')
+      expect(document.querySelectorAll('.index-page-gap').length).toBeGreaterThan(0)
+      view.unmount()
+    }
+  })
+
   it('clears all filters from the empty state', async () => {
     renderIndex('/index?q=missing&status=airing&year=2025&season=7')
 
@@ -260,8 +320,9 @@ describe('IndexPage', () => {
     expect(screen.getByRole('heading', { name: '目录 API 暂不可达' })).toBeInTheDocument()
     unavailableView.unmount()
 
-    catalog.source = 'api'
+    catalog.source = 'demo'
     renderIndex()
+    expect(screen.getByText('演示数据')).toBeInTheDocument()
     expect(screen.getByText('没有找到匹配的番剧')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '清除全部筛选' })).not.toBeInTheDocument()
   })

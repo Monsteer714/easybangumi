@@ -16,8 +16,8 @@ export function NotFoundPage() {
           <Link to="/" className="btn btn--primary btn--sm">
             <Home size={14} /> 回到首页
           </Link>
-          <Link to="/browse" className="btn btn--ghost btn--sm">
-            <Compass size={14} /> 逛番剧库
+          <Link to="/index" className="btn btn--ghost btn--sm">
+            <Compass size={14} /> 逛番剧索引
           </Link>
           <Link to="/rooms" className="btn btn--ghost btn--sm">
             <Radio size={14} /> 去放映室

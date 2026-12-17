@@ -10,6 +10,7 @@ import './styles/pages-manage.css'
 import './styles/pages-home.css'
 import './styles/typography.css'
 import './styles/site-shell.css'
+import './styles/pages-index.css'
 import './styles/theme-light.css'
 
 createRoot(document.getElementById('root')!).render(

@@ -84,7 +84,8 @@ function renderHome() {
 }
 
 function cardFor(title: string): HTMLElement {
-  const article = screen.getByText(title).closest('article')
+  const categories = screen.getByRole('region', { name: '番剧分类' })
+  const article = within(categories).getByText(title).closest('article')
   if (!article) throw new Error(`Missing category card for ${title}`)
   return article
 }
@@ -123,7 +124,7 @@ describe('HomePage', () => {
     const nav = screen.getByRole('navigation', { name: '主导航' })
     const navEntries: Array<[string, string]> = [
       ['首页', '/'],
-      ['番剧', '/browse'],
+      ['番剧', '/index'],
       ['追番', '/library'],
       ['放映室', '/rooms'],
       ['入库管理', '/manage'],
@@ -142,19 +143,17 @@ describe('HomePage', () => {
     expect(toast.toast).toHaveBeenCalledWith('暂无动态', 'info')
   })
 
-  it('loads the search suggestions from the catalog instead of demo keywords', () => {
+  it('keeps the header search as a plain keyword input without a dropdown', () => {
     catalog.items = [makeAnime({ slug: 'searchable', title: '搜索目标' })]
     renderHome()
 
     const input = screen.getByRole('textbox', { name: '搜索番剧' })
     fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '搜索目标' } })
 
-    expect(screen.getByText('番剧速览')).toBeInTheDocument()
-    expect(screen.queryByText('搜索灵感')).not.toBeInTheDocument()
-    const suggestion = screen.getByRole('button', { name: /搜索目标.*按回车搜索/ })
-    fireEvent.click(suggestion)
-    expect(input).toHaveValue('搜索目标')
-    expect(screen.getByRole('button', { name: /在番剧库中搜索/ })).toBeInTheDocument()
+    expect(screen.queryByText('番剧速览')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /按回车搜索/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '搜索' })).toBeInTheDocument()
   })
 
   it('shows catalog-hot banners sorted by rating and switches from the thumbnail strip', () => {
@@ -168,7 +167,7 @@ describe('HomePage', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: 'B 番' })).toBeInTheDocument()
     expect(screen.getByText('★ 9.5')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /B 番/ })).toHaveAttribute('href', '/anime/b')
+    expect(screen.getByRole('link', { name: /B 番/ })).toHaveAttribute('href', '/watch/b/1')
     const thumbs = screen.getAllByRole('button', { name: /^切换至 / })
     expect(thumbs.map((thumb) => thumb.getAttribute('aria-label'))).toEqual([
       '切换至 B 番',
@@ -303,19 +302,19 @@ describe('HomePage', () => {
     const indexCard = cardFor('番剧索引')
     expect(within(indexCard).getByRole('link', { name: /番剧索引/ })).toHaveAttribute(
       'href',
-      '/browse',
+      '/index',
     )
     expect(within(indexCard).getByRole('link', { name: '全部番剧' })).toHaveAttribute(
       'href',
-      '/browse',
+      '/index',
     )
     expect(within(indexCard).getByRole('link', { name: '连载中' })).toHaveAttribute(
       'href',
-      '/browse?status=airing',
+      '/index?status=airing',
     )
     expect(within(indexCard).getByRole('link', { name: '已完结' })).toHaveAttribute(
       'href',
-      '/browse?status=finished',
+      '/index?status=finished',
     )
     expect(within(indexCard).getByRole('link', { name: '我的追番' })).toHaveAttribute(
       'href',
@@ -327,7 +326,7 @@ describe('HomePage', () => {
     expect(genreLinks).toHaveLength(7)
     expect(within(genreCard).getByRole('link', { name: '奇幻' })).toHaveAttribute(
       'href',
-      `/browse?q=${encodeURIComponent('奇幻')}`,
+      `/index?q=${encodeURIComponent('奇幻')}`,
     )
     expect(
       within(genreCard)
@@ -336,8 +335,14 @@ describe('HomePage', () => {
     ).toEqual(expect.arrayContaining(['奇幻', '冒险', '治愈']))
 
     const yearCard = cardFor('首播时间')
-    expect(within(yearCard).getByRole('link', { name: '2025' })).toHaveAttribute('href', '/browse')
-    expect(within(yearCard).getByRole('link', { name: '2018' })).toHaveAttribute('href', '/browse')
+    expect(within(yearCard).getByRole('link', { name: '2025' })).toHaveAttribute(
+      'href',
+      '/index?year=2025',
+    )
+    expect(within(yearCard).getByRole('link', { name: '2018' })).toHaveAttribute(
+      'href',
+      '/index?year=2018',
+    )
   })
 
   it('lists watching entries with cover, title, progress, and correct destinations', () => {
@@ -378,7 +383,7 @@ describe('HomePage', () => {
     expect(cards[0]).toHaveTextContent('看到第 2 话 100%')
     expect(cards[1]).toHaveAttribute('href', '/watch/a/3')
     expect(cards[1]).toHaveTextContent('看到第 3 话 25%')
-    expect(cards[2]).toHaveAttribute('href', '/anime/d')
+    expect(cards[2]).toHaveAttribute('href', '/watch/d/1')
     expect(cards[2]).toHaveTextContent('尚未开看')
     expect(within(section).queryByText('C 番')).not.toBeInTheDocument()
   })
@@ -388,7 +393,7 @@ describe('HomePage', () => {
     catalog.isLoading = true
     const loadingView = renderHome()
     expect(screen.getByRole('heading', { level: 1, name: '正在加载番剧目录…' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '浏览番剧库' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '浏览番剧索引' })).not.toBeInTheDocument()
     expect(screen.getByText('还没有正在追的番剧')).toBeInTheDocument()
     loadingView.unmount()
 
@@ -398,20 +403,20 @@ describe('HomePage', () => {
       screen.getByRole('heading', { level: 1, name: '发现你的下一部番剧' }),
     ).toBeInTheDocument()
     expect(screen.getByText('番剧目录暂无内容，导入番剧后就会出现在这里。')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '浏览番剧库' })).toHaveAttribute('href', '/browse')
+    expect(screen.getByRole('link', { name: '浏览番剧索引' })).toHaveAttribute('href', '/index')
     expect(screen.getByRole('link', { name: '前往入库管理' })).toHaveAttribute('href', '/manage')
     expect(screen.queryAllByRole('button', { name: /^切换至 / })).toHaveLength(0)
 
     const genreCard = cardFor('类型风格')
     expect(within(genreCard).getByRole('link', { name: '奇幻' })).toHaveAttribute(
       'href',
-      `/browse?q=${encodeURIComponent('奇幻')}`,
+      `/index?q=${encodeURIComponent('奇幻')}`,
     )
     const yearCard = cardFor('首播时间')
     expect(
       within(yearCard).getByRole('link', { name: String(new Date().getFullYear()) }),
-    ).toHaveAttribute('href', '/browse')
-    expect(screen.getByRole('link', { name: '去番剧库' })).toHaveAttribute('href', '/browse')
+    ).toHaveAttribute('href', `/index?year=${new Date().getFullYear()}`)
+    expect(screen.getByRole('link', { name: '去番剧索引' })).toHaveAttribute('href', '/index')
   })
 
   it('shows the catalog-unavailable state and retries instead of using demo data', () => {
@@ -428,7 +433,7 @@ describe('HomePage', () => {
     expect(
       screen.queryByText('番剧目录暂无内容，导入番剧后就会出现在这里。'),
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '浏览番剧库' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '浏览番剧索引' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(catalog.refresh).toHaveBeenCalledTimes(1)
   })
@@ -558,7 +563,7 @@ describe('HomePage', () => {
     renderHome()
 
     const rail = screen.getByRole('complementary', { name: '快捷入口' })
-    expect(within(rail).getByRole('link', { name: '番剧' })).toHaveAttribute('href', '/browse')
+    expect(within(rail).getByRole('link', { name: '番剧' })).toHaveAttribute('href', '/index')
     expect(within(rail).getByRole('link', { name: '追番' })).toHaveAttribute('href', '/library')
     expect(within(rail).getByRole('link', { name: '放映室' })).toHaveAttribute('href', '/rooms')
     expect(within(rail).getByRole('link', { name: '入库' })).toHaveAttribute('href', '/manage')
@@ -566,7 +571,7 @@ describe('HomePage', () => {
     expect(scrollSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
 
     const footer = screen.getByRole('contentinfo')
-    expect(within(footer).getByRole('link', { name: '番剧库' })).toHaveAttribute('href', '/browse')
+    expect(within(footer).getByRole('link', { name: '番剧索引' })).toHaveAttribute('href', '/index')
     expect(within(footer).getByRole('link', { name: '放映室' })).toHaveAttribute('href', '/rooms')
   })
 })

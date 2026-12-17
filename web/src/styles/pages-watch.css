@@ -3,6 +3,7 @@
 .watch-page {
   /* Default layout keeps 100px gutters on both sides; wide mode uses the
      same gutters and moves the episode list below the player. */
+
   max-width: none;
   margin-inline: auto;
   padding-top: 22px;
@@ -302,18 +303,6 @@
   font-size: 8.5px;
 }
 
-.watch-info__detail {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--muted);
-  font-size: 9px;
-}
-
-.watch-info__detail:hover {
-  color: var(--pink-bright);
-}
-
 .watch-info__text {
   display: -webkit-box;
   margin-top: 12px;
@@ -611,6 +600,7 @@
   from {
     transform: scaleY(0.4);
   }
+
   to {
     transform: scaleY(1);
   }

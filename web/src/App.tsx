@@ -1,14 +1,14 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
+import { AnimeRedirect, BrowseRedirect } from './components/LegacyRedirects'
 import { AuthProvider } from './context/AuthContext'
 import { CatalogProvider } from './context/CatalogContext'
 import { LibraryProvider } from './context/LibraryContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { ToastProvider } from './context/ToastContext'
 import { HomePage } from './pages/HomePage'
-import { BrowsePage } from './pages/BrowsePage'
-import { AnimePage } from './pages/AnimePage'
+import { IndexPage } from './pages/IndexPage'
 import { WatchPage } from './pages/WatchPage'
 import { RoomsPage } from './pages/RoomsPage'
 import { RoomPage } from './pages/RoomPage'
@@ -38,8 +38,9 @@ export default function App() {
                   <Route path="login" element={<LoginPage />} />
                   <Route path="/" element={<HomePage />} />
                   <Route element={<AppShell />}>
-                    <Route path="browse" element={<BrowsePage />} />
-                    <Route path="anime/:slug" element={<AnimePage />} />
+                    <Route path="index" element={<IndexPage />} />
+                    <Route path="browse" element={<BrowseRedirect />} />
+                    <Route path="anime/:slug" element={<AnimeRedirect />} />
                     <Route path="watch/:slug/:ep" element={<WatchPage />} />
                     <Route path="rooms" element={<RoomsPage />} />
                     <Route path="rooms/:roomId" element={<RoomPage />} />

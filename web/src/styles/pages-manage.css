@@ -1684,10 +1684,6 @@
   .anime-grid--library {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-
-  .episode-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 1240px) {
@@ -1695,6 +1691,7 @@
     grid-column: 1 / -1;
     min-height: 150px;
   }
+
   .anime-grid {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -1711,12 +1708,6 @@
     grid-template-columns: minmax(0, 1fr) 300px;
   }
 
-  .detail-hero__grid {
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: 26px;
-    padding: 30px;
-  }
-
   .manage-top {
     grid-template-columns: 1.2fr 1fr;
   }
@@ -1730,14 +1721,6 @@
   .anime-grid,
   .anime-grid--library {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .detail-body {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
-
-  .detail-meta-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .rooms-grid {
@@ -1789,30 +1772,6 @@
     max-height: 340px;
   }
 
-  .detail-hero__grid {
-    grid-template-columns: 170px minmax(0, 1fr);
-    gap: 20px;
-    padding: 24px;
-  }
-
-  .detail-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .detail-aside {
-    position: static;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .detail-aside .aside-card:last-child {
-    grid-column: 1 / -1;
-  }
-
-  .episode-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
   .simple-head {
     align-items: flex-start;
     flex-direction: column;
@@ -1835,14 +1794,6 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 20px;
-  }
-
-  .page-hero__stats {
-    gap: 24px;
-  }
-
-  .page-hero__stats > div {
-    text-align: left;
   }
 
   .task-row__percent {
@@ -1877,63 +1828,8 @@
     min-height: 120px;
   }
 
-  .filter-panel__top {
-    flex-wrap: wrap;
-  }
-
-  .browse-search {
-    flex-basis: 100%;
-  }
-
-  .browse-status {
-    flex: 1;
-  }
-
   .page-hero__title {
     font-size: 32px;
-  }
-
-  .detail-hero__grid {
-    display: block;
-  }
-
-  .detail-poster {
-    width: 148px;
-    margin-bottom: 18px;
-  }
-
-  .detail-title {
-    font-size: 28px;
-  }
-
-  .detail-meta-grid {
-    gap: 12px;
-  }
-
-  .detail-aside {
-    display: block;
-  }
-
-  .detail-aside .aside-card {
-    margin-bottom: 10px;
-  }
-
-  .episode-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .episode-panel__head {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .episode-progress {
-    flex-wrap: wrap;
-  }
-
-  .episode-progress__bar {
-    flex-basis: 100%;
   }
 
   .watch-head {
@@ -2090,66 +1986,6 @@
 
   .anime-card__meta {
     display: none;
-  }
-
-  .page-hero__stats {
-    gap: 18px;
-  }
-
-  .page-hero__stats strong {
-    font-size: 20px;
-  }
-
-  .filter-panel {
-    padding: 10px;
-  }
-
-  .browse-status button {
-    padding: 0 8px;
-    font-size: 9.5px;
-  }
-
-  .detail-hero__grid {
-    padding: 18px;
-  }
-
-  .detail-poster {
-    width: 120px;
-  }
-
-  .detail-actions .btn {
-    height: 37px;
-    padding: 0 12px;
-    font-size: 10.5px;
-  }
-
-  .detail-actions .btn--icon {
-    display: none;
-  }
-
-  .status-picker {
-    height: 37px;
-    border-radius: 9px;
-  }
-
-  .detail-meta-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .detail-info__top {
-    font-size: 8.5px;
-  }
-
-  .detail-score-row {
-    gap: 10px;
-  }
-
-  .detail-score strong {
-    font-size: 19px;
-  }
-
-  .episode-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .watch-head h1 {

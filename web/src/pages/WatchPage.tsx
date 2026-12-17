@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Check,
-  ChevronRight,
   Link2,
   Lock,
   MessageCircle,
@@ -115,8 +114,8 @@ export function WatchPage() {
         <div className="empty-state">
           <h3>找不到这部番</h3>
           <p>可能已经被移出媒体库。</p>
-          <Link to="/browse" className="btn btn--ghost btn--sm">
-            去番剧库看看
+          <Link to="/index" className="btn btn--ghost btn--sm">
+            去番剧索引看看
           </Link>
         </div>
       </div>
@@ -193,8 +192,8 @@ function WatchContent({
   if (!episode || !available) {
     return (
       <div className="page">
-        <Link to={`/anime/${anime.slug}`} className="back-link">
-          <ArrowLeft size={14} /> 返回作品详情
+        <Link to="/index" className="back-link">
+          <ArrowLeft size={14} /> 返回番剧索引
         </Link>
         <div className="locked-state panel">
           <span className="locked-state__icon">
@@ -215,8 +214,8 @@ function WatchContent({
             >
               去看最新一话
             </Link>
-            <Link to={`/anime/${anime.slug}`} className="btn btn--ghost btn--sm">
-              返回章节列表
+            <Link to="/index" className="btn btn--ghost btn--sm">
+              浏览番剧索引
             </Link>
           </div>
         </div>
@@ -312,8 +311,8 @@ function WatchContent({
   return (
     <div className={cx('page', 'watch-page', wideMode && 'is-wide')}>
       <div className="watch-topbar">
-        <Link to={`/anime/${anime.slug}`} className="back-link">
-          <ArrowLeft size={14} /> {anime.title}
+        <Link to="/index" className="back-link">
+          <ArrowLeft size={14} /> 番剧索引
         </Link>
         <div className="watch-topbar__right">
           <span className="watch-topbar__tag">
@@ -430,7 +429,7 @@ function WatchContent({
                 <span>{formatMinutes(episode.duration)}</span>
                 <span>·</span>
                 {anime.genres[0] && (
-                  <Link to={`/browse?q=${encodeURIComponent(anime.genres[0])}`}>
+                  <Link to={`/index?q=${encodeURIComponent(anime.genres[0])}`}>
                     {anime.genres.slice(0, 2).join(' / ')}
                   </Link>
                 )}
@@ -475,9 +474,6 @@ function WatchContent({
                   {anime.studio} · {anime.year} · {anime.source}
                 </span>
               </div>
-              <Link to={`/anime/${anime.slug}`} className="watch-info__detail">
-                查看作品详情 <ChevronRight size={12} />
-              </Link>
             </div>
             <p className="watch-info__text">{anime.synopsis}</p>
             <div className="watch-info__bottom">

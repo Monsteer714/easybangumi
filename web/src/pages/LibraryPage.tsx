@@ -122,7 +122,7 @@ export function LibraryPage() {
     <div className="page library-page">
       <header className="simple-head">
         <h1>我的追番</h1>
-        <Link to="/browse" className="btn btn--ghost btn--sm">
+        <Link to="/index" className="btn btn--ghost btn--sm">
           <Compass size={14} /> 发现番剧
         </Link>
       </header>
@@ -132,7 +132,7 @@ export function LibraryPage() {
           <div>
             <h2 className="section-head__title">追番日历</h2>
           </div>
-          <Link to="/browse?status=airing" className="section-link">
+          <Link to="/index?status=airing" className="section-link">
             全部本季新番 →
           </Link>
         </div>
@@ -184,7 +184,11 @@ export function LibraryPage() {
               todayShows.map((anime) => {
                 const progress = latestProgress(anime.slug)
                 return (
-                  <Link key={anime.slug} to={`/anime/${anime.slug}`} className="calendar-item">
+                  <Link
+                    key={anime.slug}
+                    to={`/watch/${anime.slug}/${progress?.episode ?? 1}`}
+                    className="calendar-item"
+                  >
                     <img src={anime.cover} alt="" />
                     <span className="calendar-item__body">
                       <strong>{anime.title}</strong>
@@ -206,8 +210,8 @@ export function LibraryPage() {
               <div className="calendar-empty">
                 <Sparkles size={16} />
                 <span>今天没有更新</span>
-                <Link to="/browse" className="btn btn--ghost btn--sm">
-                  浏览番剧库
+                <Link to="/index" className="btn btn--ghost btn--sm">
+                  浏览番剧索引
                 </Link>
               </div>
             )}
@@ -257,9 +261,9 @@ export function LibraryPage() {
                   ? '还没有看完的番'
                   : '想看清单空空的'}
             </h3>
-            <p>去番剧库挑一部，从第一话开始。</p>
-            <Link to="/browse" className="btn btn--primary btn--sm">
-              逛番剧库
+            <p>去番剧索引挑一部，从第一话开始。</p>
+            <Link to="/index" className="btn btn--primary btn--sm">
+              逛番剧索引
             </Link>
           </div>
         )}

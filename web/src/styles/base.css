@@ -183,19 +183,9 @@ svg {
   animation: page-in 0.5s var(--ease-out) both;
 }
 
-.page.browse-page {
-  max-width: 1240px;
-}
-
 @media (min-width: 2061px) {
   .page {
     max-width: 1780px;
-  }
-}
-
-@media (max-width: 1399px) {
-  .page.browse-page {
-    max-width: 1060px;
   }
 }
 
@@ -204,6 +194,7 @@ svg {
     opacity: 0;
     transform: translateY(10px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -236,6 +227,7 @@ svg {
   100% {
     opacity: 1;
   }
+
   50% {
     opacity: 0.4;
   }
@@ -269,6 +261,24 @@ svg {
   box-shadow: 0 0 0 3px rgba(255, 107, 157, 0.08);
 }
 
+.search__submit {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  color: var(--muted);
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+
+.search__submit:hover {
+  color: var(--text);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
 .search__box svg {
   color: var(--muted-dim);
 }
@@ -298,88 +308,6 @@ svg {
   font-family: var(--font-display);
   font-size: 9.5px;
   letter-spacing: 0.04em;
-}
-
-.search__pop {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  z-index: 60;
-  padding: 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 15px;
-  background: rgba(15, 17, 25, 0.97);
-  box-shadow: 0 26px 60px -20px rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(24px);
-  animation: pop-in 0.18s var(--ease-out);
-}
-
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.search__empty {
-  padding: 18px 12px;
-  color: var(--muted);
-  font-size: 12px;
-  text-align: center;
-}
-
-.search__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px;
-  border-radius: 10px;
-}
-
-.search__item:hover {
-  background: rgba(var(--ink-rgb), 0.055);
-}
-
-.search__item img {
-  width: 32px;
-  height: 42px;
-  border-radius: 6px;
-  object-fit: cover;
-}
-
-.search__item-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.search__item-title {
-  display: block;
-  overflow: hidden;
-  color: var(--text-soft);
-  font-size: 12px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.search__item-meta {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted-dim);
-  font-size: 10px;
-}
-
-.search__hint {
-  padding: 9px 9px 4px;
-  color: var(--muted-dim);
-  font-size: 9.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
 }
 
 /* ---------- Buttons / chips ---------- */
@@ -706,6 +634,7 @@ svg {
     opacity: 0;
     transform: translateY(8px) scale(0.97);
   }
+
   to {
     opacity: 1;
     transform: none;
@@ -760,6 +689,7 @@ svg {
   from {
     opacity: 0;
   }
+
   to {
     opacity: 1;
   }
@@ -784,6 +714,7 @@ svg {
     opacity: 0;
     transform: translateY(12px) scale(0.98);
   }
+
   to {
     opacity: 1;
     transform: none;

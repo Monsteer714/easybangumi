@@ -6,6 +6,7 @@
  * Most UI copy stays in a 10.5px-15px range; compact badges may use 9.5-10px
  * and display titles scale separately with the viewport.
  */
+
 :root {
   --type-caption: 10.5px;
   --type-meta: 11.5px;
@@ -77,21 +78,9 @@ body {
   font-size: var(--type-body);
 }
 
-.page-hero__stats span {
-  font-size: var(--type-meta);
-}
-
 .data-source {
   font-size: var(--type-caption);
   letter-spacing: 0.08em;
-}
-
-.result-bar {
-  font-size: 12px;
-}
-
-.result-bar__reset {
-  font-size: var(--type-meta);
 }
 
 .field__label {
@@ -120,33 +109,6 @@ body {
   font-size: var(--type-small);
 }
 
-/* ---------- Search ---------- */
-
-.search__input {
-  font-size: var(--type-body);
-}
-
-.search__item-title {
-  font-size: 13px;
-}
-
-.search__item-meta {
-  font-size: var(--type-meta);
-}
-
-.search__hint {
-  font-size: var(--type-caption);
-}
-
-.search__all,
-.search__empty {
-  font-size: var(--type-small);
-}
-
-.search__item-rating {
-  font-size: var(--type-meta);
-}
-
 /* ---------- Home cards ---------- */
 
 .anime-card__title {
@@ -173,99 +135,8 @@ body {
   font-size: 9.5px;
 }
 
-/* ---------- Browse ---------- */
-
-.browse-search input {
-  font-size: var(--type-body);
-}
-
-/* ---------- Anime detail ---------- */
-
-.detail-info__top {
-  font-size: var(--type-meta);
-}
-
-.detail-source {
-  font-size: var(--type-caption);
-}
-
-.detail-title {
-  font-size: clamp(32px, 3.4vw, 46px);
-}
-
-.detail-jp {
-  font-size: 14px;
-}
-
-.detail-romaji {
-  font-size: var(--type-caption);
-}
-
-.detail-score strong {
-  font-size: 26px;
-}
-
-.detail-score small {
-  font-size: var(--type-meta);
-}
-
-.detail-rank,
-.detail-collect {
-  font-size: var(--type-small);
-}
-
-.detail-rank small {
-  font-size: var(--type-caption);
-}
-
-.detail-synopsis {
-  font-size: var(--type-body);
-  line-height: 1.85;
-}
-
-.detail-expand {
-  font-size: 12px;
-}
-
-.detail-meta-grid span {
-  font-size: var(--type-caption);
-  letter-spacing: 0.08em;
-}
-
-.detail-meta-grid strong {
-  font-size: var(--type-small);
-}
-
-.episode-panel__head h2,
 .comments__head h2 {
   font-size: 21px;
-}
-
-.episode-panel__meta,
-.episode-progress {
-  font-size: var(--type-meta);
-}
-
-.episode-tile {
-  min-height: 78px;
-  padding: 9px 10px;
-}
-
-.episode-tile__num {
-  font-size: 16px;
-}
-
-.episode-tile__title {
-  font-size: var(--type-meta);
-  line-height: 1.5;
-}
-
-.episode-tile__date {
-  font-size: var(--type-caption);
-}
-
-.episode-tile__latest {
-  font-size: 9.5px;
 }
 
 .comments__head > span {
@@ -296,55 +167,6 @@ body {
 
 .comment__like {
   font-size: var(--type-meta);
-}
-
-.aside-card__head {
-  font-size: 13px;
-}
-
-.aside-card__badge {
-  font-size: 10px;
-}
-
-.aside-progress__ring span {
-  font-size: var(--type-meta);
-}
-
-.aside-progress strong {
-  font-size: 12.5px;
-}
-
-.aside-progress p,
-.aside-empty {
-  font-size: var(--type-meta);
-}
-
-.aside-stats span {
-  font-size: 10px;
-}
-
-.aside-stats strong {
-  font-size: 14px;
-}
-
-.info-list dt {
-  font-size: 11px;
-}
-
-.info-list dd {
-  font-size: 12px;
-}
-
-.share-row {
-  font-size: var(--type-meta);
-}
-
-.related-item strong {
-  font-size: 12px;
-}
-
-.related-item small {
-  font-size: var(--type-caption);
 }
 
 /* ---------- Watch ---------- */
@@ -395,10 +217,6 @@ body {
 
 .watch-info__stat > div span {
   font-size: 11px;
-}
-
-.watch-info__detail {
-  font-size: var(--type-meta);
 }
 
 .watch-info__text {
@@ -724,16 +542,10 @@ body {
     font-size: 24px;
   }
 
-  .detail-title {
-    font-size: 30px;
-  }
-
-  .episode-panel__head h2,
   .comments__head h2 {
     font-size: 19px;
   }
 
-  .detail-synopsis,
   .watch-info__text {
     font-size: 13px;
   }

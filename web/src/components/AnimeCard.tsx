@@ -24,6 +24,7 @@ export function AnimeCard({
 
   const badge =
     anime.status === 'airing' ? `更新 ${anime.airedEpisodes}` : `全 ${anime.totalEpisodes} 话`
+  const target = `/watch/${anime.slug}/${progress?.episode ?? 1}`
 
   const onFollow = () => {
     const next = toggleFollow(anime.slug)
@@ -33,7 +34,7 @@ export function AnimeCard({
   return (
     <article className={cx('anime-card', className)}>
       <div className="anime-card__poster">
-        <Link className="anime-card__hit" to={`/anime/${anime.slug}`} aria-label={anime.title}>
+        <Link className="anime-card__hit" to={target} aria-label={anime.title}>
           <img src={anime.cover} alt={anime.title} loading="lazy" />
         </Link>
         <span className={cx('anime-card__badge', anime.status === 'airing' && 'is-live')}>
@@ -46,7 +47,7 @@ export function AnimeCard({
         {anime.rank && anime.rank <= 500 && <span className="anime-card__rank">#{anime.rank}</span>}
 
         <div className="anime-card__hover">
-          <Link to={`/watch/${anime.slug}/1`} className="anime-card__play" aria-label="播放">
+          <Link to={target} className="anime-card__play" aria-label="播放">
             <Play size={17} fill="currentColor" />
           </Link>
           <button
@@ -72,7 +73,7 @@ export function AnimeCard({
       </div>
 
       <div className="anime-card__body">
-        <Link to={`/anime/${anime.slug}`} className="anime-card__title" title={anime.title}>
+        <Link to={target} className="anime-card__title" title={anime.title}>
           {anime.title}
         </Link>
         <div className="anime-card__sub">

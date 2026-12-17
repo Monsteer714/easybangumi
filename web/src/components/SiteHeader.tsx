@@ -20,7 +20,7 @@ import { cx } from '../lib/format'
 
 const NAV_LINKS = [
   { to: '/', label: '首页', exact: true },
-  { to: '/browse', label: '番剧' },
+  { to: '/index', label: '番剧' },
   { to: '/library', label: '追番' },
   { to: '/rooms', label: '放映室' },
   { to: '/manage', label: '入库管理' },
@@ -28,8 +28,10 @@ const NAV_LINKS = [
 
 function isNavActive(to: string, pathname: string, exact?: boolean): boolean {
   if (exact) return pathname === to
-  if (to === '/browse') {
-    return ['/browse', '/anime', '/watch'].some((prefix) => pathname.startsWith(prefix))
+  if (to === '/index') {
+    return ['/index', '/watch'].some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    )
   }
   return pathname === to || pathname.startsWith(`${to}/`)
 }

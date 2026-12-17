@@ -242,7 +242,7 @@ export function LoginPage() {
         </form>
 
         <p className="auth-note">
-          不登录也可以浏览番剧库；播放与追番同步需要登录。 完整逐集历史仍在接入中。
+          不登录也可以浏览番剧索引；播放与追番同步需要登录。 完整逐集历史仍在接入中。
         </p>
         <Link to="/" className="auth-back">
           {DEMO_MODE ? '先以演示模式看看' : '返回首页'}

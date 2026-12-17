@@ -108,7 +108,6 @@ function renderWatch(path = '/watch/frieren/1') {
       <Routes>
         <Route path="/watch/:slug/:ep" element={<WatchPage />} />
         <Route path="/login" element={<div>login page</div>} />
-        <Route path="/anime/:slug" element={<div>anime page</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -339,6 +338,14 @@ describe('WatchPage playback source', () => {
 
     expect(library.toggleFollow).toHaveBeenCalledWith('frieren')
     expect(toast).toHaveBeenCalledTimes(1)
+  })
+
+  it('links back to the index instead of the removed detail page', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    expect(screen.getByRole('link', { name: '番剧索引' })).toHaveAttribute('href', '/index')
+    expect(screen.queryByRole('link', { name: /查看作品详情/ })).not.toBeInTheDocument()
   })
 
   it('renders the empty detail state when neither catalog nor API has the anime', async () => {

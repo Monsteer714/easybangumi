@@ -129,6 +129,7 @@ interface LibraryContextValue {
   progressFor: (slug: string, episode: number) => ProgressEntry | undefined
   isEpisodeWatched: (slug: string, episode: number) => boolean
   saveProgress: (slug: string, episode: number, seconds: number, duration: number) => void
+  libraryReady: boolean
 }
 
 const LibraryContext = createContext<LibraryContextValue | null>(null)
@@ -140,6 +141,7 @@ interface LibraryState {
   progress: ProgressEntry[]
   progressSource: 'local' | 'server'
   serverIds: ReadonlyMap<string, string>
+  libraryReady: boolean
 }
 
 function initialLibraryState(authStatus: LibraryState['authStatus']): LibraryState {
@@ -151,6 +153,7 @@ function initialLibraryState(authStatus: LibraryState['authStatus']): LibrarySta
     progress: localSession ? readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS) : [],
     progressSource: localSession ? 'local' : 'server',
     serverIds: new Map(),
+    libraryReady: authStatus !== 'loading',
   }
 }
 
@@ -164,6 +167,7 @@ function transitionLibraryState(
       authStatus,
       progress: [],
       progressSource: 'server',
+      libraryReady: false,
     }
   }
   if (authStatus === 'anonymous' || authStatus === 'unavailable') {
@@ -174,6 +178,7 @@ function transitionLibraryState(
       progress: readStorage<ProgressEntry[]>(PROGRESS_KEY, INITIAL_PROGRESS),
       progressSource: 'local',
       serverIds: new Map(),
+      libraryReady: true,
     }
   }
   return { ...previous, authStatus }
@@ -188,7 +193,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       ? storedState
       : transitionLibraryState(authStatus, storedState)
   if (libraryState !== storedState) setState(libraryState)
-  const { entries, entriesSource, progress, progressSource, serverIds } = libraryState
+  const { entries, entriesSource, progress, progressSource, serverIds, libraryReady } = libraryState
   const libraryRequestId = useRef(0)
   const libraryAbortRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
@@ -229,6 +234,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         entriesSource: 'server',
         progress: serverProgress,
         progressSource: 'server',
+        libraryReady: true,
       }))
     } catch (error) {
       if (!mountedRef.current || id !== libraryRequestId.current) return
@@ -236,6 +242,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         void refresh()
       }
       // Otherwise keep the local/demo entries available.
+      setState((current) => ({ ...current, libraryReady: true }))
     } finally {
       window.clearTimeout(timer)
       if (libraryAbortRef.current === controller) libraryAbortRef.current = null
@@ -479,6 +486,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       progressFor,
       isEpisodeWatched,
       saveProgress,
+      libraryReady,
     }),
     [
       entries,
@@ -493,6 +501,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       progressFor,
       isEpisodeWatched,
       saveProgress,
+      libraryReady,
     ],
   )
 

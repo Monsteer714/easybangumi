@@ -88,11 +88,10 @@ Web (`web/vitest.config.ts`):
 
 - Global: statements 30, branches 35, functions 30, lines 35
 - Per-file:
-  - `src/pages/BrowsePage.tsx`: lines 95, branches 80
+  - `src/pages/IndexPage.tsx`: lines 75, branches 65
   - `src/pages/HomePage.tsx`: lines 90, branches 60
   - `src/pages/LoginPage.tsx`: lines 85, branches 60
   - `src/pages/WatchPage.tsx`: lines 75, branches 65
-  - `src/pages/AnimePage.tsx`: lines 65, branches 50
   - `src/pages/LibraryPage.tsx`: lines 75, branches 65
   - `src/pages/ManagePage.tsx`: lines 50, branches 50
 

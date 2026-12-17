@@ -14,12 +14,6 @@ export function formatMinutes(seconds: number): string {
   return `${m} 分钟`
 }
 
-export function formatRemaining(seconds: number, duration = 1440): string {
-  const left = Math.max(0, duration - seconds)
-  if (left < 60) return '不到 1 分钟'
-  return `还剩 ${Math.ceil(left / 60)} 分钟`
-}
-
 export function formatDate(date: string | null | undefined, withYear = true): string {
   if (!date) return '待定'
   const [y, m, d] = date.split('-')

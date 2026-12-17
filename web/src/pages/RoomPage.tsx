@@ -139,9 +139,9 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
         </Link>
         <div className="empty-state">
           <h3>这一集还没有可播放的集数</h3>
-          <p>后端目录还没有返回分集信息，先去作品详情看看。</p>
-          <Link to={`/anime/${anime.slug}`} className="btn btn--ghost btn--sm">
-            查看作品详情
+          <p>后端目录还没有返回分集信息，先回番剧索引看看。</p>
+          <Link to="/index" className="btn btn--ghost btn--sm">
+            浏览番剧索引
           </Link>
         </div>
       </div>
@@ -797,8 +797,8 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   return (
     <div className="page room-page watch-page">
       <div className="watch-topbar">
-        <Link to={`/anime/${anime.slug}`} className="back-link">
-          <ArrowLeft size={14} /> {anime.titleCn}
+        <Link to="/index" className="back-link">
+          <ArrowLeft size={14} /> 番剧索引
         </Link>
         <div className="watch-topbar__right">
           <span className="watch-topbar__tag">

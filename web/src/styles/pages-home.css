@@ -297,69 +297,9 @@ body:has(.bh-home[data-theme='light']) {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.search--bili .search__pop {
-  top: calc(100% + 10px);
-  padding: 7px;
-  border: 1px solid var(--bh-line-strong);
-  border-radius: 12px;
-  background: var(--bh-menu-bg);
-  color: var(--bh-text);
-  box-shadow: var(--bh-shadow);
-  backdrop-filter: blur(22px);
-}
-
-.search--bili .search__hint {
-  padding: 9px 9px 4px;
-  color: var(--bh-text-3);
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.search--bili .search__item {
-  gap: 10px;
-  padding: 8px;
-  border-radius: 8px;
-}
-
-.search--bili .search__item:hover {
-  background: var(--bh-surface);
-}
-
-.search--bili .search__suggest-icon {
-  border-color: var(--bh-line);
-  color: var(--bh-pink);
-  background: var(--bh-surface);
-}
-
-.search--bili .search__item-title {
-  color: var(--bh-text);
-  font-size: 13px;
-}
-
-.search--bili .search__item-meta {
-  color: var(--bh-text-3);
-  font-size: 11px;
-}
-
-.search--bili .search__item-rating {
-  color: var(--bh-yellow);
-  font-size: 13px;
-}
-
-.search--bili .search__empty {
-  color: var(--bh-text-3);
-  font-size: 12px;
-}
-
-.search--bili .search__all {
-  border-top-color: var(--bh-line);
-  color: var(--bh-brand);
-  font-size: 12px;
-}
-
-.search--bili .search__all:hover {
-  color: #40c5f1;
+.search--bili .search__submit:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* ---------- Account menu ---------- */
@@ -1224,6 +1164,7 @@ body:has(.bh-home[data-theme='light']) {
   from {
     opacity: 0.35;
   }
+
   to {
     opacity: 1;
   }
@@ -1233,6 +1174,7 @@ body:has(.bh-home[data-theme='light']) {
   from {
     transform: scaleX(0);
   }
+
   to {
     transform: scaleX(1);
   }
@@ -1243,6 +1185,7 @@ body:has(.bh-home[data-theme='light']) {
     opacity: 0;
     transform: translateY(-4px) scale(0.985);
   }
+
   to {
     opacity: 1;
     transform: none;
@@ -1255,6 +1198,7 @@ body:has(.bh-home[data-theme='light']) {
   .bh-home {
     /* Keep the hero at a ~2.5:1 ratio on large desktop screens; the 1024px
        cap matches the 2560px centered stage used on 4K/ultrawide displays. */
+
     --bh-hero-min-h: clamp(620px, 40vw, 1024px);
   }
 }

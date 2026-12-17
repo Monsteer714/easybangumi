@@ -132,7 +132,13 @@
   background: var(--bg-soft);
 }
 
+.bh-header--solid .search--bili .search__submit:hover {
+  color: var(--text);
+  background: var(--surface-strong);
+}
+
 /* Mobile unified top navigation (same three-row layout as homepage). */
+
 @media (max-width: 920px) {
   .bh-header--solid .bh-header__inner {
     height: auto;
@@ -144,34 +150,6 @@
 }
 
 /* Bilibili-aligned desktop content layouts for non-home pages. */
-/* Browse keeps the compact six-column Bilibili index grid at desktop widths. */
-.page.browse-page .anime-grid--library {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
-
-@media (max-width: 1240px) {
-  .page.browse-page .anime-grid--library {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 1060px) {
-  .page.browse-page .anime-grid--library {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .page.browse-page .anime-grid--library {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 520px) {
-  .page.browse-page .anime-grid--library {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 
 @media (min-width: 2061px) {
   .anime-grid--library {
@@ -184,6 +162,7 @@
 }
 
 /* Watch page follows Bilibili's video page: fluid left column + fixed aside. */
+
 .watch-page {
   max-width: 2216px;
   padding: 22px 40px 88px;
@@ -247,6 +226,7 @@
 }
 
 /* Room page mirrors Bilibili live room width: player capped at 1320px + chat. */
+
 .room-page {
   max-width: 1841px;
 }

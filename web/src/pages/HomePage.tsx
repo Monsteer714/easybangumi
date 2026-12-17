@@ -95,6 +95,10 @@ export function HomePage() {
   const banners = useMemo(() => pickBanners(items), [items])
   const activeIndex = banners.length > 0 ? bannerIndex % banners.length : 0
   const activeAnime = banners.length > 0 ? banners[activeIndex] : undefined
+  const activeProgress = activeAnime ? latestProgress(activeAnime.slug) : undefined
+  const activeWatchHref = activeAnime
+    ? `/watch/${activeAnime.slug}/${activeProgress?.episode ?? 1}`
+    : '/index'
   const followed = activeAnime ? isFollowed(activeAnime.slug) : false
   const heroCover = activeAnime
     ? activeAnime.bannerCover && bannerFallbackSlug !== activeAnime.slug
@@ -158,9 +162,9 @@ export function HomePage() {
               </div>
               <div className="bh-hero__shade" aria-hidden="true" />
               <Link
-                to={`/anime/${activeAnime.slug}`}
+                to={activeWatchHref}
                 className="bh-hero__banner-link"
-                aria-label={`进入 ${activeAnime.title} 番剧页面`}
+                aria-label={`播放《${activeAnime.title}》`}
               />
 
               <div className="bh-hero__content">
@@ -264,8 +268,8 @@ export function HomePage() {
                       重试
                     </button>
                   ) : (
-                    <Link to="/browse" className="bh-btn bh-btn--primary">
-                      浏览番剧库
+                    <Link to="/index" className="bh-btn bh-btn--primary">
+                      浏览番剧索引
                     </Link>
                   )}
                   <Link to="/manage" className="bh-btn">
@@ -301,27 +305,27 @@ function HomeCategories({ items }: { items: Anime[] }) {
   return (
     <section className="bh-categories" aria-label="番剧分类">
       <article className="bh-cat-card bh-cat-card--pink">
-        <Link to="/browse" className="bh-cat-card__head">
+        <Link to="/index" className="bh-cat-card__head">
           <span>番剧索引</span>
           <ChevronRight size={18} />
         </Link>
         <div className="bh-cat-card__links bh-cat-card__links--cols2">
-          <Link to="/browse">全部番剧</Link>
-          <Link to="/browse?status=airing">连载中</Link>
-          <Link to="/browse?status=finished">已完结</Link>
+          <Link to="/index">全部番剧</Link>
+          <Link to="/index?status=airing">连载中</Link>
+          <Link to="/index?status=finished">已完结</Link>
           <Link to="/library">我的追番</Link>
         </div>
         <Flame className="bh-cat-card__watermark" size={96} aria-hidden="true" />
       </article>
 
       <article className="bh-cat-card bh-cat-card--green">
-        <Link to="/browse" className="bh-cat-card__head">
+        <Link to="/index" className="bh-cat-card__head">
           <span>类型风格</span>
           <ChevronRight size={18} />
         </Link>
         <div className="bh-cat-card__links bh-cat-card__links--cols3">
           {genres.map((genre) => (
-            <Link key={genre} to={`/browse?q=${encodeURIComponent(genre)}`}>
+            <Link key={genre} to={`/index?q=${encodeURIComponent(genre)}`}>
               {genre}
             </Link>
           ))}
@@ -330,13 +334,13 @@ function HomeCategories({ items }: { items: Anime[] }) {
       </article>
 
       <article className="bh-cat-card bh-cat-card--blue">
-        <Link to="/browse" className="bh-cat-card__head">
+        <Link to="/index" className="bh-cat-card__head">
           <span>首播时间</span>
           <ChevronRight size={18} />
         </Link>
         <div className="bh-cat-card__links bh-cat-card__links--cols4">
           {years.map((year) => (
-            <Link key={year} to="/browse">
+            <Link key={year} to={`/index?year=${year}`}>
               {year}
             </Link>
           ))}
@@ -391,9 +395,7 @@ function FollowingSection({
         <div className="bh-following__grid">
           {watching.map(({ anime, progress }) => {
             const percent = progressPercent(progress)
-            const target = progress
-              ? `/watch/${anime.slug}/${progress.episode}`
-              : `/anime/${anime.slug}`
+            const target = `/watch/${anime.slug}/${progress?.episode ?? 1}`
             return (
               <Link key={anime.slug} to={target} className="bh-follow-card">
                 <div className="bh-follow-card__cover">
@@ -415,10 +417,10 @@ function FollowingSection({
           <Heart size={28} />
           <div>
             <strong>还没有正在追的番剧</strong>
-            <p>去番剧库挑一部喜欢的作品，开始记录你的追番进度。</p>
+            <p>去番剧索引挑一部喜欢的作品，开始记录你的追番进度。</p>
           </div>
-          <Link to="/browse" className="bh-empty-link">
-            去番剧库
+          <Link to="/index" className="bh-empty-link">
+            去番剧索引
           </Link>
         </div>
       )}
@@ -427,7 +429,7 @@ function FollowingSection({
 }
 
 const RAIL_LINKS = [
-  { to: '/browse', label: '番剧', icon: Compass },
+  { to: '/index', label: '番剧', icon: Compass },
   { to: '/library', label: '追番', icon: BookMarked },
   { to: '/rooms', label: '放映室', icon: Radio },
   { to: '/manage', label: '入库', icon: HardDriveDownload },
@@ -467,7 +469,7 @@ function HomeFooter() {
           <span>EasyBangumi</span>
         </div>
         <nav className="bh-footer__links" aria-label="页脚导航">
-          <Link to="/browse">番剧库</Link>
+          <Link to="/index">番剧索引</Link>
           <Link to="/library">我的追番</Link>
           <Link to="/rooms">放映室</Link>
           <Link to="/manage">入库管理</Link>

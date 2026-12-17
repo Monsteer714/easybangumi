@@ -35,7 +35,6 @@ html[data-theme='light'] body::before {
   opacity: 0.012;
 }
 
-/* Video/player surfaces stay dark in light mode, so keep their glass highlights white. */
 .player,
 .player-gate,
 .room-player {
@@ -58,12 +57,6 @@ html[data-theme='light'] .toast {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
 }
 
-html[data-theme='light'] .search__pop {
-  background: var(--bg-elev);
-  border-color: var(--line-strong);
-  box-shadow: 0 22px 50px -24px rgba(0, 0, 0, 0.22);
-}
-
 html[data-theme='light'] .btn--dark {
   background: var(--bg-elev);
   border-color: var(--line-strong);
@@ -73,14 +66,6 @@ html[data-theme='light'] .btn--dark {
 html[data-theme='light'] .chip.is-active {
   background: var(--text);
   color: var(--bg-elev);
-}
-
-html[data-theme='light'] .status-picker option {
-  background: var(--bg-elev);
-}
-
-html[data-theme='light'] .aside-progress__ring span {
-  background: var(--bg-elev);
 }
 
 html[data-theme='light'] .avatar-stack .avatar {
@@ -93,8 +78,4 @@ html[data-theme='light'] .player-gate {
 
 html[data-theme='light'] .player-gate p {
   color: rgba(255, 255, 255, 0.72);
-}
-
-html[data-theme='light'] .search__all:hover {
-  color: var(--pink-deep);
 }

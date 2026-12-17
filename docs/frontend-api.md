@@ -148,10 +148,11 @@ Implemented:
    nullable `bannerCoverPath` (native-resolution banner derivative; cards keep
    using `coverPath` and the homepage banner falls back when it is absent); the
    optional seed supplies demo-only fields when demo mode is enabled.
-3. The detail and watch pages request `/api/anime/:slug` and replace the
-   metadata and episode list with the response; a failed detail request does not
-   fall back to a seed entry in production.
-4. Browse, search, and detail show a small `API 数据` / `演示数据` /
+3. The watch page requests `/api/anime/:slug` and replaces the metadata and
+   episode list with the response; a failed detail request does not fall back to
+   a seed entry in production. The old `/anime/:slug` route redirects to the
+   watch page and `/browse` redirects to `/index`; the detail page was removed.
+4. The index page and admin views show a small `API 数据` / `演示数据` /
    `目录不可用` indicator, so fallback content is never presented as live data.
 5. `refresh()` is exposed on the catalog context so the review import flow can
    reload the catalog after a new Bangumi subject is imported.

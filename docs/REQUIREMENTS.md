@@ -117,7 +117,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - **NFR-SEC-02**：public 所有租户数据查询必须 tenant-scoped，并有自动化跨租户读写/越权测试；`platform_admin` 权限与 workspace 角色分离。
 - **NFR-SEC-03**：媒体对象与 MinIO 仅内部网络可达；public 媒体播放必须经 API 会话/workspace 鉴权；不接受公网直出私有媒体卷。
 - **NFR-SEC-04**：不提交密钥/`.env`；Compose production 必须显式提供强凭据；CI 临时 env 仅用一次性测试值。
-- **NFR-SEC-05**：未来安全扫描（依赖审计、CodeQL、SBOM、镜像扫描）进入上线前/持续门禁，具体阶段见 engineering roadmap。
+- **NFR-SEC-05**：未来安全扫描（依赖审计、CodeQL、SBOM、镜像扫描）进入上线前/持续门禁，具体 CI 阶段/门禁见 [engineering/ci-roadmap.md](./engineering/ci-roadmap.md)。
 
 ### 5.2 可靠性与数据保护（public beta 上线前最低要求）
 
@@ -144,5 +144,5 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 ## 7. 验收总则
 
 - 需求只有在干净 checkout 的 CI/指定 staging 环境中实际执行并观察通过，且文档记录命令、配置、失败诊断与未验证边界后，才可标为 Done/Verified；否则只能标为 Planned/Unverified。
-- 每个阶段的详细交付拆分、验收门禁和依赖见 [engineering/ci-roadmap.md](./engineering/ci-roadmap.md)；现状与未实现项见 [engineering/gaps.md](./engineering/gaps.md)。
+- CI 阶段/门禁与自动化验收见 [engineering/ci-roadmap.md](./engineering/ci-roadmap.md)；功能需求验收见本文件与 [ARCHITECTURE.md](./ARCHITECTURE.md)；现状与未实现项见 [engineering/gaps.md](./engineering/gaps.md)。
 - 冻结文档与实现冲突时，必须先更新需求/架构文档并说明影响，再修改实现。

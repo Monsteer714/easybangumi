@@ -69,6 +69,7 @@ describe('BangumiService', () => {
   function createService(options?: {
     existingSlug?: string
     coverProcessor?: CoverProcessor
+    bannerCoverProcessor?: CoverProcessor
     subject?: unknown
   }) {
     const subject = options?.subject ?? subjectFixture
@@ -105,14 +106,16 @@ describe('BangumiService', () => {
     })
     const prismaMock = createPrismaMock(options?.existingSlug)
     const coverProcessor = options?.coverProcessor ?? (async (buffer: Buffer) => buffer)
+    const bannerCoverProcessor = options?.bannerCoverProcessor ?? (async (buffer: Buffer) => buffer)
     const service = new BangumiService(prismaMock.prisma, client, {
       mediaRoot,
       fetchImpl: fetchImpl as unknown as typeof fetch,
       now: () => new Date('2026-12-04T00:00:00.000Z'),
       coverProcessor,
+      bannerCoverProcessor,
     })
 
-    return { service, fetchImpl, coverProcessor, ...prismaMock }
+    return { service, fetchImpl, coverProcessor, bannerCoverProcessor, ...prismaMock }
   }
 
   it('maps a Bangumi subject and episodes into idempotent upserts', async () => {
@@ -150,6 +153,7 @@ describe('BangumiService', () => {
       rank: 100,
       votes: 5000,
       coverPath: `/media/covers/bgm-${SUBJECT_ID}.jpg`,
+      bannerCoverPath: `/media/covers/bgm-${SUBJECT_ID}-banner.jpg`,
     })
     expect(animeArgs?.create).not.toHaveProperty('animeId')
     expect((animeArgs?.create as { genres: string[] }).genres).toEqual(
@@ -183,6 +187,10 @@ describe('BangumiService', () => {
 
     const cover = await readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`))
     expect(cover).toEqual(Buffer.from(COVER_BYTES))
+    const bannerCover = await readFile(
+      path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}-banner.jpg`),
+    )
+    expect(bannerCover).toEqual(Buffer.from(COVER_BYTES))
   })
 
   it('sizes a season from eps instead of a cross-cour total_episodes', async () => {
@@ -212,17 +220,64 @@ describe('BangumiService', () => {
     }
   })
 
-  it('normalizes the downloaded cover before writing it', async () => {
+  it('normalizes the downloaded cover and keeps a native banner derivative', async () => {
     const coverProcessor = vi.fn<CoverProcessor>(async () => Buffer.from('normalized-cover'))
-    const { service } = createService({ coverProcessor })
+    const bannerCoverProcessor = vi.fn<CoverProcessor>(async () =>
+      Buffer.from('native-banner-cover'),
+    )
+    const { service } = createService({ coverProcessor, bannerCoverProcessor })
 
     const result = await service.syncSubject(SUBJECT_ID)
 
     expect(result.coverDownloaded).toBe(true)
     expect(coverProcessor).toHaveBeenCalledTimes(1)
     expect(coverProcessor.mock.calls[0]?.[0]).toEqual(Buffer.from(COVER_BYTES))
+    expect(bannerCoverProcessor).toHaveBeenCalledTimes(1)
+    expect(bannerCoverProcessor.mock.calls[0]?.[0]).toEqual(Buffer.from(COVER_BYTES))
     const cover = await readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`))
     expect(cover.toString()).toBe('normalized-cover')
+    const bannerCover = await readFile(
+      path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}-banner.jpg`),
+    )
+    expect(bannerCover.toString()).toBe('native-banner-cover')
+  })
+
+  it('keeps the standard cover when banner normalization fails', async () => {
+    const coverProcessor = vi.fn<CoverProcessor>(async () => Buffer.from('normalized-cover'))
+    const bannerCoverProcessor = vi.fn<CoverProcessor>(async () => {
+      throw new Error('ffmpeg failed')
+    })
+    const { service, animeUpsert } = createService({ coverProcessor, bannerCoverProcessor })
+
+    const result = await service.syncSubject(SUBJECT_ID)
+
+    expect(result.coverDownloaded).toBe(true)
+    const animeArgs = animeUpsert.mock.calls[0]?.[0]
+    expect(animeArgs?.create).toMatchObject({
+      coverPath: `/media/covers/bgm-${SUBJECT_ID}.jpg`,
+    })
+    expect(animeArgs?.create).not.toHaveProperty('bannerCoverPath')
+    expect(animeArgs?.update).not.toHaveProperty('bannerCoverPath')
+    await expect(
+      readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}-banner.jpg`)),
+    ).rejects.toThrow()
+  })
+
+  it('backfills only the banner derivative with a safe filename stem', async () => {
+    const bannerCoverProcessor = vi.fn<CoverProcessor>(async () =>
+      Buffer.from('native-banner-cover'),
+    )
+    const { service } = createService({ bannerCoverProcessor })
+
+    const result = await service.syncBannerCover(SUBJECT_ID, 'frieren')
+    expect(result).toBe('/media/covers/frieren-banner.jpg')
+    expect(bannerCoverProcessor).toHaveBeenCalledTimes(1)
+    const banner = await readFile(path.join(mediaRoot, 'covers', 'frieren-banner.jpg'))
+    expect(banner.toString()).toBe('native-banner-cover')
+
+    const unsafe = await service.syncBannerCover(SUBJECT_ID, '../escape')
+    expect(unsafe).toBe(`/media/covers/bgm-${SUBJECT_ID}-banner.jpg`)
+    await expect(readFile(path.join(mediaRoot, 'covers', 'escape-banner.jpg'))).rejects.toThrow()
   })
 
   it('keeps the cover path absent when download fails', async () => {
@@ -235,6 +290,8 @@ describe('BangumiService', () => {
     const animeArgs = animeUpsert.mock.calls[0]?.[0]
     expect(animeArgs?.create).not.toHaveProperty('coverPath')
     expect(animeArgs?.update).not.toHaveProperty('coverPath')
+    expect(animeArgs?.create).not.toHaveProperty('bannerCoverPath')
+    expect(animeArgs?.update).not.toHaveProperty('bannerCoverPath')
   })
 
   it('skips the cover when normalization fails', async () => {

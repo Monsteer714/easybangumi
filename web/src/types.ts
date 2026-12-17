@@ -15,6 +15,7 @@ export interface Anime {
   titleJa: string
   titleRomaji: string
   cover: string
+  bannerCover?: string
   synopsis: string
   date: string
   year: number | null

@@ -138,6 +138,7 @@ describe('OpenAPI contract', () => {
       titleJa: 'テスト',
       titleRomaji: null,
       coverPath: '/media/covers/1.jpg',
+      bannerCoverPath: '/media/covers/1-banner.jpg',
       year: 2026,
       season: 'SPRING',
       status: 'AIRING',

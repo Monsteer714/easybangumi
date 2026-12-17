@@ -45,6 +45,16 @@ describe('mapCatalogItems', () => {
     expect(unseeded.cover).toBe('/covers/solo-leveling.jpg')
   })
 
+  it('maps the optional native banner cover path without falling back to the seed', () => {
+    const [withBanner] = mapCatalogItems([
+      makeApiAnime({ bannerCoverPath: '/media/covers/bgm-1-banner.jpg' }),
+    ])
+    const [withoutBanner] = mapCatalogItems([makeApiAnime({ bannerCoverPath: null })])
+
+    expect(withBanner.bannerCover).toBe('/media/covers/bgm-1-banner.jpg')
+    expect(withoutBanner.bannerCover).toBeUndefined()
+  })
+
   it('lets API fields win while keeping seed-only presentation fields', () => {
     const seed = makeAnime({
       title: '旧标题',

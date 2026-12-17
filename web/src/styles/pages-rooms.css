@@ -27,7 +27,7 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
   font-family: var(--font-display);
   font-size: 8px;
   letter-spacing: 0.08em;
@@ -143,7 +143,7 @@
   margin-top: 9px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--ink-rgb), 0.02);
 }
 
 .room-underbar__people {
@@ -231,7 +231,7 @@
   gap: 5px;
   height: 23px;
   padding: 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
   border-radius: 6px;
   color: rgba(255, 255, 255, 0.66);
   background: rgba(5, 6, 9, 0.46);
@@ -259,7 +259,7 @@
   border: 1px solid var(--line);
   border-radius: 17px;
   overflow: hidden;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.038), rgba(255, 255, 255, 0.012));
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.038), rgba(var(--ink-rgb), 0.012));
 }
 
 .room-chat__head {
@@ -421,7 +421,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   outline: 0;
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--ink-rgb), 0.035);
   font-size: 10px;
 }
 
@@ -503,7 +503,7 @@
 }
 
 .room-member:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(var(--ink-rgb), 0.035);
 }
 
 .room-member > div {
@@ -628,7 +628,7 @@
   margin-bottom: 32px;
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.035), rgba(var(--ink-rgb), 0.012));
 }
 
 .library-calendar__head {
@@ -660,7 +660,7 @@
   padding: 11px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--ink-rgb), 0.02);
   text-align: left;
   transition:
     border-color 0.2s ease,
@@ -669,7 +669,7 @@
 
 .week-day:hover {
   border-color: var(--line-strong);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 
 .week-day.is-active {
@@ -709,7 +709,7 @@
   width: 3px;
   height: 3px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(var(--ink-rgb), 0.16);
 }
 
 .week-day__dots i.is-followed {
@@ -762,7 +762,7 @@
 }
 
 .calendar-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 
 .calendar-item img {
@@ -838,7 +838,7 @@
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(var(--ink-rgb), 0.025);
 }
 
 .library-tab {
@@ -860,7 +860,7 @@
 
 .library-tab.is-active {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(var(--ink-rgb), 0.09);
 }
 
 .library-tab.is-active span {

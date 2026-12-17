@@ -48,6 +48,7 @@ function mapCatalogItem(item: ApiAnimeSummary, seed: Anime | undefined, index: n
     titleJa: item.titleJa || seed?.titleJa || '',
     titleRomaji: item.titleRomaji ?? seed?.titleRomaji ?? '',
     cover: item.coverPath ?? seed?.cover ?? `/covers/${item.slug}.jpg`,
+    bannerCover: item.bannerCoverPath ?? seed?.bannerCover,
     synopsis: seed?.synopsis ?? '',
     date: seed?.date ?? '',
     year: item.year,

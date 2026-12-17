@@ -10,7 +10,8 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "format": "prettier . --write --cache",
-    "format:check": "prettier . --check"
+    "format:check": "prettier . --check",
+    "check:banner-api": "node scripts/check-banner-api.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

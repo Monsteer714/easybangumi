@@ -51,45 +51,80 @@ function runFfmpeg(ffmpegPath: string, args: string[], timeoutMs: number): Promi
   })
 }
 
-/**
- * Normalizes a downloaded cover to the catalog's fixed 565x800 JPEG size.
- * The image is scaled to fill the frame and center-cropped; input bytes are
- * written to a temporary directory so the caller only receives a complete
- * JPEG or an error.
- */
-export async function normalizeCoverJpeg(
+async function convertCoverJpeg(
   input: Buffer,
-  options: NormalizeCoverOptions = {},
+  options: NormalizeCoverOptions,
+  tempPrefix: string,
+  outputName: string,
+  buildArgs: (source: string, output: string) => string[],
 ): Promise<Buffer> {
   if (input.length === 0) throw new Error('cover image is empty')
 
-  const directory = await mkdtemp(path.join(tmpdir(), 'easybangumi-cover-'))
+  const directory = await mkdtemp(path.join(tmpdir(), tempPrefix))
   const source = path.join(directory, 'source')
-  const output = path.join(directory, 'cover.jpg')
+  const output = path.join(directory, outputName)
   try {
     await writeFile(source, input)
     await runFfmpeg(
       options.ffmpegPath ?? process.env.FFMPEG_PATH ?? 'ffmpeg',
-      [
-        '-y',
-        '-v',
-        'error',
-        '-i',
-        source,
-        '-vf',
-        `scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,crop=${COVER_WIDTH}:${COVER_HEIGHT}`,
-        '-frames:v',
-        '1',
-        '-pix_fmt',
-        'yuvj444p',
-        '-q:v',
-        '3',
-        output,
-      ],
+      buildArgs(source, output),
       options.timeoutMs ?? COVER_RESIZE_TIMEOUT_MS,
     )
     return await readFile(output)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+}
+
+/**
+ * Normalizes a downloaded cover to the catalog's fixed 565x800 JPEG size.
+ * The image is scaled to fill the frame and center-cropped; input bytes are
+ * written to a temporary directory so the caller only receives a complete
+ * JPEG or an error.
+ */
+export function normalizeCoverJpeg(
+  input: Buffer,
+  options: NormalizeCoverOptions = {},
+): Promise<Buffer> {
+  return convertCoverJpeg(input, options, 'easybangumi-cover-', 'cover.jpg', (source, output) => [
+    '-y',
+    '-v',
+    'error',
+    '-i',
+    source,
+    '-vf',
+    `scale=${COVER_WIDTH}:${COVER_HEIGHT}:force_original_aspect_ratio=increase:flags=lanczos,crop=${COVER_WIDTH}:${COVER_HEIGHT}`,
+    '-frames:v',
+    '1',
+    '-pix_fmt',
+    'yuvj444p',
+    '-q:v',
+    '3',
+    output,
+  ])
+}
+
+/**
+ * Re-encodes a downloaded cover as a full-resolution JPEG without resizing or
+ * cropping. The homepage banner uses this native-resolution derivative; small
+ * cards keep using the fixed 565x800 catalog cover.
+ */
+export function normalizeBannerJpeg(
+  input: Buffer,
+  options: NormalizeCoverOptions = {},
+): Promise<Buffer> {
+  return convertCoverJpeg(input, options, 'easybangumi-banner-', 'banner.jpg', (source, output) => [
+    '-y',
+    '-v',
+    'error',
+    '-i',
+    source,
+    '-frames:v',
+    '1',
+    '-pix_fmt',
+    'yuvj444p',
+    '-q:v',
+    '2',
+    output,
+  ])
 }

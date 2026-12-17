@@ -12,6 +12,7 @@ interface FakeRow {
   titleJa: string
   titleRomaji: string | null
   coverPath: string | null
+  bannerCoverPath: string | null
   year: number | null
   season: string | null
   status: AnimeStatus
@@ -37,6 +38,7 @@ function makeRow(overrides: Partial<FakeRow> = {}): FakeRow {
     titleJa: '葬送のフリーレン',
     titleRomaji: "Frieren: Beyond Journey's End",
     coverPath: '/media/covers/bgm-400602.jpg',
+    bannerCoverPath: '/media/covers/bgm-400602-banner.jpg',
     year: 2023,
     season: '秋',
     status: AnimeStatus.FINISHED,
@@ -92,6 +94,7 @@ describe('CatalogService', () => {
           titleJa: '葬送のフリーレン',
           titleRomaji: "Frieren: Beyond Journey's End",
           coverPath: '/media/covers/bgm-400602.jpg',
+          bannerCoverPath: '/media/covers/bgm-400602-banner.jpg',
           year: 2023,
           season: '秋',
           status: AnimeStatus.FINISHED,

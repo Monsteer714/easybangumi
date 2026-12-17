@@ -21,7 +21,10 @@ local mode. The seed catalog is demo data, not a production metadata source.
 - ffmpeg and qBittorrent for media acquisition, transcoding, and cover
   normalization; qBittorrent is optional for catalog/auth development, but
   importing Bangumi subjects needs ffmpeg to normalize covers (a failed resize
-  skips the cover instead of blocking the import).
+  skips the cover instead of blocking the import). The importer stores both the
+  standard 565x800 catalog cover and a native-resolution banner derivative; a
+  failed banner conversion keeps the standard cover and leaves the banner path
+  empty for fallback.
 
 ## Local development
 
@@ -201,8 +204,10 @@ The seed script:
   user data.
 - Copies covers from `../web/public/covers` into `MEDIA_ROOT/covers` only when
   the destination file is absent. The database stores
-  `/media/covers/<slug>.jpg`. A missing cover is reported but does not abort
-  the catalog import.
+  `/media/covers/<slug>.jpg`; seeded demo covers do not include a native banner
+  derivative, so `bannerCoverPath` stays empty and the homepage falls back to
+  the standard cover until `npm run covers:backfill-banner` is run. A missing
+  cover is reported but does not abort the catalog import.
 - Populates `Anime.tags` with the seed genres in the same `{ name, count }`
   shape as the Bangumi importer. `season` keeps the Bangumi Chinese season
   values (`冬`, `春`, `夏`, `秋`).
@@ -297,6 +302,41 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 The overlay sets `APP_MODE=production`, `NODE_ENV=production`, and `COOKIE_SECURE=true` for api/worker/init/tools (the API refuses production without secure cookies), and overrides web ports to publish 80/443 (`!override`) for Caddy TLS. Its `init` service is a no-op that exits 0, keeping api/worker's `service_completed_successfully` dependency valid without auto-running production migrations; production migrations and admin bootstrap happen only through the explicit `tools` profile command (`npx prisma migrate deploy && npx tsx prisma/bootstrap-admin.ts`). The `tools` image has no host volumes and does not seed demo catalog/covers. TLS issuance, `forward_auth` media auth, and target-host deployment remain unverified in this repository. The repository does not provide a development Compose file; use host `npm run dev` for development.
 
 Compose volumes are `pg_data`, `redis_data`, `media`, `downloads`, `qbittorrent_config`, `caddy_data`, and `caddy_config`. Back up the database and media separately; media is intentionally not part of any image.
+
+### Cover output and banner backfill
+
+Catalog cards and lists keep using the normalized 565x800 cover at
+`/media/covers/<name>.jpg`. Bangumi imports and syncs additionally write a
+native-resolution JPEG at `/media/covers/<name>-banner.jpg` and expose it as
+the nullable `bannerCoverPath` on catalog summaries; the homepage banner uses
+it with a runtime fallback to `coverPath` when it is absent or fails to load.
+
+Existing rows created before this variant need a one-time backfill after
+applying migrations:
+
+```sh
+# Inspect rows first; no network or file writes.
+npm run covers:backfill-banner -- --dry-run
+
+# Download originals for rows with bangumiId and no bannerCoverPath.
+npm run covers:backfill-banner
+
+# Optional: --limit N or --force to refresh existing banner covers.
+```
+
+The script fetches each subject's original cover from Bangumi, preserves its
+native dimensions, writes the banner file into `MEDIA_ROOT/covers`, and updates
+`Anime.bannerCoverPath`. Failures are reported per row and can be retried; the
+script is resumable. Run it from a source checkout with ffmpeg and access to
+`DATABASE_URL` and `MEDIA_ROOT`; neither the runtime nor tools image includes
+`scripts/`.
+
+Verify a running API from the repository root with
+`npm run check:banner-api` (pass `--url=http://host:port` or set `API_URL` for a
+non-default target). The check fails when the live catalog response omits
+`bannerCoverPath` (stale API build) or when a non-empty catalog has no banner
+derivatives at all; the homepage falls back to the 565x800 standard cover in
+both cases.
 
 ### Media output
 

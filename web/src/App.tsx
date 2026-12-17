@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell'
 import { AuthProvider } from './context/AuthContext'
 import { CatalogProvider } from './context/CatalogContext'
 import { LibraryProvider } from './context/LibraryContext'
+import { ThemeProvider } from './context/ThemeContext'
 import { ToastProvider } from './context/ToastContext'
 import { HomePage } from './pages/HomePage'
 import { BrowsePage } from './pages/BrowsePage'
@@ -26,30 +27,32 @@ function ScrollToTop() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <CatalogProvider>
-          <LibraryProvider>
-            <ToastProvider>
-              <ScrollToTop />
-              <Routes>
-                <Route path="login" element={<LoginPage />} />
-                <Route element={<AppShell />}>
-                  <Route index element={<HomePage />} />
-                  <Route path="browse" element={<BrowsePage />} />
-                  <Route path="anime/:slug" element={<AnimePage />} />
-                  <Route path="watch/:slug/:ep" element={<WatchPage />} />
-                  <Route path="rooms" element={<RoomsPage />} />
-                  <Route path="rooms/:roomId" element={<RoomPage />} />
-                  <Route path="library" element={<LibraryPage />} />
-                  <Route path="manage" element={<ManagePage />} />
-                  <Route path="*" element={<NotFoundPage />} />
-                </Route>
-              </Routes>
-            </ToastProvider>
-          </LibraryProvider>
-        </CatalogProvider>
-      </AuthProvider>
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <CatalogProvider>
+            <LibraryProvider>
+              <ToastProvider>
+                <ScrollToTop />
+                <Routes>
+                  <Route path="login" element={<LoginPage />} />
+                  <Route path="/" element={<HomePage />} />
+                  <Route element={<AppShell />}>
+                    <Route path="browse" element={<BrowsePage />} />
+                    <Route path="anime/:slug" element={<AnimePage />} />
+                    <Route path="watch/:slug/:ep" element={<WatchPage />} />
+                    <Route path="rooms" element={<RoomsPage />} />
+                    <Route path="rooms/:roomId" element={<RoomPage />} />
+                    <Route path="library" element={<LibraryPage />} />
+                    <Route path="manage" element={<ManagePage />} />
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Route>
+                </Routes>
+              </ToastProvider>
+            </LibraryProvider>
+          </CatalogProvider>
+        </AuthProvider>
+      </BrowserRouter>
+    </ThemeProvider>
   )
 }

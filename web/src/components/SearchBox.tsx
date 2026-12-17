@@ -2,15 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search, Sparkles } from 'lucide-react'
 import { useCatalog } from '../context/CatalogContext'
-import { ratingLabel } from '../lib/format'
+import { cx, ratingLabel } from '../lib/format'
 
-export function SearchBox() {
+export type SearchBoxVariant = 'default' | 'bili'
+
+const INSPIRATION_WORDS = ['芙莉莲', '药屋少女', '孤独摇滚', '治愈', '赛博朋克']
+
+export function SearchBox({ variant = 'default' }: { variant?: SearchBoxVariant } = {}) {
   const navigate = useNavigate()
   const { items } = useCatalog()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const isBili = variant === 'bili'
 
   const results = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -24,6 +29,14 @@ export function SearchBox() {
       )
       .slice(0, 5)
   }, [items, query])
+
+  const suggestions = useMemo(
+    () =>
+      isBili
+        ? items.slice(0, 5).map((anime) => ({ key: anime.slug, label: anime.title }))
+        : INSPIRATION_WORDS.map((word) => ({ key: word, label: word })),
+    [isBili, items],
+  )
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -63,7 +76,7 @@ export function SearchBox() {
   }
 
   return (
-    <div className="search" ref={wrapRef}>
+    <div className={cx('search', isBili && 'search--bili')} ref={wrapRef}>
       <form
         className="search__box"
         onSubmit={(event) => {
@@ -91,24 +104,27 @@ export function SearchBox() {
         <div className="search__pop">
           {!query.trim() && (
             <>
-              <div className="search__hint">搜索灵感</div>
-              {['芙莉莲', '药屋少女', '孤独摇滚', '治愈', '赛博朋克'].map((word) => (
+              <div className="search__hint">{isBili ? '番剧速览' : '搜索灵感'}</div>
+              {suggestions.map(({ key, label }) => (
                 <button
-                  key={word}
+                  key={key}
                   type="button"
                   className="search__item"
                   onClick={() => {
-                    setQuery(word)
+                    setQuery(label)
                     inputRef.current?.focus()
                   }}
                 >
                   <span className="search__suggest-icon">
                     <Sparkles size={14} />
                   </span>
-                  <span className="search__item-title">{word}</span>
+                  <span className="search__item-title">{label}</span>
                   <span className="search__item-meta">按回车搜索</span>
                 </button>
               ))}
+              {isBili && suggestions.length === 0 && (
+                <div className="search__empty">输入标题、制作公司或类型开始搜索</div>
+              )}
             </>
           )}
 

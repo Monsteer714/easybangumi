@@ -48,6 +48,7 @@ export const CatalogAnimeSchema = responseSchema<AnimeSummary>()(
     titleJa: z.string(),
     titleRomaji: z.string().nullable(),
     coverPath: z.string().nullable(),
+    bannerCoverPath: z.string().nullable(),
     year: z.number().int().nullable(),
     season: z.string().nullable(),
     status: AnimeStatusSchema,

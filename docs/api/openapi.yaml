@@ -488,6 +488,9 @@ components:
         coverPath:
           type: string
           nullable: true
+        bannerCoverPath:
+          type: string
+          nullable: true
         year:
           type: integer
           nullable: true
@@ -552,6 +555,7 @@ components:
         - titleJa
         - titleRomaji
         - coverPath
+        - bannerCoverPath
         - year
         - season
         - status
@@ -582,6 +586,9 @@ components:
           type: string
           nullable: true
         coverPath:
+          type: string
+          nullable: true
+        bannerCoverPath:
           type: string
           nullable: true
         year:
@@ -722,6 +729,7 @@ components:
         - titleJa
         - titleRomaji
         - coverPath
+        - bannerCoverPath
         - year
         - season
         - status
@@ -760,6 +768,9 @@ components:
                 type: string
                 nullable: true
               coverPath:
+                type: string
+                nullable: true
+              bannerCoverPath:
                 type: string
                 nullable: true
               year:
@@ -826,6 +837,7 @@ components:
               - titleJa
               - titleRomaji
               - coverPath
+              - bannerCoverPath
               - year
               - season
               - status
@@ -876,6 +888,9 @@ components:
               coverPath:
                 type: string
                 nullable: true
+              bannerCoverPath:
+                type: string
+                nullable: true
               year:
                 type: integer
                 nullable: true
@@ -940,6 +955,7 @@ components:
               - titleJa
               - titleRomaji
               - coverPath
+              - bannerCoverPath
               - year
               - season
               - status

@@ -33,57 +33,6 @@
   color: #ffc0d5;
 }
 
-/* ---------- Sidebar extras ---------- */
-
-.side-watching__empty {
-  padding: 8px 10px;
-  color: var(--muted-dim);
-  font-size: 10.5px;
-  line-height: 1.6;
-}
-
-.sidebar__promo {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: linear-gradient(120deg, rgba(255, 107, 157, 0.1), rgba(255, 107, 157, 0.02));
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease;
-}
-
-.sidebar__promo:hover {
-  border-color: rgba(255, 107, 157, 0.25);
-  background: linear-gradient(120deg, rgba(255, 107, 157, 0.16), rgba(255, 107, 157, 0.04));
-}
-
-.sidebar__promo-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  color: var(--pink-bright);
-  background: rgba(255, 107, 157, 0.12);
-}
-
-.sidebar__promo strong {
-  display: block;
-  color: var(--text-soft);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.sidebar__promo small {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted-dim);
-  font-size: 9.5px;
-}
-
 /* ---------- Anime card ---------- */
 
 .anime-card {
@@ -93,7 +42,7 @@
 .anime-card__poster {
   position: relative;
   aspect-ratio: 3 / 4.05;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(var(--ink-rgb), 0.07);
   border-radius: 15px;
   overflow: hidden;
   background: #12141d;
@@ -129,7 +78,7 @@
   align-items: center;
   height: 22px;
   padding: 0 7px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   border-radius: 6px;
   color: rgba(255, 255, 255, 0.76);
   background: rgba(6, 7, 11, 0.58);
@@ -165,7 +114,7 @@
   gap: 3px;
   height: 22px;
   padding: 0 7px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   border-radius: 6px;
   color: var(--gold);
   background: rgba(6, 7, 11, 0.58);
@@ -251,7 +200,7 @@
   place-items: center;
   width: 34px;
   height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(var(--ink-rgb), 0.18);
   border-radius: 50%;
   color: #fff;
   background: rgba(12, 14, 20, 0.62);
@@ -370,188 +319,13 @@
   font-weight: 600;
 }
 
-/* ---------- Resume card ---------- */
-
-.resume-card {
-  position: relative;
-  display: block;
-  min-height: 172px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  overflow: hidden;
-  isolation: isolate;
-  transition:
-    transform 0.3s var(--ease-out),
-    border-color 0.25s ease,
-    box-shadow 0.3s ease;
-}
-
-.resume-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(255, 255, 255, 0.17);
-  box-shadow: 0 22px 45px -24px rgba(0, 0, 0, 0.9);
-}
-
-.resume-card__bg {
-  position: absolute;
-  inset: -18px;
-  z-index: -3;
-  background-size: cover;
-  background-position: center 30%;
-  filter: blur(16px) brightness(0.48) saturate(1.15);
-  transform: scale(1.06);
-  transition: transform 0.6s var(--ease-out);
-}
-
-.resume-card:hover .resume-card__bg {
-  transform: scale(1.11);
-}
-
-.resume-card__shade {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background:
-    linear-gradient(
-      90deg,
-      rgba(7, 8, 12, 0.92) 0%,
-      rgba(7, 8, 12, 0.62) 58%,
-      rgba(7, 8, 12, 0.18) 100%
-    ),
-    linear-gradient(to top, rgba(7, 8, 12, 0.8), transparent 55%);
-}
-
-.resume-card__ghost {
-  position: absolute;
-  right: 2px;
-  bottom: -34px;
-  z-index: -1;
-  color: rgba(255, 255, 255, 0.065);
-  font-family: var(--font-display);
-  font-size: 142px;
-  font-weight: 800;
-  letter-spacing: -0.08em;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.resume-card__content {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  min-height: 172px;
-  padding: 20px 65px 20px 20px;
-}
-
-.resume-card__kicker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--pink-bright);
-  font-family: var(--font-display);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.resume-card__dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--pink);
-  box-shadow: 0 0 7px var(--pink);
-}
-
-.resume-card__content h3 {
-  margin-top: 8px;
-  overflow: hidden;
-  color: #f5f7fb;
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.resume-card__content p {
-  margin-top: 4px;
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 10px;
-}
-
-.resume-card__cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 9px;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 9.5px;
-  transition: color 0.2s ease;
-}
-
-.resume-card:hover .resume-card__cta {
-  color: var(--pink-bright);
-}
-
-.resume-card__play {
-  position: absolute;
-  top: 50%;
-  right: 18px;
-  z-index: 3;
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
-  color: #fff;
-  background: rgba(10, 12, 18, 0.4);
-  backdrop-filter: blur(10px);
-  transform: translateY(-50%);
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.25s var(--ease-spring);
-}
-
-.resume-card__play svg {
-  margin-left: 2px;
-}
-
-.resume-card:hover .resume-card__play {
-  background: var(--pink);
-  border-color: var(--pink);
-  color: #220a13;
-  transform: translateY(-50%) scale(1.06);
-}
-
-.resume-card__progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 4;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.resume-card__progress span {
-  display: block;
-  height: 100%;
-  background: linear-gradient(90deg, var(--pink-deep), var(--pink-bright));
-  box-shadow: 0 0 8px rgba(255, 107, 157, 0.6);
-}
-
 /* ---------- Video player ---------- */
 
 .player {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
   border-radius: 17px;
   overflow: hidden;
   background: #040508;
@@ -620,7 +394,7 @@
   align-items: center;
   height: 23px;
   padding: 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
   border-radius: 6px;
   color: rgba(255, 255, 255, 0.6);
   background: rgba(5, 6, 9, 0.46);
@@ -641,7 +415,7 @@
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
   border-radius: 6px;
   color: rgba(255, 255, 255, 0.94);
   background: rgba(5, 6, 9, 0.78);
@@ -688,7 +462,7 @@
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(560px 320px at 68% 50%, rgba(255, 255, 255, 0.035), transparent 70%),
+    radial-gradient(560px 320px at 68% 50%, rgba(var(--ink-rgb), 0.035), transparent 70%),
     linear-gradient(
       90deg,
       rgba(4, 5, 8, 0.74) 0%,
@@ -715,7 +489,7 @@
   width: 19%;
   max-width: 168px;
   aspect-ratio: 3 / 4.12;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(var(--ink-rgb), 0.22);
   border-radius: 10px;
   background-size: cover;
   background-position: center;
@@ -741,13 +515,13 @@
   place-items: center;
   width: clamp(52px, 7.2cqw, 82px);
   height: clamp(52px, 7.2cqw, 82px);
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid rgba(var(--ink-rgb), 0.3);
   border-radius: 50%;
   color: #250c15;
   background: linear-gradient(135deg, #ffc0d5, #ff6b9d);
   box-shadow:
     0 20px 50px -14px rgba(255, 107, 157, 0.7),
-    0 0 0 10px rgba(255, 255, 255, 0.04);
+    0 0 0 10px rgba(var(--ink-rgb), 0.04);
   transition: transform 0.3s var(--ease-spring);
 }
 
@@ -795,7 +569,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 13px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
   border-radius: 9px;
   color: rgba(255, 255, 255, 0.75);
   background: rgba(8, 9, 13, 0.68);
@@ -848,7 +622,7 @@
   place-items: center;
   width: clamp(52px, 5.8cqw, 82px);
   height: clamp(52px, 5.8cqw, 82px);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(var(--ink-rgb), 0.24);
   border-radius: 50%;
   color: #fff;
   background: rgba(9, 11, 16, 0.52);
@@ -962,7 +736,7 @@
   width: 100%;
   height: clamp(3px, 0.4cqw, 6px);
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(var(--ink-rgb), 0.16);
   transition: height 0.15s ease;
 }
 
@@ -981,7 +755,7 @@
 }
 
 .player__seek-buffer {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(var(--ink-rgb), 0.24);
 }
 
 .player__seek-played {
@@ -1048,7 +822,7 @@
 
 .player__btn:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
 }
 
 .player__btn.is-off {
@@ -1159,7 +933,7 @@
 
 .player__speeds button:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--ink-rgb), 0.06);
 }
 
 .player__speeds button.is-active {
@@ -1195,7 +969,7 @@
 
 .player__subtitle-list button:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--ink-rgb), 0.06);
 }
 
 .player__subtitle-list button.is-active {
@@ -1291,34 +1065,9 @@
 @media (max-width: 900px) {
 }
 
-@media (max-width: 760px) {
-  .resume-card__content {
-    padding-right: 62px;
-  }
-}
-
 @media (max-width: 560px) {
   .anime-card__title {
     font-size: 12px;
-  }
-
-  .resume-card,
-  .resume-card__content {
-    min-height: 150px;
-  }
-
-  .resume-card__content {
-    padding: 16px 58px 16px 16px;
-  }
-
-  .resume-card__content h3 {
-    font-size: 13.5px;
-  }
-
-  .resume-card__play {
-    right: 14px;
-    width: 34px;
-    height: 34px;
   }
 
   .player {

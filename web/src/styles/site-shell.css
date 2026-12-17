@@ -1,0 +1,273 @@
+/* Shared Bilibili-style header tokens and solid header used on non-home routes. */
+
+:root {
+  --bh-bg: #18191c;
+  --bh-bg-soft: #1f2023;
+  --bh-surface: #24262a;
+  --bh-surface-strong: #2f3134;
+  --bh-line: rgba(255, 255, 255, 0.08);
+  --bh-line-strong: rgba(255, 255, 255, 0.16);
+  --bh-text: #e7e9eb;
+  --bh-text-2: #b9bdc2;
+  --bh-text-3: #8b9097;
+  --bh-brand: #00aeec;
+  --bh-pink: #fb7299;
+  --bh-pink-strong: #ff6699;
+  --bh-yellow: #ffb027;
+  --bh-menu-bg: rgba(31, 32, 35, 0.97);
+  --bh-float-bg: rgba(31, 32, 35, 0.92);
+  --bh-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --bh-notice-text: #f2c879;
+  --bh-notice-bg: rgba(242, 200, 121, 0.08);
+  --bh-notice-border: rgba(242, 200, 121, 0.3);
+}
+
+:root[data-theme='light'] {
+  --bh-bg: #ffffff;
+  --bh-bg-soft: #f6f7f8;
+  --bh-surface: #f1f2f3;
+  --bh-surface-strong: #e3e5e7;
+  --bh-line: #e3e5e7;
+  --bh-line-strong: #d0d3d7;
+  --bh-text: #18191c;
+  --bh-text-2: #61666d;
+  --bh-text-3: #9499a0;
+  --bh-brand: #00aeec;
+  --bh-pink: #fb7299;
+  --bh-pink-strong: #e84b85;
+  --bh-yellow: #ffb027;
+  --bh-menu-bg: #ffffff;
+  --bh-float-bg: rgba(255, 255, 255, 0.94);
+  --bh-shadow: 0 16px 40px rgba(0, 0, 0, 0.12);
+  --bh-notice-text: #a15c00;
+  --bh-notice-bg: #fff6e4;
+  --bh-notice-border: #ffe1c7;
+}
+
+.bh-header--solid {
+  position: sticky;
+  inset: auto;
+  top: 0;
+  z-index: 60;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+
+.bh-header--solid .bh-header__inner {
+  height: 64px;
+  max-width: none;
+  margin: 0;
+  padding: 0 24px;
+}
+
+.bh-header--solid .bh-brand__name {
+  color: var(--text);
+  text-shadow: none;
+}
+
+.bh-header--solid .bh-nav__link {
+  color: var(--muted);
+  text-shadow: none;
+}
+
+.bh-header--solid .bh-nav__link:hover,
+.bh-header--solid .bh-nav__link.is-active {
+  color: var(--text);
+}
+
+.bh-header--solid .bh-tool {
+  color: var(--text-soft);
+  text-shadow: none;
+}
+
+.bh-header--solid .bh-tool:hover {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.bh-header--solid .bh-tool__icon {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.bh-header--solid .bh-tool:hover .bh-tool__icon {
+  border-color: var(--line-strong);
+  background: var(--surface-strong);
+}
+
+.bh-header--solid .bh-avatar--guest {
+  border-color: var(--line-strong);
+  background: var(--surface);
+  color: var(--text-soft);
+}
+
+.bh-header--solid .search--bili .search__box {
+  border-color: var(--line);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.bh-header--solid .search--bili .search__box:focus-within {
+  border-color: rgba(0, 174, 236, 0.45);
+  background: var(--bg-elev);
+  box-shadow: 0 0 0 3px rgba(0, 174, 236, 0.12);
+}
+
+.bh-header--solid .search--bili .search__box svg {
+  color: var(--muted);
+}
+
+.bh-header--solid .search--bili .search__input {
+  color: var(--text);
+}
+
+.bh-header--solid .search--bili .search__input::placeholder {
+  color: var(--muted-dim);
+}
+
+.bh-header--solid .search--bili .search__kbd {
+  color: var(--muted-dim);
+  border-color: var(--line);
+  background: var(--bg-soft);
+}
+
+/* Mobile unified top navigation (same three-row layout as homepage). */
+@media (max-width: 920px) {
+  .bh-header--solid .bh-header__inner {
+    height: auto;
+    padding: 10px 14px 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+/* Bilibili-aligned desktop content layouts for non-home pages. */
+/* Browse keeps the compact six-column Bilibili index grid at desktop widths. */
+.page.browse-page .anime-grid--library {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+@media (max-width: 1240px) {
+  .page.browse-page .anime-grid--library {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1060px) {
+  .page.browse-page .anime-grid--library {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .page.browse-page .anime-grid--library {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .page.browse-page .anime-grid--library {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 2061px) {
+  .anime-grid--library {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+.page.notfound-page {
+  max-width: 1160px;
+}
+
+/* Watch page follows Bilibili's video page: fluid left column + fixed aside. */
+.watch-page {
+  max-width: 2216px;
+  padding: 22px 40px 88px;
+}
+
+.watch-layout {
+  grid-template-columns: minmax(0, 1fr) 350px;
+  gap: 30px;
+}
+
+@media (min-width: 1920px) {
+  .watch-layout {
+    grid-template-columns: minmax(0, 1fr) 411px;
+  }
+}
+
+@media (min-width: 1701px) and (max-width: 2199px) {
+  .watch-page {
+    padding-left: 62px;
+    padding-right: 62px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .watch-page {
+    max-width: none;
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .watch-page .watch-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'main'
+      'aside'
+      'comments';
+  }
+
+  .watch-page .watch-aside {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-areas: 'episodes party';
+    gap: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .watch-page {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .watch-page .watch-aside,
+  .watch-page.is-wide .watch-aside {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'episodes'
+      'party';
+  }
+}
+
+/* Room page mirrors Bilibili live room width: player capped at 1320px + chat. */
+.room-page {
+  max-width: 1841px;
+}
+
+.room-stage {
+  grid-template-columns: minmax(0, 1fr) 350px;
+  gap: 30px;
+}
+
+@media (min-width: 1920px) {
+  .room-stage {
+    grid-template-columns: minmax(0, 1fr) 411px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .room-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room-info-grid {
+    grid-template-columns: 1fr;
+  }
+}

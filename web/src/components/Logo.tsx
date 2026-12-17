@@ -26,12 +26,3 @@ export function LogoMark({ className = '' }: { className?: string }) {
     </span>
   )
 }
-
-export function Logo() {
-  return (
-    <span className="brand">
-      <LogoMark />
-      <span className="brand__name">EasyBangumi</span>
-    </span>
-  )
-}

@@ -57,6 +57,7 @@ export function makeApiAnime(overrides: Partial<ApiAnimeSummary> = {}): ApiAnime
     titleJa: '葬送のフリーレン',
     titleRomaji: 'Sousou no Frieren',
     coverPath: '/covers/frieren.jpg',
+    bannerCoverPath: null,
     year: 2023,
     season: 'fall',
     status: 'AIRING',

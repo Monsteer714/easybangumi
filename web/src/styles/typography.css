@@ -120,66 +120,7 @@ body {
   font-size: var(--type-small);
 }
 
-/* ---------- Sidebar ---------- */
-
-.brand__name {
-  font-size: 16px;
-}
-
-.nav-group__label {
-  font-size: var(--type-caption);
-  letter-spacing: 0.18em;
-}
-
-.nav-link {
-  font-size: 14px;
-}
-
-.nav-link__badge {
-  font-size: var(--type-meta);
-}
-
-.side-watching__title {
-  font-size: 13px;
-}
-
-.side-watching__meta {
-  font-size: var(--type-caption);
-}
-
-.sidebar__promo strong {
-  font-size: var(--type-small);
-}
-
-.sidebar__promo small {
-  font-size: var(--type-meta);
-}
-
-.side-watching__empty {
-  font-size: var(--type-meta);
-}
-
-.storage-card__row {
-  font-size: var(--type-meta);
-}
-
-.storage-card__row strong {
-  font-size: var(--type-meta);
-}
-
-.profile-row__name {
-  font-size: 13px;
-}
-
-.profile-row__meta {
-  font-size: var(--type-caption);
-}
-
-/* ---------- Topbar and search ---------- */
-
-.topbar__live {
-  font-size: 13px;
-}
+/* ---------- Search ---------- */
 
 .search__input {
   font-size: var(--type-body);
@@ -207,27 +148,6 @@ body {
 }
 
 /* ---------- Home cards ---------- */
-
-.resume-card__kicker {
-  font-size: 10px;
-  letter-spacing: 0.1em;
-}
-
-.resume-card__content h3 {
-  font-size: var(--type-title);
-}
-
-.resume-card__content p {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: var(--type-small);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.resume-card__cta {
-  font-size: var(--type-meta);
-}
 
 .anime-card__title {
   font-size: var(--type-body);
@@ -798,10 +718,6 @@ body {
 @media (max-width: 560px) {
   .section-head__title {
     font-size: 20px;
-  }
-
-  .resume-card__content h3 {
-    font-size: 15px;
   }
 
   .watch-head h1 {

@@ -153,6 +153,7 @@ jobs:
       - run: npm ci --workspaces=false
       - run: npm run lint
       - run: npm run format:check
+      - run: node --test scripts/check-banner-api.test.mjs
 
   docker:
     # Keep this name stable: branch protection can require this check.

@@ -13,6 +13,7 @@ const summarySelect = {
   titleJa: true,
   titleRomaji: true,
   coverPath: true,
+  bannerCoverPath: true,
   year: true,
   season: true,
   status: true,
@@ -57,6 +58,7 @@ export interface AnimeSummary {
   titleJa: string
   titleRomaji: string | null
   coverPath: string | null
+  bannerCoverPath: string | null
   year: number | null
   season: string | null
   status: AnimeStatus
@@ -325,6 +327,7 @@ export class CatalogService {
       titleJa: row.titleJa,
       titleRomaji: row.titleRomaji,
       coverPath: row.coverPath,
+      bannerCoverPath: row.bannerCoverPath,
       year: row.year,
       season: row.season,
       status: row.status,

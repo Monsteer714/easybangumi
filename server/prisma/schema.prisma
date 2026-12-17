@@ -123,37 +123,38 @@ model Invite {
 }
 
 model Anime {
-  id             String         @id @default(cuid())
-  bangumiId      Int?           @unique
-  anilistId      Int?
-  slug           String         @unique
-  titleCn        String
-  titleJa        String
-  titleRomaji    String?
-  synopsis       String?
-  coverPath      String?
-  year           Int?
-  season         String?
-  status         AnimeStatus    @default(AIRING)
-  weekday        Int?
-  airTime        String?
-  totalEpisodes  Int?
-  airedEpisodes  Int            @default(0)
-  episodeOffset  Float          @default(0)
-  studio         String?
-  source         String?
-  rating         Float?
-  rank           Int?
-  votes          Int?
-  tags           Json?
-  genres         String[]       @default([])
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  episodes       Episode[]
-  libraryEntries LibraryEntry[]
-  downloadTasks  DownloadTask[]
-  aliases        AnimeAlias[]
-  rssFeeds       RssFeed[]
+  id              String         @id @default(cuid())
+  bangumiId       Int?           @unique
+  anilistId       Int?
+  slug            String         @unique
+  titleCn         String
+  titleJa         String
+  titleRomaji     String?
+  synopsis        String?
+  coverPath       String?
+  bannerCoverPath String?
+  year            Int?
+  season          String?
+  status          AnimeStatus    @default(AIRING)
+  weekday         Int?
+  airTime         String?
+  totalEpisodes   Int?
+  airedEpisodes   Int            @default(0)
+  episodeOffset   Float          @default(0)
+  studio          String?
+  source          String?
+  rating          Float?
+  rank            Int?
+  votes           Int?
+  tags            Json?
+  genres          String[]       @default([])
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  episodes        Episode[]
+  libraryEntries  LibraryEntry[]
+  downloadTasks   DownloadTask[]
+  aliases         AnimeAlias[]
+  rssFeeds        RssFeed[]
 
   @@index([status, weekday])
   @@index([year, season])

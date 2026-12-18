@@ -180,24 +180,11 @@ svg {
   max-width: 1580px;
   margin: 0 auto;
   padding: 30px 40px 88px;
-  animation: page-in 0.5s var(--ease-out) both;
 }
 
 @media (min-width: 2061px) {
   .page {
     max-width: 1780px;
-  }
-}
-
-@keyframes page-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 

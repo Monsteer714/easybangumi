@@ -20,6 +20,7 @@
   --bh-notice-text: #f2c879;
   --bh-notice-bg: rgba(242, 200, 121, 0.08);
   --bh-notice-border: rgba(242, 200, 121, 0.3);
+  --bh-header-h: 64px;
 }
 
 :root[data-theme='light'] {

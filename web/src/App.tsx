@@ -37,8 +37,8 @@ export default function App() {
                 <Routes>
                   <Route path="login" element={<LoginPage />} />
                   <Route path="/" element={<HomePage />} />
+                  <Route path="index" element={<IndexPage />} />
                   <Route element={<AppShell />}>
-                    <Route path="index" element={<IndexPage />} />
                     <Route path="browse" element={<BrowseRedirect />} />
                     <Route path="anime/:slug" element={<AnimeRedirect />} />
                     <Route path="watch/:slug/:ep" element={<WatchPage />} />

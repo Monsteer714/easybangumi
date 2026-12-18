@@ -146,8 +146,10 @@ Implemented:
    model. The API is authoritative for title, year, season, status, episode
    counts, rating, rank, votes, weekday, studio, genres, `coverPath`, and the
    nullable `bannerCoverPath` (native-resolution banner derivative; cards keep
-   using `coverPath` and the homepage banner falls back when it is absent); the
-   optional seed supplies demo-only fields when demo mode is enabled.
+   using `coverPath`, the homepage banner falls back when it is absent, and the
+   index banner randomly picks items that have `bannerCoverPath`, skipping
+   missing ones); the optional seed supplies demo-only fields when demo mode is
+   enabled.
 3. The watch page requests `/api/anime/:slug` and replaces the metadata and
    episode list with the response; a failed detail request does not fall back to
    a seed entry in production. The old `/anime/:slug` route redirects to the

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,18 @@ vi.mock('../context/LibraryContext', () => ({
   useLibrary: () => ({
     latestProgress: (slug: string) => library.progress.get(slug),
   }),
+}))
+
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: null, status: 'anonymous', logout: vi.fn() }),
+}))
+
+vi.mock('../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: 'dark', toggleTheme: vi.fn() }),
+}))
+
+vi.mock('../context/ToastContext', () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }))
 
 function LocationProbe() {
@@ -97,6 +109,7 @@ beforeEach(() => {
   catalog.source = 'api'
   catalog.isLoading = false
   library.progress = new Map()
+  window.sessionStorage.clear()
 })
 
 afterEach(() => {
@@ -130,6 +143,79 @@ describe('IndexPage', () => {
       'href',
       '/watch/unrated/1',
     )
+  })
+
+  it('shows a random high-res banner, skips missing covers, avoids repeats, and keeps it while browsing', async () => {
+    catalog.items = [
+      makeAnime({ slug: 'no-banner', title: '无横幅' }),
+      makeAnime({
+        slug: 'b1',
+        title: '横幅一',
+        bannerCover: '/media/covers/b1-banner.jpg',
+        popularity: 300,
+      }),
+      makeAnime({
+        slug: 'b2',
+        title: '横幅二',
+        bannerCover: '/media/covers/b2-banner.jpg',
+        popularity: 200,
+      }),
+    ]
+    library.progress = new Map([['b1', makeProgress({ slug: 'b1', episode: 3 })]])
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+
+    const view = renderIndex()
+
+    await waitFor(() =>
+      expect(document.querySelector('.index-banner__link')).toHaveAttribute(
+        'aria-label',
+        '播放《横幅一》',
+      ),
+    )
+    const bannerLink = document.querySelector<HTMLAnchorElement>('.index-banner__link')
+    expect(bannerLink).toHaveAttribute('href', '/watch/b1/3')
+    expect(bannerLink?.querySelector('.index-banner__img')).toHaveAttribute(
+      'src',
+      '/media/covers/b1-banner.jpg',
+    )
+    expect(randomSpy).toHaveBeenCalledTimes(1)
+
+    await userEvent.click(
+      within(screen.getByRole('group', { name: '状态' })).getByRole('button', { name: '连载' }),
+    )
+    expect(document.querySelector('.index-banner__link')).toHaveAttribute('href', '/watch/b1/3')
+
+    view.unmount()
+    renderIndex()
+    await waitFor(() =>
+      expect(document.querySelector('.index-banner__link')).toHaveAttribute(
+        'aria-label',
+        '播放《横幅二》',
+      ),
+    )
+    expect(document.querySelector('.index-banner__link')).toHaveAttribute('href', '/watch/b2/1')
+  })
+
+  it('uses the overlay header on desktop and the solid header on mobile', () => {
+    let wide = true
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(min-width: 921px)' && wide,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    const desktop = renderIndex()
+    expect(document.querySelector('.bh-header')).not.toHaveClass('bh-header--solid')
+    desktop.unmount()
+
+    wide = false
+    renderIndex()
+    expect(document.querySelector('.bh-header')).toHaveClass('bh-header--solid')
   })
 
   it('defaults to followers and toggles every sort option and direction', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
   Activity,
@@ -36,14 +36,42 @@ function isNavActive(to: string, pathname: string, exact?: boolean): boolean {
   return pathname === to || pathname.startsWith(`${to}/`)
 }
 
-export function SiteHeader({ variant = 'overlay' }: { variant?: 'overlay' | 'solid' }) {
+const SCROLL_THRESHOLD_PX = 64
+
+export type SiteHeaderVariant = 'overlay' | 'solid' | 'scroll'
+
+function useScrolledPast(threshold: number, enabled: boolean): boolean {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!enabled) return () => undefined
+      window.addEventListener('scroll', onStoreChange, { passive: true })
+      return () => window.removeEventListener('scroll', onStoreChange)
+    },
+    [enabled],
+  )
+  const getSnapshot = useCallback(
+    () => enabled && typeof window !== 'undefined' && window.scrollY > threshold,
+    [enabled, threshold],
+  )
+  return useSyncExternalStore(subscribe, getSnapshot, () => false)
+}
+
+export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVariant }) {
   const location = useLocation()
   const { user } = useAuth()
   const { toast } = useToast()
   const { theme, toggleTheme } = useTheme()
+  const scrolled = useScrolledPast(SCROLL_THRESHOLD_PX, variant === 'scroll')
 
   return (
-    <header className={cx('bh-header', variant === 'solid' && 'bh-header--solid')}>
+    <header
+      className={cx(
+        'bh-header',
+        variant === 'solid' && 'bh-header--solid',
+        variant === 'scroll' && 'bh-header--scroll',
+        variant === 'scroll' && scrolled && 'is-scrolled',
+      )}
+    >
       <div className="bh-header__inner">
         <div className="bh-header__left">
           <Link to="/" className="bh-brand" aria-label="EasyBangumi 首页">

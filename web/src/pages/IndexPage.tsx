@@ -12,6 +12,7 @@ import { Footer } from '../components/Footer'
 import { SiteHeader } from '../components/SiteHeader'
 import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
+import { useWideViewport } from '../hooks/useWideViewport'
 import { cx, ratingLabel, todayWeekday } from '../lib/format'
 import type { Anime } from '../types'
 
@@ -40,28 +41,6 @@ function pickBannerAnime(items: Anime[]): Anime | undefined {
     }
   }
   return picked
-}
-
-function useWideViewport(): boolean {
-  const [wide, setWide] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 921px)').matches
-      : true,
-  )
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const media = window.matchMedia('(min-width: 921px)')
-    const update = () => setWide(media.matches)
-    update()
-    if (typeof media.addEventListener === 'function') media.addEventListener('change', update)
-    else media.addListener?.(update)
-    return () => {
-      if (typeof media.removeEventListener === 'function')
-        media.removeEventListener('change', update)
-      else media.removeListener?.(update)
-    }
-  }, [])
-  return wide
 }
 
 type IndexStatus = 'all' | 'airing' | 'finished'
@@ -281,7 +260,7 @@ export function IndexPage() {
 
   return (
     <div className="index-page">
-      <SiteHeader variant={wide ? 'overlay' : 'solid'} />
+      <SiteHeader variant={wide ? 'scroll' : 'solid'} />
       <section className="index-banner" aria-label="随机推荐番剧">
         {bannerAnime?.bannerCover ? (
           <Link

@@ -18,6 +18,7 @@ import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
 import { useTheme } from '../context/ThemeContext'
 import { useToast } from '../context/ToastContext'
+import { useWideViewport } from '../hooks/useWideViewport'
 import { cx } from '../lib/format'
 import type { Anime, AnimeStatus, LibraryEntry, ProgressEntry } from '../types'
 
@@ -87,6 +88,7 @@ export function HomePage() {
   const { entries, latestProgress, toggleFollow, isFollowed } = useLibrary()
   const { toast } = useToast()
   const { theme } = useTheme()
+  const wide = useWideViewport()
   const [bannerIndex, setBannerIndex] = useState(0)
   const [paused, setPaused] = useState(false)
   const [bannerFallbackSlug, setBannerFallbackSlug] = useState<string | null>(null)
@@ -134,7 +136,7 @@ export function HomePage() {
 
   return (
     <div className="bh-home" data-theme={theme}>
-      <SiteHeader variant="overlay" />
+      <SiteHeader variant={wide ? 'scroll' : 'overlay'} />
 
       <main>
         <section

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -196,7 +196,7 @@ describe('IndexPage', () => {
     expect(document.querySelector('.index-banner__link')).toHaveAttribute('href', '/watch/b2/1')
   })
 
-  it('uses the overlay header on desktop and the solid header on mobile', () => {
+  it('uses the scroll-aware header on desktop and the solid header on mobile', () => {
     let wide = true
     vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
       matches: query === '(min-width: 921px)' && wide,
@@ -210,12 +210,52 @@ describe('IndexPage', () => {
     }))
 
     const desktop = renderIndex()
-    expect(document.querySelector('.bh-header')).not.toHaveClass('bh-header--solid')
+    const desktopHeader = document.querySelector('.bh-header')
+    expect(desktopHeader).toHaveClass('bh-header--scroll')
+    expect(desktopHeader).not.toHaveClass('bh-header--solid')
     desktop.unmount()
 
     wide = false
     renderIndex()
-    expect(document.querySelector('.bh-header')).toHaveClass('bh-header--solid')
+    const mobileHeader = document.querySelector('.bh-header')
+    expect(mobileHeader).toHaveClass('bh-header--solid')
+    expect(mobileHeader).not.toHaveClass('bh-header--scroll')
+  })
+
+  it('turns the desktop index header opaque after scrolling past 64px', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(min-width: 921px)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 })
+    renderIndex()
+
+    const header = document.querySelector('.bh-header')
+    expect(header).not.toHaveClass('is-scrolled')
+
+    act(() => {
+      window.scrollY = 64
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(header).not.toHaveClass('is-scrolled')
+
+    act(() => {
+      window.scrollY = 65
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(header).toHaveClass('is-scrolled')
+
+    act(() => {
+      window.scrollY = 0
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(header).not.toHaveClass('is-scrolled')
   })
 
   it('defaults to followers and toggles every sort option and direction', async () => {

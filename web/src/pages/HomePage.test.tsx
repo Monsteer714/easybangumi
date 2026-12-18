@@ -143,6 +143,31 @@ describe('HomePage', () => {
     expect(toast.toast).toHaveBeenCalledWith('暂无动态', 'info')
   })
 
+  it('uses the scroll-aware header on desktop and keeps the overlay on mobile', () => {
+    let wide = true
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(min-width: 921px)' && wide,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    const desktop = renderHome()
+    expect(document.querySelector('.bh-header')).toHaveClass('bh-header--scroll')
+    expect(document.querySelector('.bh-header')).not.toHaveClass('bh-header--solid')
+    desktop.unmount()
+
+    wide = false
+    renderHome()
+    const mobileHeader = document.querySelector('.bh-header')
+    expect(mobileHeader).not.toHaveClass('bh-header--scroll')
+    expect(mobileHeader).not.toHaveClass('bh-header--solid')
+  })
+
   it('keeps the header search as a plain keyword input without a dropdown', () => {
     catalog.items = [makeAnime({ slug: 'searchable', title: '搜索目标' })]
     renderHome()
@@ -461,7 +486,6 @@ describe('HomePage', () => {
     })
     expect(screen.getByRole('heading', { level: 1, name: 'B 番' })).toBeInTheDocument()
     expect(matchMediaSpy).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)')
-    matchMediaSpy.mockRestore()
   })
 
   it('switches between dark and light themes and persists the choice', () => {

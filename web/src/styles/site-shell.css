@@ -50,90 +50,117 @@
   inset: auto;
   top: 0;
   z-index: 60;
-  background: var(--bg-elev);
   border-bottom: 1px solid var(--line);
+}
+
+.bh-header--scroll {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  transition: color 0.2s ease;
+}
+
+.bh-header--scroll::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.bh-header--scroll.is-scrolled::after {
+  opacity: 1;
+}
+
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) {
+  background: var(--bg-elev);
   color: var(--text);
 }
 
-.bh-header--solid .bh-header__inner {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-header__inner {
   height: 64px;
   max-width: none;
   margin: 0;
   padding: 0 24px;
 }
 
-.bh-header--solid .bh-brand__name {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-brand__name {
   color: var(--text);
   text-shadow: none;
 }
 
-.bh-header--solid .bh-nav__link {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-nav__link {
   color: var(--muted);
   text-shadow: none;
 }
 
-.bh-header--solid .bh-nav__link:hover,
-.bh-header--solid .bh-nav__link.is-active {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-nav__link:hover,
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-nav__link.is-active {
   color: var(--text);
 }
 
-.bh-header--solid .bh-tool {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool {
   color: var(--text-soft);
   text-shadow: none;
 }
 
-.bh-header--solid .bh-tool:hover {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool:hover {
   color: var(--text);
   background: var(--surface);
 }
 
-.bh-header--solid .bh-tool__icon {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool__icon {
   border-color: var(--line-strong);
   background: var(--surface);
 }
 
-.bh-header--solid .bh-tool:hover .bh-tool__icon {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool:hover .bh-tool__icon {
   border-color: var(--line-strong);
   background: var(--surface-strong);
 }
 
-.bh-header--solid .bh-avatar--guest {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-avatar--guest {
   border-color: var(--line-strong);
   background: var(--surface);
   color: var(--text-soft);
 }
 
-.bh-header--solid .search--bili .search__box {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__box {
   border-color: var(--line);
   background: var(--surface);
   box-shadow: none;
 }
 
-.bh-header--solid .search--bili .search__box:focus-within {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__box:focus-within {
   border-color: rgba(0, 174, 236, 0.45);
   background: var(--bg-elev);
   box-shadow: 0 0 0 3px rgba(0, 174, 236, 0.12);
 }
 
-.bh-header--solid .search--bili .search__box svg {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__box svg {
   color: var(--muted);
 }
 
-.bh-header--solid .search--bili .search__input {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__input {
   color: var(--text);
 }
 
-.bh-header--solid .search--bili .search__input::placeholder {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__input::placeholder {
   color: var(--muted-dim);
 }
 
-.bh-header--solid .search--bili .search__kbd {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__kbd {
   color: var(--muted-dim);
   border-color: var(--line);
   background: var(--bg-soft);
 }
 
-.bh-header--solid .search--bili .search__submit:hover {
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .search--bili .search__submit:hover {
   color: var(--text);
   background: var(--surface-strong);
 }
@@ -141,7 +168,7 @@
 /* Mobile unified top navigation (same three-row layout as homepage). */
 
 @media (max-width: 920px) {
-  .bh-header--solid .bh-header__inner {
+  :is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-header__inner {
     height: auto;
     padding: 10px 14px 8px;
     flex-wrap: wrap;

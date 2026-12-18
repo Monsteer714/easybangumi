@@ -3,7 +3,6 @@
 
 .bh-home {
   --bh-content-w: 1200px;
-  --bh-header-h: 64px;
   --bh-hero-min-h: 620px;
   --font-bh:
     'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans SC', var(--font-sans);
@@ -1270,10 +1269,6 @@ body:has(.bh-home[data-theme='light']) {
 }
 
 @media (max-width: 920px) {
-  .bh-home {
-    --bh-header-h: 64px;
-  }
-
   .bh-header {
     background: linear-gradient(
       180deg,

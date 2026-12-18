@@ -163,6 +163,9 @@ Remaining:
 2. Add a dedicated full-library query for review binding when the catalog grows
    beyond the first page.
 3. Keep verifying the Caddy `forward_auth` and media auth in deployment.
+4. Catalog summaries have no play-count or update-timestamp fields; the index
+   sort bar approximates 播放数量 with votes and 更新时间 with weekday schedule,
+   and falls back from popularity to votes when tags lack popularity.
 
 ## Phase 2 · auth, library, and progress
 

@@ -11,12 +11,29 @@ import {
 import { Footer } from '../components/Footer'
 import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
-import { cx, ratingLabel } from '../lib/format'
+import { cx, ratingLabel, todayWeekday } from '../lib/format'
 import type { Anime } from '../types'
 
 const PAGE_SIZE = 20
 
 type IndexStatus = 'all' | 'airing' | 'finished'
+type IndexSortKey = 'popularity' | 'updated' | 'rating' | 'plays' | 'date'
+type SortDirection = 'asc' | 'desc'
+
+const SORT_OPTIONS: Array<{ value: IndexSortKey; label: string; lockedDesc?: boolean }> = [
+  { value: 'popularity', label: '追番人数' },
+  { value: 'updated', label: '更新时间' },
+  { value: 'rating', label: '最高评分', lockedDesc: true },
+  { value: 'plays', label: '播放数量' },
+  { value: 'date', label: '开播时间' },
+]
+
+const SEASON_MONTHS: Record<string, number> = {
+  冬: 1,
+  春: 4,
+  夏: 7,
+  秋: 10,
+}
 
 const STATUS_OPTIONS: Array<{ value: IndexStatus; label: string }> = [
   { value: 'all', label: '全部' },
@@ -31,6 +48,24 @@ const SEASON_OPTIONS = [
   { value: '7', label: '7月', season: '夏' },
   { value: '10', label: '10月', season: '秋' },
 ] as const
+
+function sortValue(anime: Anime, sort: IndexSortKey, today: number): number {
+  switch (sort) {
+    case 'popularity':
+      return anime.popularity > 0 ? anime.popularity : anime.votes
+    case 'updated': {
+      if (!anime.weekday) return -1
+      const daysAgo = (today - anime.weekday + 7) % 7
+      return 7 - daysAgo
+    }
+    case 'rating':
+      return anime.rating
+    case 'plays':
+      return anime.votes > 0 ? anime.votes : anime.popularity
+    case 'date':
+      return (anime.year ?? 0) * 100 + (SEASON_MONTHS[anime.season] ?? 1)
+  }
+}
 
 function hideBrokenImage(event: SyntheticEvent<HTMLImageElement>) {
   event.currentTarget.style.visibility = 'hidden'
@@ -79,13 +114,23 @@ export function IndexPage() {
   const requestedSeason = params.get('season')
   const seasonOption =
     SEASON_OPTIONS.find((option) => option.value === requestedSeason) ?? SEASON_OPTIONS[0]
+  const requestedSort = params.get('sort')
+  const sortOption =
+    SORT_OPTIONS.find((option) => option.value === requestedSort) ?? SORT_OPTIONS[0]
+  const requestedOrder = params.get('order')
+  const sortDirection: SortDirection =
+    sortOption.lockedDesc || requestedOrder !== 'asc' ? 'desc' : 'asc'
+  const today = todayWeekday()
 
   const years = useMemo(() => {
-    const values = new Set<number>()
-    for (const anime of items) {
-      if (anime.year && anime.year > 0) values.add(anime.year)
-    }
-    return [...values].sort((left, right) => right - left)
+    const itemYears = items
+      .map((anime) => anime.year)
+      .filter((value): value is number => typeof value === 'number' && value > 0)
+    const start = Math.max(new Date().getFullYear(), ...itemYears)
+    const end = Math.min(2014, ...itemYears)
+    const list: number[] = []
+    for (let year = start; year >= end; year -= 1) list.push(year)
+    return list
   }, [items])
 
   const results = useMemo(() => {
@@ -102,6 +147,10 @@ export function IndexPage() {
           .includes(keyword)
       })
       .sort((left, right) => {
+        const leftValue = sortValue(left, sortOption.value, today)
+        const rightValue = sortValue(right, sortOption.value, today)
+        const primary = (leftValue - rightValue) * (sortDirection === 'asc' ? 1 : -1)
+        if (primary !== 0) return primary
         if (right.rating !== left.rating) return right.rating - left.rating
         if (right.votes !== left.votes) return right.votes - left.votes
         const leftRank = left.rank ?? Number.MAX_SAFE_INTEGER
@@ -109,7 +158,7 @@ export function IndexPage() {
         if (leftRank !== rightRank) return leftRank - rightRank
         return left.slug.localeCompare(right.slug)
       })
-  }, [items, query, status, year, seasonOption.season])
+  }, [items, query, status, year, seasonOption.season, sortOption.value, sortDirection, today])
 
   const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE))
   const parsedPage = Number(params.get('page'))
@@ -132,6 +181,16 @@ export function IndexPage() {
     const safePage = Math.min(totalPages, Math.max(1, nextPage))
     updateParams({ page: safePage === 1 ? null : String(safePage) }, false)
     window.scrollTo({ top: 0 })
+  }
+
+  const handleSort = (option: (typeof SORT_OPTIONS)[number]) => {
+    const active = sortOption.value === option.value
+    const nextDirection: SortDirection =
+      active && !option.lockedDesc && sortDirection === 'desc' ? 'asc' : 'desc'
+    updateParams({
+      sort: option.value === 'popularity' && nextDirection === 'desc' ? null : option.value,
+      order: nextDirection === 'asc' ? 'asc' : null,
+    })
   }
 
   const resetAll = () => {
@@ -239,6 +298,53 @@ export function IndexPage() {
         </aside>
 
         <main className="index-main">
+          <div className="index-sort" role="group" aria-label="排序">
+            {SORT_OPTIONS.map((option) => {
+              const active = sortOption.value === option.value
+              const direction = active ? sortDirection : 'desc'
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={cx(
+                    'index-sort__item',
+                    active && 'is-active',
+                    option.lockedDesc && 'is-locked',
+                  )}
+                  aria-pressed={active}
+                  title={
+                    option.lockedDesc
+                      ? '按评分从高到低排序'
+                      : active
+                        ? `当前${direction === 'desc' ? '降序' : '升序'}，点击切换`
+                        : `按${option.label}降序排序`
+                  }
+                  onClick={() => handleSort(option)}
+                >
+                  <span>{option.label}</span>
+                  <span className="index-sort__arrows" aria-hidden="true">
+                    {!option.lockedDesc && (
+                      <span
+                        className={cx(
+                          'index-sort__arrow',
+                          'index-sort__arrow--up',
+                          active && direction === 'asc' && 'is-active',
+                        )}
+                      />
+                    )}
+                    <span
+                      className={cx(
+                        'index-sort__arrow',
+                        'index-sort__arrow--down',
+                        active && direction === 'desc' && 'is-active',
+                      )}
+                    />
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
           <div className="index-resultbar">
             <div className="index-resultbar__summary">
               <span>
@@ -258,7 +364,6 @@ export function IndexPage() {
               )}
             </div>
             <div className="index-resultbar__meta">
-              <span className="index-sort-note">排序：评分从高到低</span>
               <span className={cx('data-source', source === 'api' && 'is-api')}>{sourceLabel}</span>
             </div>
           </div>

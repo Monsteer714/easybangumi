@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IndexPage } from './IndexPage'
 import { makeAnime, makeProgress } from '../test/factories'
 import type { CatalogSource } from '../context/CatalogContext'
+import { todayWeekday } from '../lib/format'
 
 const catalog = vi.hoisted(() => ({
   items: [] as ReturnType<typeof makeAnime>[],
@@ -44,6 +45,14 @@ function cardTitles(): string[] {
   return [...document.querySelectorAll('.index-card__title')].map(
     (element) => element.textContent ?? '',
   )
+}
+
+function expectedYearButtons(): string[] {
+  const currentYear = new Date().getFullYear()
+  return [
+    '全部',
+    ...Array.from({ length: currentYear - 2014 + 1 }, (_, index) => String(currentYear - index)),
+  ]
 }
 
 beforeEach(() => {
@@ -95,15 +104,15 @@ afterEach(() => {
 })
 
 describe('IndexPage', () => {
-  it('sorts by rating descending and links cards to the watch page', () => {
+  it('links cards to the watch page using saved progress', () => {
     library.progress = new Map([
       ['high', makeProgress({ slug: 'high', episode: 4 })],
       ['mid', makeProgress({ slug: 'mid', episode: 2 })],
     ])
 
-    renderIndex()
+    renderIndex('/index?sort=rating')
 
-    expect(screen.getByText('排序：评分从高到低')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '最高评分' })).toHaveAttribute('aria-pressed', 'true')
     expect(cardTitles()).toEqual(['高分番', '中分番', '低分番', '无分番'])
     expect(screen.getByRole('link', { name: '播放《高分番》' })).toHaveAttribute(
       'href',
@@ -123,6 +132,110 @@ describe('IndexPage', () => {
     )
   })
 
+  it('defaults to followers and toggles every sort option and direction', async () => {
+    const today = todayWeekday()
+    const weekdayDaysAgo = (days: number) => ((today - days - 1 + 700) % 7) + 1
+    catalog.items = [
+      makeAnime({
+        slug: 'a',
+        title: 'A 番',
+        popularity: 500,
+        votes: 10,
+        rating: 9,
+        year: 2024,
+        season: '冬',
+        weekday: today,
+        status: 'finished',
+      }),
+      makeAnime({
+        slug: 'b',
+        title: 'B 番',
+        popularity: 0,
+        votes: 900,
+        rating: 7,
+        year: 2025,
+        season: '秋',
+        weekday: weekdayDaysAgo(2),
+        status: 'airing',
+      }),
+      makeAnime({
+        slug: 'c',
+        title: 'C 番',
+        popularity: 100,
+        votes: 500,
+        rating: 8,
+        year: 2026,
+        season: '春',
+        weekday: weekdayDaysAgo(4),
+        status: 'airing',
+      }),
+      makeAnime({
+        slug: 'd',
+        title: 'D 番',
+        popularity: 50,
+        votes: 0,
+        rating: 0,
+        year: null,
+        season: '',
+        weekday: null,
+        status: 'upcoming',
+      }),
+    ]
+
+    renderIndex()
+
+    const sortGroup = screen.getByRole('group', { name: '排序' })
+    expect(within(sortGroup).getByRole('button', { name: '追番人数' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(cardTitles()).toEqual(['B 番', 'A 番', 'C 番', 'D 番'])
+    expect(
+      document.querySelectorAll('.index-sort__item.is-active .index-sort__arrow.is-active'),
+    ).toHaveLength(1)
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '追番人数' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=popularity&order=asc')
+    expect(cardTitles()).toEqual(['D 番', 'C 番', 'A 番', 'B 番'])
+    expect(document.querySelector('.index-sort__arrow--up.is-active')).not.toBeNull()
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '追番人数' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index')
+    expect(cardTitles()).toEqual(['B 番', 'A 番', 'C 番', 'D 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '播放数量' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=plays')
+    expect(cardTitles()).toEqual(['B 番', 'C 番', 'D 番', 'A 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '播放数量' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=plays&order=asc')
+    expect(cardTitles()).toEqual(['A 番', 'D 番', 'C 番', 'B 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '最高评分' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=rating')
+    expect(cardTitles()).toEqual(['A 番', 'C 番', 'B 番', 'D 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '最高评分' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=rating')
+    expect(cardTitles()).toEqual(['A 番', 'C 番', 'B 番', 'D 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '开播时间' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=date')
+    expect(cardTitles()).toEqual(['C 番', 'B 番', 'A 番', 'D 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '开播时间' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=date&order=asc')
+    expect(cardTitles()).toEqual(['D 番', 'A 番', 'B 番', 'C 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '更新时间' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=updated')
+    expect(cardTitles()).toEqual(['A 番', 'B 番', 'C 番', 'D 番'])
+
+    await userEvent.click(within(sortGroup).getByRole('button', { name: '更新时间' }))
+    expect(screen.getByTestId('location')).toHaveTextContent('/index?sort=updated&order=asc')
+    expect(cardTitles()).toEqual(['D 番', 'C 番', 'B 番', 'A 番'])
+  })
+
   it('sorts ties, renders upcoming/card fallbacks, and hides broken covers', () => {
     catalog.items = [
       makeAnime({ slug: 'b', title: 'B 番', rating: 8, votes: 100, rank: 5, year: 2025 }),
@@ -140,7 +253,7 @@ describe('IndexPage', () => {
       makeAnime({ slug: 'c', title: 'C 番', rating: 8, votes: 50, rank: 1, year: 2025 }),
     ]
 
-    const { container } = renderIndex()
+    const { container } = renderIndex('/index?sort=rating')
 
     expect(cardTitles()).toEqual(['D 番', 'A 番', 'B 番', 'E 番', 'C 番'])
     expect(screen.getByText('即将开播')).toBeInTheDocument()
@@ -148,7 +261,7 @@ describe('IndexPage', () => {
       within(screen.getByRole('group', { name: '年份' }))
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['全部', '2025'])
+    ).toEqual(expectedYearButtons())
 
     const image = container.querySelector<HTMLImageElement>('.index-card__poster img')
     if (!image) throw new Error('Missing card image')
@@ -178,15 +291,16 @@ describe('IndexPage', () => {
     expect(cardTitles()).toHaveLength(4)
   })
 
-  it('filters by years present in the catalog and by quarter month', async () => {
+  it('offers every year down to 2014 and filters by year and quarter month', async () => {
     renderIndex()
 
     const yearGroup = screen.getByRole('group', { name: '年份' })
-    expect(
-      within(yearGroup)
-        .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(['全部', '2026', '2025', '2024'])
+    const yearButtons = within(yearGroup)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+    expect(yearButtons).toEqual(expectedYearButtons())
+    expect(yearButtons).toContain('2021')
+    expect(yearButtons).toContain('2020')
 
     await userEvent.click(within(yearGroup).getByRole('button', { name: '2025' }))
 

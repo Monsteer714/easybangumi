@@ -17,10 +17,10 @@ import { LoginPage } from './pages/LoginPage'
 import { ManagePage } from './pages/ManagePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
-function ScrollToTop() {
+export function ScrollToTop() {
   const { pathname } = useLocation()
   useEffect(() => {
-    window.scrollTo(0, 0)
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [pathname])
   return null
 }

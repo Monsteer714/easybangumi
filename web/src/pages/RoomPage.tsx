@@ -166,7 +166,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
   }
 
   return (
-    <div className="page room-page">
+    <div className="page room-page watch-page">
       <div className="room-topbar">
         <Link to="/rooms" className="back-link">
           <ArrowLeft size={14} /> 所有放映室
@@ -209,8 +209,8 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
         </div>
       </div>
 
-      <div className="room-stage">
-        <div className="room-stage__main">
+      <div className="watch-layout">
+        <main className="watch-main">
           <div className="room-player">
             <VideoPlayer
               ref={playerRef}
@@ -278,70 +278,87 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
               WebSocket 房间服务接管。
             </p>
           </div>
-        </div>
+        </main>
 
-        <aside className="room-chat">
-          <div className="room-chat__head">
-            <div>
-              <span className="eyebrow">Live chat</span>
-              <h2>
-                <MessageSquare size={15} /> 放映室聊天
-              </h2>
-            </div>
-            <span className="room-chat__online">
-              <i /> {members.length}
-            </span>
-          </div>
-
-          <div className="room-chat__pinned">
-            <SparklePin />
-            <span>
-              本房间固定播放 <strong>{episodeLabel(episode.number)}</strong>，剧透请自觉折叠。
-            </span>
-          </div>
-
-          <div className="room-chat__list" ref={chatListRef}>
-            {sync.messages.map((message) => (
-              <div
-                key={message.id}
-                className={cx(
-                  'chat-message',
-                  message.author === '系统' && 'is-system',
-                  message.self && 'is-self',
-                )}
-              >
-                {message.author !== '系统' && (
-                  <Avatar name={message.author} color={message.color} size="sm" />
-                )}
-                <div className="chat-message__body">
-                  <div className="chat-message__top">
-                    <strong>{message.author === '阿屿' ? '你' : message.author}</strong>
-                    <span>{relativeTime(message.time)}</span>
-                  </div>
-                  <p>{message.text}</p>
-                </div>
+        <aside className="watch-aside">
+          <RoomEpisodeList
+            slug={anime.slug}
+            episodes={anime.episodes.map((item) => ({
+              number: item.number,
+              title: item.title,
+              airDate: item.airDate,
+            }))}
+            current={episode.number}
+            airedEpisodes={anime.airedEpisodes}
+            totalEpisodes={Math.max(
+              anime.totalEpisodes || 0,
+              anime.airedEpisodes,
+              anime.episodes.length,
+            )}
+          />
+          <div className="room-chat">
+            <div className="room-chat__head">
+              <div>
+                <span className="eyebrow">Live chat</span>
+                <h2>
+                  <MessageSquare size={15} /> 放映室聊天
+                </h2>
               </div>
-            ))}
-          </div>
+              <span className="room-chat__online">
+                <i /> {members.length}
+              </span>
+            </div>
 
-          <form
-            className="room-chat__form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              sendChat()
-            }}
-          >
-            <input
-              value={chatText}
-              maxLength={200}
-              placeholder="说点什么，别剧透…"
-              onChange={(event) => setChatText(event.target.value)}
-              aria-label="发送聊天消息"
-            />
-            <button type="submit" aria-label="发送" disabled={!chatText.trim()}>
-              <Send size={15} />
-            </button>
-          </form>
+            <div className="room-chat__pinned">
+              <SparklePin />
+              <span>
+                本房间固定播放 <strong>{episodeLabel(episode.number)}</strong>，剧透请自觉折叠。
+              </span>
+            </div>
+
+            <div className="room-chat__list" ref={chatListRef}>
+              {sync.messages.map((message) => (
+                <div
+                  key={message.id}
+                  className={cx(
+                    'chat-message',
+                    message.author === '系统' && 'is-system',
+                    message.self && 'is-self',
+                  )}
+                >
+                  {message.author !== '系统' && (
+                    <Avatar name={message.author} color={message.color} size="sm" />
+                  )}
+                  <div className="chat-message__body">
+                    <div className="chat-message__top">
+                      <strong>{message.author === '阿屿' ? '你' : message.author}</strong>
+                      <span>{relativeTime(message.time)}</span>
+                    </div>
+                    <p>{message.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form
+              className="room-chat__form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                sendChat()
+              }}
+            >
+              <input
+                value={chatText}
+                maxLength={200}
+                placeholder="说点什么，别剧透…"
+                onChange={(event) => setChatText(event.target.value)}
+                aria-label="发送聊天消息"
+              />
+              <button type="submit" aria-label="发送" disabled={!chatText.trim()}>
+                <Send size={15} />
+              </button>
+            </form>
+          </div>
         </aside>
       </div>
 

@@ -1,9 +1,5 @@
 /* ---------- Room page ---------- */
 
-.room-page {
-  padding-top: 22px;
-}
-
 .room-topbar {
   display: flex;
   align-items: center;
@@ -118,17 +114,6 @@
   font-style: normal;
   font-family: var(--font-display);
   font-size: 8px;
-}
-
-.room-stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 14px;
-  align-items: stretch;
-}
-
-.room-stage__main {
-  min-width: 0;
 }
 
 .room-player {

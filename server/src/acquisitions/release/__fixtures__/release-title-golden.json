@@ -1032,6 +1032,33 @@
     }
   },
   {
+    "id": "compound-episode-season-note-12-60",
+    "category": "episode",
+    "raw": "【豌豆字幕组】[药屋少女的呢喃（药师少女的独语）/ Kusuriya no Hitorigoto S3][12(60)][简体][1080P][MP4] （第三季后半2027年4月）",
+    "expected": {
+      "titleEn": "Kusuriya no Hitorigoto",
+      "titleZh": "药屋少女的呢喃 药师少女的独语",
+      "titleJa": null,
+      "group": "豌豆字幕组",
+      "season": 3,
+      "seasonRaw": "第三季",
+      "episode": 12,
+      "episodeEnd": null,
+      "episodeTitle": null,
+      "mediaType": "episode",
+      "releaseKind": "single",
+      "resolution": "1080p",
+      "source": null,
+      "subtitle": "简体",
+      "codecs": [],
+      "audio": [],
+      "container": "MP4",
+      "version": null,
+      "year": null,
+      "tags": ["2027年4月"]
+    }
+  },
+  {
     "id": "source-baha",
     "category": "source",
     "raw": "[Group] Title Baha 1080p",

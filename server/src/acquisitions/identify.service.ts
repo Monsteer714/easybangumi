@@ -1,7 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { Prisma, type Anime } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
-import { normalizeTitle, titleSimilarity } from './title-similarity'
+import {
+  normalizeTitle,
+  seasonFromTitle,
+  stripSeasonMarkers,
+  titleSimilarity,
+} from './title-similarity'
 
 const AUTO_MATCH_THRESHOLD = 0.8
 const SAME_TITLE_THRESHOLD = 0.8
@@ -15,6 +20,8 @@ const CHINESE_EPISODE_PATTERN = /第\s*(\d{1,4}(?:\.\d+)?)\s*[话話集]/
 const EPISODE_TOKEN_PATTERN =
   /(?<![A-Za-z0-9])(?:EP?|Episode)\s*[._ -]?\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?/i
 const DASH_EPISODE_PATTERN = /\s[-–—~]\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?(?=\s|[._\-[(]|$)/i
+const COMPOUND_BRACKET_EPISODE_PATTERN =
+  /[[(]\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?\s*\(\d{1,4}\)\s*[\])]/g
 const BRACKET_NUMBER_PATTERN = /[[(]\s*(\d{1,4}(?:\.\d+)?)(?:v\d+)?\s*[\])]/g
 const TRAILING_NUMBER_PATTERN = /(?:^|[\s._])(\d{1,4}(?:\.\d+)?)(?:v\d+)?(?=\s|[._\-[(]|$)/g
 const RESOLUTION_PATTERN =
@@ -227,8 +234,16 @@ function findEpisodeMarker(text: string): EpisodeMarker | null {
     }
   }
 
-  BRACKET_NUMBER_PATTERN.lastIndex = 0
+  COMPOUND_BRACKET_EPISODE_PATTERN.lastIndex = 0
   let bracket: RegExpExecArray | null
+  while ((bracket = COMPOUND_BRACKET_EPISODE_PATTERN.exec(text)) !== null) {
+    const value = Number(bracket[1])
+    if (isEpisodeNumber(value)) {
+      return { index: bracket.index, length: bracket[0].length, season: null, episode: value }
+    }
+  }
+
+  BRACKET_NUMBER_PATTERN.lastIndex = 0
   while ((bracket = BRACKET_NUMBER_PATTERN.exec(text)) !== null) {
     const value = Number(bracket[1])
     if (isEpisodeNumber(value)) {
@@ -250,26 +265,7 @@ function findEpisodeMarker(text: string): EpisodeMarker | null {
 
 function extractSeason(text: string, marker: EpisodeMarker | null): number | null {
   if (marker?.season != null) return marker.season
-
-  const chinese = /第\s*(\d{1,2})\s*[季期]/.exec(text)
-  if (chinese) return Number(chinese[1])
-
-  const ordinal = /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s*season/i.exec(text)
-  if (ordinal) return Number(ordinal[1])
-
-  const named = /(?<![A-Za-z0-9])season\s*(\d{1,2})(?![A-Za-z0-9])/i.exec(text)
-  if (named) return Number(named[1])
-
-  const short = /(?<![A-Za-z0-9])S(\d{1,2})(?![A-Za-z0-9])/i.exec(text)
-  return short ? Number(short[1]) : null
-}
-
-function stripSeasonMarkers(value: string): string {
-  return value
-    .replace(/(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+season(?![A-Za-z0-9])/gi, ' ')
-    .replace(/(?<![A-Za-z0-9])season\s*\d{1,2}(?![A-Za-z0-9])/gi, ' ')
-    .replace(/第\s*\d{1,2}\s*[季期]/g, ' ')
-    .replace(/(?<![A-Za-z0-9])S\d{1,2}(?![A-Za-z0-9])/gi, ' ')
+  return seasonFromTitle(text)
 }
 
 function candidateSeasonOf(candidate: AnimeCandidate): number | null {
@@ -307,10 +303,7 @@ function cleanTitle(raw: string): string {
   value = value.replace(/[[({]([^\])}]{0,80})[\]})]/g, (_full, inner: string) =>
     isTagSegment(inner) ? ' ' : ` ${inner} `,
   )
-  value = value.replace(/(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+season(?![A-Za-z0-9])/gi, ' ')
-  value = value.replace(/(?<![A-Za-z0-9])season\s*\d{1,2}(?![A-Za-z0-9])/gi, ' ')
-  value = value.replace(/第\s*\d{1,2}\s*[季期]/g, ' ')
-  value = value.replace(/(?<![A-Za-z0-9])S\d{1,2}(?![A-Za-z0-9])/gi, ' ')
+  value = stripSeasonMarkers(value)
   value = value.replace(
     /(?<![A-Za-z0-9])(?:\d{3,4}[pP]|4[kK]|\d{3,4}\s*[xX×]\s*\d{3,4})(?![A-Za-z0-9])/g,
     ' ',

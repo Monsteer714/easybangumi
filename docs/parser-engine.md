@@ -2,6 +2,7 @@
 
 日期：2026-12-07
 状态：Phase 1–3 已实现（结构化解析器 + RSS/手动磁力接入 + 准入策略），Phase 4 可选项未做。
+流程：parser 相关改动先在 [Parser Maintaining](https://github.com/users/Monsteer714/projects/2) 开 issue，PR 关联对应 issue。
 参考：[Auto_Bangumi](https://github.com/EstrellaXD/Auto_Bangumi) 的 release parser / golden corpus / release policy 设计（MIT）。本文只借鉴设计，不复制代码。
 
 ## 1. 背景
@@ -226,21 +227,26 @@ export interface ParsedRelease {
 | 85     | `★` 分隔的纯数字 segment        | `★09★`               |
 | 85     | 范围起点                        | `01-12`、`EP01~EP02` |
 | 70     | 尾部/短横线/括号裸数字          | `Title - 05`、`[05]` |
+| 70     | 复合括号集数取括号外数字        | `[12(60)]` → 12      |
 
 保护规则：
 
 - `1800–2199` 的四位数字默认看作年份，除非有明确集数标记。
 - `1920x1080`、`1920 x 1080`、`1920×1080` 中的数字不能当年份或集数。
 - `12.5` 是半集，不是范围。
+- `[12(60)]` 括号内的 `60` 是累计集数，不覆盖当集 `12`、不写成 `episodeEnd`。
 - `Ranma 1/2`、`Fate/Zero`、`86`、`22/7` 不能被拆成集数或标题片段。
 - 同一 segment 内多个候选按优先级和 span 长度裁决；低优先级候选被 shadow，
   不修改已选中的原子 claim。
 
 季数规则：
 
-- `S02`、`Season 2`、`第2季`、`2nd Season`。
+- `S02`、`Season 2`、`第2季`、`第三季` / `第十二季`（中文数字）、`2nd Season`。
+- `第三季后半` / `第三季前半` 的时段注释随季标记一起消费，`seasonRaw` 只保留
+  `第三季`。
 - 只写季不带集时保留 `seasonRaw`，`episode` 仍为 `null`。
-- 中文季标记参与匹配，不能被标题候选丢弃。
+- 中文季标记参与匹配，不能被标题候选丢弃；解析器、`seasonFromTitle()` 与
+  `IdentifyService` 共用同一套中文数字季解析，避免目录季判断退回第 1 季。
 
 ### 6.5 媒体类型
 
@@ -284,7 +290,9 @@ export interface ParsedRelease {
 - container：`MKV`、`MP4`
 - version：`v2`、`v3`
 - year：四位年份，排除分辨率和日期
-- tags：日期、文件大小、hash、字幕组招募等
+- tags：日期（含 `2027年4月` 这类 `YYYY年M月` 放送注释）、文件大小、hash、字幕组招募等
+
+`YYYY年M月` 注释先作为日期 tag 消费，不写入 `year`；季内分段注释也只消费季标记与时段词。
 
 技术字段消费后，不再参与标题重建。
 
@@ -293,8 +301,13 @@ export interface ParsedRelease {
 1. 从每个 segment 的 residual 文本收集标题片段。
 2. 按显式分隔符拆分：
    - `/`、`|`（两侧有空格）；
+   - 裸 `/` 仅在紧邻两侧的文字片段系统不同且不是数字片段时拆分，例如
+     `药屋少女的呢喃（药师少女的独语）/ Kusuriya no Hitorigoto` → 中文 + 英文；
+     `Fate/Zero 中文标题` 不从斜杠拆分，`中文/English/薬屋のひとりごと` 会继续拆分右侧后续斜杠；
    - `_` 仅在两侧文字系统不同时拆分，例如 `青之芦苇_Ao Ashi` → `青之芦苇` + `Ao Ashi`；
-   - 不按裸 `/` 拆 `Fate/Zero`，也不拆同文字的 `Koori_no_Jouheki`。
+   - 不按裸 `/` 拆 `Fate/Zero`，也不拆同文字的 `Koori_no_Jouheki` 与 `22/7`。
+   - 已知限制：括号内的中文别名并入同一语言槽（`药屋少女的呢喃 药师少女的独语`），
+     不生成独立别名候选；匹配可继续使用英文/日文等其他语言候选。
 3. 纯 CJK 字幕方括号先按字幕消费，例如 `[繁日双语]`、`[简日双语]`，不进入标题。
 4. 按文字系统拆分混合标题：
    - 中文/日文/英文连续 run；
@@ -448,7 +461,8 @@ RssItem.episodeEnd
 ### Phase 1：解析器核心（已完成）
 
 - 新增 `release/` 模块和新的 `ParsedRelease`，与 `identify.service.ts` 中的旧接口并存。
-- 旧 `parseReleaseName()` 保持原行为，供 `identify()` 的文件名候选搜索使用。
+- 旧 `parseReleaseName()` 保持既有返回结构与主要行为，并同步支持复合括号集数
+  与共享的中文数字季解析，供 `identify()` 的文件名候选搜索使用。
 - `titleVariants()` 已由 `release/match.ts` 的 `releaseTitleCandidates()` 取代。
 - 建立 golden corpus、契约测试、属性测试。
 - 验收：全量测试通过；新接口能正确分类范围/合集/电影/OVA/PV。
@@ -493,7 +507,7 @@ Phase 1 已知限制：
 server/src/acquisitions/release/__fixtures__/release-title-golden.json
 ```
 
-首批 40 条，后续扩展到 50–100 条；来源：
+首批 40 条，现已扩充到 41 条，后续继续扩展到 50–100 条；来源：
 
 - 现有 `RssItem` 的真实标题；
 - 种子数据与 mock fixtures；
@@ -534,8 +548,8 @@ server/src/acquisitions/release/__fixtures__/release-title-golden.json
 
 至少覆盖：
 
-- `S02E05`、`Season 2 - 01`、`第2季 第03话`；
-- `12.5`、`12v2`；
+- `S02E05`、`Season 2 - 01`、`第2季 第03话`、`第三季`；
+- `12.5`、`12v2`、`[12(60)]`；
 - `01-12`、`全12话`、`Complete Batch`；
 - `剧场版`、`OVA01`、`OAD02`、`SP03`、`PV2`、`NCOP`、`NCED`；
 - `Fate/Zero`、`Ranma 1/2`、`86`、`22/7`；
@@ -566,7 +580,9 @@ server/src/acquisitions/release/__fixtures__/release-title-golden.json
 - `fate-zero-title`：裸斜杠不能被拆；
 - `resolution-year-1920x1080`：分辨率不能当年份；
 - `atlas-bracket-title`：`[组][标题][04_集标题]`；
-- `numeric-prefix-title`：`29 岁单身中坚冒险家 - 07`。
+- `numeric-prefix-title`：`29 岁单身中坚冒险家 - 07`；
+- `compound-episode-season-note-12-60`：`[12(60)]` 取 12，
+  `（第三季后半2027年4月）` 为季/放送注释，混合中英文裸 `/` 拆分。
 
 ### 11.5 集成测试
 
@@ -591,7 +607,8 @@ npm run build
 
 - 现有测试全部通过。
 - golden corpus 全部通过。
-- 旧 `parseReleaseName()` 在迁移语料上的字段输出与迁移前一致。
+- 旧 `parseReleaseName()` 在迁移语料上的字段输出与迁移前一致（复合括号集数、
+  中文数字季标记除外）。
 - 新解析器能正确分类单集/范围/合集/电影/OVA/SP/PV。
 - 不新增生产依赖。
 - 不改数据库 schema（Phase 1–3）。
@@ -636,7 +653,7 @@ npm run build
 2. `RssItem` 仍只存 `parsedTitle/season/episode/group/resolution`，未增加分类字段。
 3. 未增加 `legacy`/`structured` 运行时引擎开关。
 4. 未增加管理员解析预览接口。
-5. golden corpus 首批 40 条，后续可继续从 `RssItem` 和日志扩充。
+5. golden corpus 已扩充到 41 条，后续可继续从 `RssItem` 和日志扩充。
 
 Phase 4 的 `ParseTrace`、管理页预览、分类字段迁移、引擎开关和 Mikan 主页 fallback 仍未实现；
 Phase 1–3 不改数据库 schema。

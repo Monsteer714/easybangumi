@@ -2487,6 +2487,48 @@ describe('RssService.syncFeed', () => {
     ])
   })
 
+  it('imports a compound-episode release through its romaji title candidate', async () => {
+    const feed = makeFeed()
+    const { service, catalog, createdTasks } = makeRssService(
+      feed,
+      [
+        {
+          title:
+            '【豌豆字幕组】[药屋少女的呢喃（药师少女的独语）/ Kusuriya no Hitorigoto S3][12(60)][简体][1080P][MP4] （第三季后半2027年4月）',
+          enclosureUrl: 'https://example.com/kusuriya-s3-12.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: (title: string) =>
+          title === 'Kusuriya no Hitorigoto'
+            ? {
+                animeId: 'anime-kusuriya',
+                slug: 'kusuriya-s3',
+                titleCn: '药屋少女的呢喃 第三季',
+                confidence: 1,
+                imported: false,
+                source: 'alias',
+              }
+            : null,
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(createdTasks[0]).toMatchObject({
+      animeId: 'anime-kusuriya',
+      matchedEpisode: 12,
+      matchSource: 'RSS_BOUND',
+    })
+    expect(vi.mocked(catalog.resolveByTitle).mock.calls.map(([title]) => title)).toEqual([
+      '药屋少女的呢喃 药师少女的独语',
+      'Kusuriya no Hitorigoto',
+    ])
+  })
+
   it('routes a range release to review without resolving or creating a task', async () => {
     const feed = makeFeed()
     const { service, prisma, catalog } = makeRssService(feed, [

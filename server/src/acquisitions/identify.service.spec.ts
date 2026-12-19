@@ -134,6 +134,17 @@ describe('IdentifyService', () => {
         season: 2,
         episode: 3,
       })
+      expect(service.parseReleaseName('Title 第三季 第03话')).toMatchObject({
+        title: 'Title',
+        season: 3,
+        episode: 3,
+      })
+      expect(service.parseReleaseName('[Group] Title [12(60)] [1080p]')).toMatchObject({
+        title: 'Title',
+        episode: 12,
+        resolution: '1080p',
+        group: 'Group',
+      })
       expect(service.parseReleaseName('Title EP05 1080p')).toMatchObject({
         title: 'Title',
         episode: 5,

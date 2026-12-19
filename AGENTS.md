@@ -99,7 +99,7 @@ Every change follows: **understand → design → implement → verify → commi
 
 ### Design
 
-- For non-trivial work, record the problem, constraints, chosen approach, and tradeoffs in `docs/`.
+- For non-trivial work, record the problem, constraints, chosen approach, and tradeoffs in `docs/`. Create the corresponding issue using the appropriate template under `.github/ISSUE_TEMPLATE/`.
 - Behavior/contract/ops changes MUST update matching docs and record limitations.
 - Prefer existing docs; complete setup before irreversible operations.
 - No production dependency without user approval.

@@ -85,6 +85,16 @@ refactor/<slug>
 一个 PR 只解决一个问题。较大的功能或重构先开 issue 或在 `docs/` 写设计说明，
 确认方向后再提交代码。
 
+## Issue
+
+Larger features, refactors, or implementation phases that freeze a contract must start with an issue using
+[.github/ISSUE_TEMPLATE/implementation-phase.md](./.github/ISSUE_TEMPLATE/implementation-phase.md).
+
+- Each implementation issue is a phase contract: state the goal, referenced `docs/` sections, scope/non-goals, dependencies and blockers, acceptance criteria/test matrix, and unverified boundaries.
+- The normative source of truth is `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, and `docs/engineering/gaps.md`; do not duplicate full docs in the issue—freeze only this phase's boundary and acceptance.
+- If scope, acceptance criteria, or dependencies change after freeze, explain why in the issue first and update the matching docs.
+- Track multi-phase work in a GitHub Project; reference prerequisite issues in phase order and in PR descriptions.
+
 ## Pull Request
 
 PR 标题必须是一个 Conventional Commit 标题，因为仓库使用 **Squash and merge**，

@@ -229,6 +229,115 @@ describe('parseRelease', () => {
     })
   })
 
+  it('parses Chinese numeral seasons and season-cour notes', () => {
+    expect(parse('Title 第三季 第03话 1080p')).toMatchObject({
+      titleEn: 'Title',
+      season: 3,
+      seasonRaw: '第三季',
+      episode: 3,
+      mediaType: 'episode',
+    })
+    expect(parse('Title 第十二季 第03话 1080p')).toMatchObject({
+      titleEn: 'Title',
+      season: 12,
+      seasonRaw: '第十二季',
+      episode: 3,
+    })
+    expect(parse('Title 第二十季 第03话 1080p')).toMatchObject({
+      titleEn: 'Title',
+      season: 20,
+      seasonRaw: '第二十季',
+      episode: 3,
+    })
+    expect(parse('[Group] Title （第三季后半2027年4月） [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      season: 3,
+      seasonRaw: '第三季',
+      year: null,
+      tags: ['2027年4月'],
+    })
+    expect(parse('[2027年4月][Group] Title [1080p]')).toMatchObject({
+      group: 'Group',
+      titleEn: 'Title',
+      year: null,
+      tags: ['2027年4月'],
+    })
+  })
+
+  it('parses compound episode brackets such as [12(60)]', () => {
+    expect(parse('[Group] Title [02(57)] [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 2,
+      episodeEnd: null,
+      releaseKind: 'single',
+      mediaType: 'episode',
+    })
+    expect(parse('[12(60)] Title [1080p]')).toMatchObject({
+      group: null,
+      titleEn: 'Title',
+      episode: 12,
+      episodeEnd: null,
+      mediaType: 'episode',
+    })
+  })
+
+  it('splits a mixed-script bare slash without a following space', () => {
+    expect(parse('[Group] 中文/Kusuriya no Hitorigoto - 05 [1080p]')).toMatchObject({
+      titleZh: '中文',
+      titleEn: 'Kusuriya no Hitorigoto',
+      titleJa: null,
+      episode: 5,
+    })
+    expect(parse('[Group] 86/English Title - 05 [1080p]')).toMatchObject({
+      titleEn: '86/English Title',
+      titleZh: null,
+      episode: 5,
+    })
+  })
+
+  it('does not split same-script slashes because of CJK elsewhere in the title', () => {
+    expect(parse('[Group] Fate/Zero 中文标题 - 05 [1080p]')).toMatchObject({
+      titleEn: 'Fate/Zero',
+      titleZh: '中文标题',
+      episode: 5,
+    })
+    expect(parse('[Group] Fate/Zero命运之夜 - 05 [1080p]')).toMatchObject({
+      titleZh: 'Fate/Zero命运之夜',
+      titleEn: null,
+      episode: 5,
+    })
+    expect(parse('[Group] 中文/English/薬屋のひとりごと - 05 [1080p]')).toMatchObject({
+      titleZh: '中文',
+      titleEn: 'English',
+      titleJa: '薬屋のひとりごと',
+      episode: 5,
+    })
+  })
+
+  it('parses a mixed-script bare-slash alias title with a season note', () => {
+    const parsed = parse(
+      '【豌豆字幕组】[药屋少女的呢喃（药师少女的独语）/ Kusuriya no Hitorigoto S3][12(60)][简体][1080P][MP4] （第三季后半2027年4月）',
+    )
+
+    expect(parsed).toMatchObject({
+      titleEn: 'Kusuriya no Hitorigoto',
+      titleZh: '药屋少女的呢喃 药师少女的独语',
+      titleJa: null,
+      group: '豌豆字幕组',
+      season: 3,
+      episode: 12,
+      episodeEnd: null,
+      episodeTitle: null,
+      mediaType: 'episode',
+      releaseKind: 'single',
+      resolution: '1080p',
+      subtitle: '简体',
+      container: 'MP4',
+      year: null,
+      tags: ['2027年4月'],
+    })
+  })
+
   it('keeps bare-slash titles intact', () => {
     expect(parse('[Group] Fate/Zero - 01 [1080p]')).toMatchObject({
       titleEn: 'Fate/Zero',

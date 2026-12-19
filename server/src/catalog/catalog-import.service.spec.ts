@@ -156,6 +156,35 @@ describe('CatalogImportService', () => {
     expect(result).toBeNull()
   })
 
+  it('matches a local title whose season uses Chinese numerals', async () => {
+    const { service } = makeService({
+      local: [
+        {
+          id: 'anime-kusuriya-s3',
+          slug: 'kusuriya-s3',
+          titleCn: '药屋少女的呢喃 第三季',
+          titleJa: '薬屋のひとりごと',
+          titleRomaji: 'Kusuriya no Hitorigoto',
+          year: 2026,
+          episodeOffset: 0,
+          totalEpisodes: 12,
+        },
+      ],
+    })
+
+    const result = await service.resolveByTitle('Kusuriya no Hitorigoto', {
+      allowImport: false,
+      season: 3,
+      episode: 12,
+    })
+
+    expect(result).toMatchObject({
+      animeId: 'anime-kusuriya-s3',
+      source: 'local',
+      confidence: 1,
+    })
+  })
+
   it('matches an alias whose title carries the requested season', async () => {
     const { service } = makeService({
       alias: {

@@ -1,3 +1,4 @@
+import { CHINESE_SEASON_PATTERN, parseChineseNumber } from '../title-similarity'
 import { normalizeReleaseText } from './normalize'
 import { scanReleaseSegments, type ReleaseSegment } from './segment'
 import type { MediaType, ParsedRelease, ReleaseKind } from './types'
@@ -17,7 +18,6 @@ const SEASON_EPISODE_WORD_PATTERN =
   /(?<![A-Za-z0-9])Season\s*(\d{1,2})\s*Episode\s*(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?/i
 const SEASON_EPISODE_DASH_PATTERN =
   /(?<![A-Za-z0-9])Season\s*(\d{1,2})\s*[-–—~:]\s*(?:EP?|E)\s*(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?/i
-const CHINESE_SEASON_PATTERN = /第\s*(\d{1,2})\s*[季期]/i
 const ORDINAL_SEASON_PATTERN = /(?<![A-Za-z0-9])(\d{1,2})(?:st|nd|rd|th)\s+Season(?![A-Za-z0-9])/i
 const NAMED_SEASON_PATTERN = /(?<![A-Za-z0-9])Season\s*(\d{1,2})(?![A-Za-z0-9])/i
 const SHORT_SEASON_PATTERN = /(?<![A-Za-z0-9])S(\d{1,2})(?![A-Za-z0-9])/i
@@ -32,9 +32,11 @@ const EPISODE_TOKEN_PATTERN =
   /(?<![A-Za-z0-9])(?:EP|Episode)\s*[._ -]?\s*(\d{1,4}(?:\.\d+)?)(?:\s*v(\d{1,3}))?(?![A-Za-z0-9])/i
 const STAR_NUMBER_PATTERN = /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?$/i
 const STAR_GROUP_PATTERN = /^\s*([^[\]()★]{1,60}字幕[组組])\s*★/
-const BRACKET_EPISODE_PATTERN = /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?(?:[_\s-]+(.+))?$/
+const BRACKET_EPISODE_PATTERN =
+  /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?(?:\(\d{1,4}\))?(?:[_\s-]+(.+))?$/
 
 const DATE_PATTERN = /(?<!\d)((?:19|20)\d{2})([-./])(\d{1,2})\2(\d{1,2})(?!\d)/g
+const YEAR_MONTH_PATTERN = /(?<!\d)((?:18|19|20)\d{2})\s*年\s*(1[0-2]|0?[1-9])\s*月/g
 const COMPACT_DATE_PATTERN = /(?<!\d)((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/g
 const SIZE_PATTERN = /(?<![\d.])(\d+(?:\.\d+)?)\s*(GB|GiB|MB|MiB|TB)(?![A-Za-z])/gi
 const RECRUIT_PATTERN = /字幕组招募|字幕組招募|招募|招新/g
@@ -44,13 +46,15 @@ const PROGRESSIVE_PATTERN = /(?<![\dA-Za-z])(\d{3,4})\s*[pP](?![\dA-Za-z])/g
 const FOUR_K_PATTERN = /(?<![\dA-Za-z])4[kK](?![\dA-Za-z])/g
 const VERSION_PATTERN = /(?<![A-Za-z0-9])v(\d{1,3})(?![A-Za-z0-9])/gi
 const YEAR_PATTERN = /(?<!\d)((?:18|19|20)\d{2})(?!\d)/g
+const YEAR_MONTH_EXACT_PATTERN = /^(?:18|19|20)\d{2}\s*年\s*(?:1[0-2]|0?[1-9])\s*月$/
 
 const RESOLUTION_EXACT_PATTERN = /^(?:\d{3,4}[pP]|4[kK]|\d{3,4}\s*[xX×]\s*\d{3,4}\s*[pP]?)$/
 const SXXE_EXACT_PATTERN = /^S\d{1,2}[ ._-]?E\d{1,4}(?:\.\d+)?(?:v\d{1,3})?$/i
 const SEASON_EXACT_PATTERN =
-  /^(?:第\s*\d{1,2}\s*[季期]|Season\s*\d{1,2}|\d{1,2}(?:st|nd|rd|th)\s+Season|S\d{1,2})$/i
+  /^(?:第\s*[0-9零〇一二两三四五六七八九十百]{1,4}\s*[季期](?:\s*(?:前半|后半))?|Season\s*\d{1,2}|\d{1,2}(?:st|nd|rd|th)\s+Season|S\d{1,2})$/i
 const EPISODE_MARKER_EXACT_PATTERN =
   /^(?:(?:EP|Episode)\s*[._ -]?\s*\d{1,4}(?:\.\d+)?(?:v\d{1,3})?|第\s*\d{1,4}(?:\.\d+)?\s*[话話集](?:v\d{1,3})?)$/i
+const COMPOUND_EPISODE_EXACT_PATTERN = /^\d{1,4}(?:\.\d+)?(?:v\d{1,3})?\(\d{1,4}\)$/i
 const RANGE_EXACT_PATTERN =
   /^(?:(?:全\s*\d{1,4}\s*[话話集])|(?:(?:EP|E)?\d{1,4}(?:\.\d+)?\s*[-~–—]\s*(?:EP|E)?\d{1,4}(?:\.\d+)?\s*[话話集]?))$/i
 const MEDIA_EXACT_PATTERN =
@@ -306,6 +310,7 @@ function isMetadataSegment(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed) return true
   if (/^(?:18|19|20)\d{2}$/.test(trimmed)) return true
+  if (YEAR_MONTH_EXACT_PATTERN.test(trimmed)) return true
   if (HASH_EXACT_PATTERN.test(trimmed)) return true
   if (SIZE_EXACT_PATTERN.test(trimmed)) return true
   if (/^v\d{1,3}$/i.test(trimmed)) return true
@@ -313,6 +318,7 @@ function isMetadataSegment(value: string): boolean {
   if (SXXE_EXACT_PATTERN.test(trimmed)) return true
   if (SEASON_EXACT_PATTERN.test(trimmed)) return true
   if (EPISODE_MARKER_EXACT_PATTERN.test(trimmed)) return true
+  if (COMPOUND_EPISODE_EXACT_PATTERN.test(trimmed)) return true
   if (RANGE_EXACT_PATTERN.test(trimmed)) return true
   if (MEDIA_EXACT_PATTERN.test(trimmed)) return true
   if (MEDIA_COMPACT_EXACT_PATTERN.test(trimmed)) return true
@@ -430,6 +436,85 @@ function scriptAt(value: string | undefined): ScriptRun | null {
   if (KANA_CHARS.test(value) || HAN_CHARS.test(value)) return 'cjk'
   if (LATIN_LETTERS.test(value)) return 'latin'
   return null
+}
+
+function titleLanguage(value: string): 'en' | 'zh' | 'ja' {
+  if (KANA_CHARS.test(value)) return 'ja'
+  if (HAN_CHARS.test(value)) return 'zh'
+  return 'en'
+}
+
+function isCjkChar(char: string): boolean {
+  return KANA_CHARS.test(char) || HAN_CHARS.test(char)
+}
+
+function isLatinChar(char: string): boolean {
+  return LATIN_LETTERS.test(char)
+}
+
+/**
+ * Classifies the script run immediately beside a slash, ignoring punctuation
+ * and whitespace but stopping at numbers so numeric fragments stay whole.
+ */
+function boundaryLanguage(
+  text: string,
+  slashIndex: number,
+  direction: -1 | 1,
+): 'en' | 'zh' | 'ja' | null {
+  let index = slashIndex + direction
+  while (index >= 0 && index < text.length) {
+    const char = text[index] ?? ''
+    if (isCjkChar(char) || isLatinChar(char)) break
+    if (/\d/.test(char)) return null
+    index += direction
+  }
+  if (index < 0 || index >= text.length) return null
+
+  const cjk = isCjkChar(text[index] ?? '')
+  const chars: string[] = []
+  while (index >= 0 && index < text.length) {
+    const char = text[index] ?? ''
+    if (cjk ? !isCjkChar(char) : !isLatinChar(char)) break
+    chars.push(char)
+    index += direction
+  }
+  if (!cjk) return 'en'
+  return chars.some((char) => KANA_CHARS.test(char)) ? 'ja' : 'zh'
+}
+
+/**
+ * Splits bare-slash alias boundaries only when the script runs immediately on
+ * each side differ. Same-script slashes such as `Fate/Zero` and numeric
+ * fragments such as `22/7` stay whole, and `Fate/Zero 中文标题` is not split at
+ * the slash. Later differing slashes on the right are split as well.
+ */
+function splitBareSlashTitle(part: string): string[] {
+  if (!part.includes('/')) return [part]
+
+  const pieces: string[] = []
+  let cursor = 0
+  while (cursor < part.length) {
+    let splitIndex = -1
+    for (let index = cursor; index < part.length; index += 1) {
+      if (part[index] !== '/') continue
+      const leftLanguage = boundaryLanguage(part, index, -1)
+      const rightLanguage = boundaryLanguage(part, index, 1)
+      if (!leftLanguage || !rightLanguage || leftLanguage === rightLanguage) continue
+      const left = part.slice(cursor, index).trim()
+      const right = part.slice(index + 1).trim()
+      if (!left || !right) continue
+      splitIndex = index
+      break
+    }
+    if (splitIndex === -1) {
+      const rest = part.slice(cursor).trim()
+      if (rest) pieces.push(rest)
+      break
+    }
+    pieces.push(part.slice(cursor, splitIndex).trim())
+    cursor = splitIndex + 1
+  }
+  return pieces.length > 0 ? pieces : [part]
 }
 
 /**
@@ -755,6 +840,12 @@ class ReleaseParser {
       this.tagEntries.push({ value: match[0], start: match.index })
       this.evidence.push('tag:date')
     })
+
+    this.forEachAvailable(YEAR_MONTH_PATTERN, (match) => {
+      this.consume(match.index, match.index + match[0].length)
+      this.tagEntries.push({ value: match[0], start: match.index })
+      this.evidence.push('tag:date')
+    })
   }
 
   private detectSeasonAndEpisode(): void {
@@ -786,10 +877,11 @@ class ReleaseParser {
     })
 
     this.forEachAvailable(CHINESE_SEASON_PATTERN, (match) => {
-      const season = Number(match[1])
-      if (!isValidSeason(season)) return
+      const season = parseChineseNumber(match[1] ?? '')
+      if (season == null || !isValidSeason(season)) return
       this.consume(match.index, match.index + match[0].length)
-      this.setSeason(season, match[0].trim(), 'chinese-season')
+      const seasonRaw = match[0].replace(/\s*(?:前半|后半)$/, '').trim()
+      this.setSeason(season, seasonRaw, 'chinese-season')
     })
 
     this.forEachAvailable(ORDINAL_SEASON_PATTERN, (match) => {
@@ -1330,13 +1422,13 @@ class ReleaseParser {
     if (!titleText) return null
 
     const fields: Record<'en' | 'zh' | 'ja', string[]> = { en: [], zh: [], ja: [] }
-    const parts = titleText.split(/\s+(?:\/|\||｜)\s+/)
+    const parts = titleText.split(/\s+(?:\/|\||｜)\s+/).flatMap(splitBareSlashTitle)
 
     for (const part of parts) {
       for (const piece of splitScriptRuns(part)) {
         const cleaned = cleanTitlePiece(piece)
         if (!cleaned) continue
-        const language = KANA_CHARS.test(cleaned) ? 'ja' : HAN_CHARS.test(cleaned) ? 'zh' : 'en'
+        const language = titleLanguage(cleaned)
         if (!fields[language].includes(cleaned)) fields[language].push(cleaned)
       }
     }

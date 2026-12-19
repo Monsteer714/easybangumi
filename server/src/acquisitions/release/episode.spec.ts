@@ -7,10 +7,40 @@ import {
   resolveEpisodeNumber,
   shouldApplyEpisodeOffset,
 } from './episode'
+import { parseChineseNumber, seasonFromTitle, stripSeasonMarkers } from '../title-similarity'
+
+describe('parseChineseNumber', () => {
+  it('parses decimal, tens and hundreds forms and rejects invalid numerals', () => {
+    expect(parseChineseNumber('12')).toBe(12)
+    expect(parseChineseNumber('十')).toBe(10)
+    expect(parseChineseNumber('十二')).toBe(12)
+    expect(parseChineseNumber('二十')).toBe(20)
+    expect(parseChineseNumber('二十三')).toBe(23)
+    expect(parseChineseNumber('一百')).toBe(100)
+    expect(parseChineseNumber('一百零三')).toBe(103)
+    expect(parseChineseNumber('二百三')).toBe(203)
+    expect(parseChineseNumber('零')).toBe(0)
+    expect(parseChineseNumber('一二')).toBeNull()
+    expect(parseChineseNumber('百百')).toBeNull()
+  })
+})
+
+describe('seasonFromTitle', () => {
+  it('reads Arabic, Chinese-numeral and English season markers', () => {
+    expect(seasonFromTitle('药屋少女的呢喃 第三季')).toBe(3)
+    expect(seasonFromTitle('某作品 第十二季')).toBe(12)
+    expect(seasonFromTitle('Title 第2季')).toBe(2)
+    expect(seasonFromTitle('Title Season 2')).toBe(2)
+    expect(seasonFromTitle('Title')).toBeNull()
+    expect(stripSeasonMarkers('药屋少女的呢喃 第三季后半').trim()).toBe('药屋少女的呢喃')
+  })
+})
 
 describe('animeSeason', () => {
   it('reads a season number from any title slot', () => {
     expect(animeSeason(['冰之城墙 第二季', '氷の城壁 第2期'])).toBe(2)
+    expect(animeSeason(['药屋少女的呢喃 第三季'])).toBe(3)
+    expect(animeSeason(['某作品 第十二季'])).toBe(12)
     expect(animeSeason([null, "Frieren: Beyond Journey's End Season 2"])).toBe(2)
   })
 

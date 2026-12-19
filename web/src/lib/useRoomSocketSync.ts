@@ -316,13 +316,22 @@ export function useRoomSocketSync({
     }
 
     const connect = async () => {
-      const { io } = await import('socket.io-client')
-      if (disposed) return
-      socket = io(`${socketOrigin()}/rooms`, {
-        path: socketPath(),
-        withCredentials: true,
-        transports: ['websocket', 'polling'],
-      })
+      try {
+        const { io } = await import('socket.io-client')
+        if (disposed) return
+        socket = io(`${socketOrigin()}/rooms`, {
+          path: socketPath(),
+          withCredentials: true,
+          transports: ['websocket', 'polling'],
+        })
+      } catch {
+        if (disposed) return
+        setConnected(false)
+        setRole('offline')
+        setError('房间连接失败')
+        return
+      }
+      if (!socket) return
       socketRef.current = socket
 
       socket.on('connect', () => {

@@ -337,8 +337,46 @@ describe('ApiRoomPage episode switching', () => {
     expect(playerControl.props?.autoPlay).toBe(false)
   })
 
+  it('treats the room host as controller while the socket is still connecting', async () => {
+    socketSync.value = makeSyncState(makeRoomSnapshot(), { role: 'connecting' })
+    renderApiRoom()
+
+    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /第二话/ }))
+
+    expect(api.toast).not.toHaveBeenCalledWith('只有房主或联合主持可以切换集数', 'info')
+    expect(socketSync.value.switchEpisode).toHaveBeenCalledWith('ep-2')
+  })
+
+  it('allows a co-host member to switch while the socket role is not ready', async () => {
+    auth.user = { id: 'u2', username: 'cohost', name: 'Co-host', role: 'MEMBER' }
+    const snapshot = makeRoomSnapshot()
+    snapshot.members.push({
+      userId: 'u2',
+      role: 'CO_HOST',
+      joinedAt: '2026-01-01T00:00:00.000Z',
+      lastSeenAt: '2026-01-01T00:00:00.000Z',
+      user: { id: 'u2', username: 'cohost', name: 'Co-host' },
+    })
+    api.joinRoom.mockResolvedValue(snapshot)
+    socketSync.value = makeSyncState(snapshot, {
+      role: 'connecting',
+      members: snapshot.members,
+    })
+    renderApiRoom()
+
+    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /第二话/ }))
+
+    expect(api.toast).not.toHaveBeenCalledWith('只有房主或联合主持可以切换集数', 'info')
+    expect(socketSync.value.switchEpisode).toHaveBeenCalledWith('ep-2')
+  })
+
   it('denies guests with the exact toast and does not emit', async () => {
-    socketSync.value = makeSyncState(makeRoomSnapshot(), { role: 'guest' })
+    auth.user = { id: 'u2', username: 'guest', name: 'Guest', role: 'MEMBER' }
+    const snapshot = makeRoomSnapshot()
+    api.joinRoom.mockResolvedValue(snapshot)
+    socketSync.value = makeSyncState(snapshot, { role: 'guest' })
     renderApiRoom()
 
     expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()

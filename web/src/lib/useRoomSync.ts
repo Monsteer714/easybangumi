@@ -24,6 +24,27 @@ interface HostLock {
   ts: number
 }
 
+function initialRoleFor(roomId: string, clientId: string): Role {
+  try {
+    const raw = window.localStorage.getItem(`fanyu.room.host.${roomId}`)
+    if (raw) {
+      const lock = JSON.parse(raw) as Partial<HostLock> | null
+      if (
+        lock &&
+        typeof lock.id === 'string' &&
+        typeof lock.ts === 'number' &&
+        lock.id !== clientId &&
+        Date.now() - lock.ts < 9000
+      ) {
+        return 'guest'
+      }
+    }
+  } catch {
+    // Private mode or malformed lock: fall back to claiming host locally.
+  }
+  return 'host'
+}
+
 /**
  * 前端同步演练：
  * - 同一浏览器的多个标签通过 BroadcastChannel 交换控制事件与聊天；
@@ -36,11 +57,11 @@ export function useRoomSync(
   seedMessages: ChatMessage[] = initialChat,
   onRemoteEpisode?: (event: RemoteEpisodeEvent) => void,
 ) {
-  const [role, setRole] = useState<Role>('connecting')
+  const [clientId] = useState(() => `tab-${Math.random().toString(36).slice(2, 9)}`)
+  const [role, setRole] = useState<Role>(() => initialRoleFor(roomId, clientId))
   const [latency, setLatency] = useState(48)
   const [messages, setMessages] = useState<ChatMessage[]>(seedMessages)
-  const [clientId] = useState(() => `tab-${Math.random().toString(36).slice(2, 9)}`)
-  const roleRef = useRef<Role>('connecting')
+  const roleRef = useRef<Role>(role)
   const channelRef = useRef<BroadcastChannel | null>(null)
   const applyingRef = useRef(false)
   const guardTimerRef = useRef<number | null>(null)
@@ -58,14 +79,17 @@ export function useRoomSync(
       roleRef.current = next
       setRole(next)
     }
+    const deferRole = (next: Role) => {
+      roleRef.current = next
+      queueMicrotask(() => {
+        if (active) setRole(next)
+      })
+    }
 
     try {
       channel = new BroadcastChannel(`fanyu-room-${roomId}`)
     } catch {
-      roleRef.current = 'solo'
-      queueMicrotask(() => {
-        if (active) setRole('solo')
-      })
+      deferRole('solo')
       return () => {
         active = false
       }
@@ -91,16 +115,27 @@ export function useRoomSync(
     }
 
     const currentLock = readLock()
-    const initialRole: Role =
-      currentLock && currentLock.id !== clientId && Date.now() - currentLock.ts < 9000
-        ? 'guest'
-        : claimHost()
-          ? 'host'
-          : 'guest'
-    roleRef.current = initialRole
-    queueMicrotask(() => {
-      if (active) setRole(initialRole)
-    })
+    if (
+      roleRef.current === 'host' &&
+      currentLock &&
+      currentLock.id !== clientId &&
+      Date.now() - currentLock.ts < 9000
+    ) {
+      deferRole('guest')
+    } else if (roleRef.current === 'host' && !claimHost()) {
+      deferRole('guest')
+    }
+
+    const releaseHost = () => {
+      const lock = readLock()
+      if (roleRef.current !== 'host' || lock?.id !== clientId) return
+      try {
+        window.localStorage.removeItem(hostKey)
+      } catch {
+        // ignore
+      }
+    }
+    window.addEventListener('pagehide', releaseHost)
 
     const broadcastState = () => {
       const player = playerRef.current
@@ -177,10 +212,14 @@ export function useRoomSync(
 
     const heartbeat = window.setInterval(() => {
       if (roleRef.current === 'host') {
-        try {
-          window.localStorage.setItem(hostKey, JSON.stringify({ id: clientId, ts: Date.now() }))
-        } catch {
-          // ignore
+        const lock = readLock()
+        if (lock && lock.id !== clientId && Date.now() - lock.ts < 9000) {
+          applyRole('guest')
+          return
+        }
+        if (!claimHost()) {
+          applyRole('guest')
+          return
         }
         broadcastState()
         return
@@ -201,15 +240,9 @@ export function useRoomSync(
       channel?.close()
       channelRef.current = null
       window.clearInterval(heartbeat)
+      window.removeEventListener('pagehide', releaseHost)
       if (guardTimerRef.current) window.clearTimeout(guardTimerRef.current)
-      const lock = readLock()
-      if (roleRef.current === 'host' && lock?.id === clientId) {
-        try {
-          window.localStorage.removeItem(hostKey)
-        } catch {
-          // ignore
-        }
-      }
+      releaseHost()
     }
   }, [roomId, clientId, playerRef])
 

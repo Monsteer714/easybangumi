@@ -9,7 +9,7 @@ import {
 import { Prisma, RoomRole, RoomStatus } from '@prisma/client'
 import { randomInt } from 'node:crypto'
 import { PrismaService } from '../prisma/prisma.service'
-import type { CreateRoomInput, UpdateRoomStateInput } from './dto'
+import type { CreateRoomInput, RoomEpisodeEventInput, UpdateRoomStateInput } from './dto'
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const CODE_LENGTH = 4
@@ -145,6 +145,12 @@ export interface RoomSnapshot {
   serverNow: number
   members: RoomMemberView[]
   room: RoomSummary
+}
+
+export interface RoomEpisodeUpdate {
+  room: RoomSummary
+  state: RoomPlaybackState
+  serverNow: number
 }
 
 export interface RoomMessageView {
@@ -361,6 +367,67 @@ export class RoomsService {
     }
 
     return this.toState(updated, input.action === 'buffering' ? 'buffering' : undefined)
+  }
+
+  async switchEpisode(
+    roomIdOrCode: string,
+    userId: string,
+    input: RoomEpisodeEventInput,
+  ): Promise<RoomEpisodeUpdate> {
+    if (!Number.isInteger(input.version) || input.version < 0) {
+      throw new BadRequestException('Room state version is required')
+    }
+
+    const room = await this.requireRoom(roomIdOrCode)
+    if (room.status === RoomStatus.CLOSED) {
+      throw new ConflictException('Room is closed')
+    }
+
+    const member = room.members.find((entry) => entry.userId === userId)
+    const canControl = room.hostId === userId || member?.role === RoomRole.CO_HOST
+    if (!canControl) {
+      throw new ForbiddenException('Only the host or co-host can switch episodes')
+    }
+
+    const target = await this.prisma.episode.findUnique({
+      where: { id: input.episodeId },
+      select: episodeSelect,
+    })
+    if (!target) {
+      throw new NotFoundException('Episode not found')
+    }
+    if (target.anime.id !== room.episode.anime.id) {
+      throw new BadRequestException('Episode must belong to the same anime')
+    }
+
+    // Keep the same optimistic concurrency guard as playback controls; the
+    // playing flag is intentionally left unchanged.
+    const result = await this.prisma.room.updateMany({
+      where: {
+        id: room.id,
+        version: input.version,
+        status: RoomStatus.OPEN,
+      },
+      data: {
+        episodeId: target.id,
+        currentTime: 0,
+        version: { increment: 1 },
+      },
+    })
+    if (result.count !== 1) {
+      throw new ConflictException('Room state version mismatch')
+    }
+
+    const updated = await this.prisma.room.findUnique({
+      where: { id: room.id },
+      include: roomDetailInclude,
+    })
+    if (!updated) {
+      throw new NotFoundException('Room not found')
+    }
+
+    const snapshot = this.snapshot(updated)
+    return { room: snapshot.room, state: snapshot.state, serverNow: snapshot.serverNow }
   }
 
   snapshot(room: RoomDetail): RoomSnapshot {

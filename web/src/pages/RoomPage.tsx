@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoPlayer'
 import { Avatar } from '../components/Avatar'
-import { getAnime as getSeedAnime } from '../data/anime'
+import { getAnime as getSeedAnime, isEpisodeAvailable } from '../data/anime'
 import { useCatalog } from '../context/CatalogContext'
 import { useAuth, type AuthStatus } from '../context/AuthContext'
 import { initialChat, ME } from '../data/mock'
@@ -28,9 +28,10 @@ import { getAnime as fetchAnimeDetail } from '../api/catalog'
 import { joinRoom } from '../api/rooms'
 import { saveProgress as saveProgressApi } from '../api/library'
 import { ApiError } from '../api/client'
-import { useRoomSync } from '../lib/useRoomSync'
+import { useRoomSync, type RemoteEpisodeEvent } from '../lib/useRoomSync'
 import { useRoomSocketSync } from '../lib/useRoomSocketSync'
 import { roomUserColor } from '../lib/room-colors'
+import { readStorage, writeStorage } from '../lib/storage'
 import { useToast } from '../context/ToastContext'
 import { useLibrary } from '../context/LibraryContext'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
@@ -85,7 +86,18 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
   const { saveProgress } = useLibrary()
   const playerRef = useRef<VideoPlayerHandle>(null)
   const chatListRef = useRef<HTMLDivElement>(null)
+  const playingRef = useRef(false)
+  const switchingRef = useRef(false)
+  const switchingTimerRef = useRef<number | null>(null)
   const [chatText, setChatText] = useState('')
+  const [currentEpisodeNumber, setCurrentEpisodeNumber] = useState(() => {
+    const saved = readStorage<number | null>(`fanyu.room.episode.${room.id}`, null)
+    if (typeof saved === 'number' && anime?.episodes.some((item) => item.number === saved)) {
+      return saved
+    }
+    return room.episode
+  })
+  const [autoPlayEpisode, setAutoPlayEpisode] = useState<number | null>(null)
 
   const [seedMessages] = useState<ChatMessage[]>(() => {
     if (!room.custom) return initialChat
@@ -100,11 +112,39 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
     ]
   })
 
-  const sync = useRoomSync(room.id, playerRef, seedMessages)
   const [openedAt] = useState(() => Date.now())
   const elapsedRaw = (openedAt - room.startedAt) / 60_000
   const elapsedMinutes = Math.max(1, Math.round(elapsedRaw))
   const roomStartTime = room.custom ? 0 : Math.min(elapsedMinutes * 60, 600)
+  const [episodeStartTime, setEpisodeStartTime] = useState(roomStartTime)
+
+  const applyEpisodeState = (targetNumber: number, playing: boolean) => {
+    if (!anime) return
+    const target = anime.episodes.find((item) => item.number === targetNumber)
+    if (!target) return
+    const available = isEpisodeAvailable(anime, targetNumber)
+    switchingRef.current = true
+    if (switchingTimerRef.current) window.clearTimeout(switchingTimerRef.current)
+    switchingTimerRef.current = window.setTimeout(() => {
+      switchingRef.current = false
+      switchingTimerRef.current = null
+    }, 100)
+    setCurrentEpisodeNumber(targetNumber)
+    setEpisodeStartTime(0)
+    setAutoPlayEpisode(playing ? targetNumber : null)
+    playingRef.current = playing
+    writeStorage(`fanyu.room.episode.${room.id}`, targetNumber)
+    const player = playerRef.current
+    if (available && player) {
+      player.seek(0)
+      if (playing) player.play()
+      else player.pause()
+    }
+  }
+
+  const sync = useRoomSync(room.id, playerRef, seedMessages, (event: RemoteEpisodeEvent) => {
+    applyEpisodeState(event.episode, event.playing)
+  })
 
   const members = Array.from(
     new Map([room.host, ...room.participants, ME].map((person) => [person.name, person])).values(),
@@ -115,6 +155,13 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
     if (!list) return
     list.scrollTop = list.scrollHeight
   }, [sync.messages.length])
+
+  useEffect(
+    () => () => {
+      if (switchingTimerRef.current) window.clearTimeout(switchingTimerRef.current)
+    },
+    [],
+  )
 
   if (!anime) {
     return (
@@ -130,7 +177,10 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
     )
   }
 
-  const episode = anime.episodes.find((item) => item.number === room.episode) ?? anime.episodes[0]
+  const episode =
+    anime.episodes.find((item) => item.number === currentEpisodeNumber) ??
+    anime.episodes.find((item) => item.number === room.episode) ??
+    anime.episodes[0]
   if (!episode) {
     return (
       <div className="page">
@@ -146,6 +196,18 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
         </div>
       </div>
     )
+  }
+
+  const canSwitchDemo = sync.role === 'host' || sync.role === 'solo'
+  const switchDemoEpisode = (targetNumber: number) => {
+    if (targetNumber === episode.number) return
+    if (!canSwitchDemo) {
+      toast('只有房主或联合主持可以切换集数', 'info')
+      return
+    }
+    const playing = playerRef.current ? !playerRef.current.isPaused() : playingRef.current
+    sync.notifyEpisode(targetNumber, playing)
+    applyEpisodeState(targetNumber, playing)
   }
 
   const invitation = `${window.location.origin}/rooms/${room.id} 邀请码 ${room.code}`
@@ -212,35 +274,62 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
       <div className="watch-layout">
         <main className="watch-main">
           <div className="room-player">
-            <VideoPlayer
-              ref={playerRef}
-              src={DEMO_HLS}
-              fallbackSrc={DEMO_MP4}
-              poster={anime.cover}
-              title={`${anime.title} · ${episodeLabel(episode.number)}`}
-              startTime={roomStartTime}
-              hideResumeHint
-              sourceLabel="ROOM SYNC · HLS"
-              syncBadge={
-                <span className="player-sync-badge">
-                  <span className={cx('sync-dot', sync.role === 'host' ? 'is-host' : 'is-live')} />
-                  {sync.role === 'host' ? '你的时间轴是基准' : `同步延迟 ${sync.latency}ms`}
+            {isEpisodeAvailable(anime, episode.number) ? (
+              <VideoPlayer
+                ref={playerRef}
+                src={DEMO_HLS}
+                fallbackSrc={DEMO_MP4}
+                poster={anime.cover}
+                title={`${anime.title} · ${episodeLabel(episode.number)}`}
+                startTime={episodeStartTime}
+                autoPlay={autoPlayEpisode === episode.number}
+                hideResumeHint
+                sourceLabel="ROOM SYNC · HLS"
+                syncBadge={
+                  <span className="player-sync-badge">
+                    <span
+                      className={cx('sync-dot', sync.role === 'host' ? 'is-host' : 'is-live')}
+                    />
+                    {sync.role === 'host' ? '你的时间轴是基准' : `同步延迟 ${sync.latency}ms`}
+                  </span>
+                }
+                danmakuEnabled={false}
+                onPlay={() => {
+                  playingRef.current = true
+                  if (switchingRef.current) return
+                  if (!sync.isApplying()) sync.notifyPlay()
+                }}
+                onPause={() => {
+                  if (switchingRef.current) return
+                  playingRef.current = false
+                  if (!sync.isApplying()) sync.notifyPause()
+                }}
+                onSeeked={(time) => {
+                  if (switchingRef.current) return
+                  if (!sync.isApplying()) sync.notifySeek(time)
+                }}
+                onProgress={(seconds, duration) =>
+                  saveProgress(anime.slug, episode.number, seconds, duration)
+                }
+              />
+            ) : (
+              <div className="player-gate panel" role="status">
+                <span className="player-gate__icon">
+                  <Radio size={24} />
                 </span>
-              }
-              danmakuEnabled={false}
-              onPlay={() => {
-                if (!sync.isApplying()) sync.notifyPlay()
-              }}
-              onPause={() => {
-                if (!sync.isApplying()) sync.notifyPause()
-              }}
-              onSeeked={(time) => {
-                if (!sync.isApplying()) sync.notifySeek(time)
-              }}
-              onProgress={(seconds, duration) =>
-                saveProgress(anime.slug, episode.number, seconds, duration)
-              }
-            />
+                <span className="eyebrow">Room playback</span>
+                <h3>这一集尚未播出</h3>
+                <p>等待播出后即可在放映室同步观看。</p>
+                <div className="player-gate__actions">
+                  <Link
+                    to={`/watch/${anime.slug}/${episode.number}`}
+                    className="btn btn--primary btn--sm"
+                  >
+                    去普通播放页
+                  </Link>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="room-underbar">
@@ -274,7 +363,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
           <div className="room-notice">
             <Wifi size={14} />
             <p>
-              <strong>本地演示：</strong>播放、暂停与进度通过 BroadcastChannel 同步；正式版由
+              <strong>本地演示：</strong>播放、暂停、切集与进度通过 BroadcastChannel 同步；正式版由
               WebSocket 房间服务接管。
             </p>
           </div>
@@ -282,7 +371,6 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
 
         <aside className="watch-aside">
           <RoomEpisodeList
-            slug={anime.slug}
             episodes={anime.episodes.map((item) => ({
               number: item.number,
               title: item.title,
@@ -295,6 +383,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
               anime.airedEpisodes,
               anime.episodes.length,
             )}
+            onSelect={(item) => switchDemoEpisode(item.number)}
           />
           <div className="room-chat">
             <div className="room-chat__head">
@@ -465,6 +554,7 @@ function SparklePin() {
 }
 
 interface RoomEpisodeItem {
+  id?: string
   number: number
   title: string | null
   airDate: string | null
@@ -476,17 +566,17 @@ function roomAirDate(value: string | null | undefined): string | null {
 }
 
 function RoomEpisodeList({
-  slug,
   episodes,
   current,
   airedEpisodes,
   totalEpisodes,
+  onSelect,
 }: {
-  slug: string
   episodes: RoomEpisodeItem[]
   current: number
   airedEpisodes: number
   totalEpisodes: number
+  onSelect: (episode: RoomEpisodeItem) => void
 }) {
   return (
     <div className="watch-eps panel">
@@ -503,46 +593,44 @@ function RoomEpisodeList({
         {episodes.map((item) => {
           const active = item.number === current
           const canPlay = item.number <= airedEpisodes
-          if (!canPlay) {
-            return (
-              <div key={item.number} className="watch-ep is-locked">
-                <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
-                <span className="watch-ep__body">
-                  <strong>未播出</strong>
-                  <small>{shortDate(item.airDate)}</small>
-                </span>
-                <Lock size={11} />
-              </div>
-            )
-          }
+          const title = canPlay ? (item.title ?? `第 ${item.number} 话`) : '未播出'
           if (active) {
             return (
-              <div key={item.number} className="watch-ep is-active">
+              <div
+                key={item.number}
+                className={cx('watch-ep is-active', !canPlay && 'is-locked')}
+                aria-current="true"
+              >
                 <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
                 <span className="watch-ep__body">
-                  <strong>{item.title ?? `第 ${item.number} 话`}</strong>
+                  <strong>{title}</strong>
                   <small>{shortDate(item.airDate)}</small>
                 </span>
-                <span className="watch-ep__playing">
-                  <span /> <span /> <span />
-                </span>
+                {canPlay ? (
+                  <span className="watch-ep__playing">
+                    <span /> <span /> <span />
+                  </span>
+                ) : (
+                  <Lock size={11} />
+                )}
               </div>
             )
           }
           return (
-            <Link
+            <button
               key={item.number}
-              to={`/watch/${slug}/${item.number}`}
-              className="watch-ep"
-              title="在普通播放页打开"
+              type="button"
+              className={cx('watch-ep', !canPlay && 'is-locked')}
+              onClick={() => onSelect(item)}
+              title={canPlay ? '切换到这一集' : '切换到这一集（未播出）'}
             >
               <span className="watch-ep__num">{String(item.number).padStart(2, '0')}</span>
               <span className="watch-ep__body">
-                <strong>{item.title ?? `第 ${item.number} 话`}</strong>
+                <strong>{title}</strong>
                 <small>{shortDate(item.airDate)}</small>
               </span>
-              <Play size={11} />
-            </Link>
+              {canPlay ? <Play size={11} /> : <Lock size={11} />}
+            </button>
           )
         })}
       </div>
@@ -560,12 +648,16 @@ interface RoomFetchKey {
 interface RoomFetchState {
   key: RoomFetchKey
   snapshot: ApiRoomSnapshot | null
-  playback: ApiPlaybackReady | null
   episodeList: ApiEpisodeSummary[]
   animeDetail: ApiAnimeDetail | null
   loading: boolean
   error: string | null
-  playbackError: string | null
+}
+
+interface RoomPlaybackFetch {
+  episodeId: string
+  playback: ApiPlaybackReady | null
+  error: string | null
 }
 
 function matchesRoomFetchKey(state: RoomFetchState, key: RoomFetchKey): boolean {
@@ -584,8 +676,11 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const playerRef = useRef<VideoPlayerHandle>(null)
   const chatListRef = useRef<HTMLDivElement>(null)
   const lastApiSave = useRef(0)
+  const lastEpisodeRef = useRef<{ roomId: string; episodeId: string } | null>(null)
   const [chatText, setChatText] = useState('')
   const [roomFetch, setRoomFetch] = useState<RoomFetchState | null>(null)
+  const [playbackFetch, setPlaybackFetch] = useState<RoomPlaybackFetch | null>(null)
+  const [autoPlayEpisodeId, setAutoPlayEpisodeId] = useState<string | null>(null)
 
   const fetchMatches =
     roomFetch !== null &&
@@ -595,10 +690,8 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     roomFetch.key.refresh === refresh
   const fetched = fetchMatches ? roomFetch : null
   const snapshot = fetched?.snapshot ?? null
-  const playback = fetched?.playback ?? null
   const episodeList = fetched?.episodeList ?? []
   const animeDetail = fetched?.animeDetail ?? null
-  const playbackError = fetched?.playbackError ?? null
   const loading = !roomId
     ? false
     : authStatus === 'loading'
@@ -621,6 +714,13 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     userId: user?.id ?? '',
     playerRef,
   })
+  const socketRoom =
+    snapshot && sync.room?.id === snapshot.room.id ? sync.room : (snapshot?.room ?? null)
+  const latestState =
+    snapshot && sync.state?.roomId === snapshot.state.roomId
+      ? sync.state
+      : (snapshot?.state ?? null)
+  const roomEpisodeId = socketRoom?.episodeId ?? null
 
   useEffect(() => {
     if (!roomId || authStatus === 'loading' || !user) return
@@ -628,12 +728,10 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     const initialState: RoomFetchState = {
       key: requestKey,
       snapshot: null,
-      playback: null,
       episodeList: [],
       animeDetail: null,
       loading: true,
       error: null,
-      playbackError: null,
     }
     const updateRoom = (patch: Partial<Omit<RoomFetchState, 'key'>>) => {
       setRoomFetch((prev) => ({
@@ -650,28 +748,10 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
       .then(async (roomSnapshot) => {
         if (!active) return
         updateRoom({ snapshot: roomSnapshot })
-        const detailPromise = fetchAnimeDetail(
+        const detail = await fetchAnimeDetail(
           roomSnapshot.room.episode.anime.slug,
           controller.signal,
         ).catch(() => null)
-        try {
-          const source = await getPlaybackByEpisode(roomSnapshot.room.episodeId, controller.signal)
-          if (!active) return
-          if (source.ready) {
-            updateRoom({ playback: source })
-          } else if (source.reason === 'failed') {
-            updateRoom({ playbackError: source.error ?? '媒体处理失败' })
-          } else {
-            updateRoom({ playbackError: '这一集还在下载或转码' })
-          }
-        } catch (reason) {
-          if (!active) return
-          if (reason instanceof ApiError && reason.status === 401) void refresh()
-          updateRoom({
-            playbackError: reason instanceof Error ? reason.message : '播放源读取失败',
-          })
-        }
-        const detail = await detailPromise
         if (active && detail) {
           updateRoom({ animeDetail: detail, episodeList: detail.episodes })
         }
@@ -692,6 +772,63 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
       controller.abort()
     }
   }, [authStatus, refresh, roomId, user])
+
+  useEffect(() => {
+    if (!user || !roomEpisodeId) return
+    let active = true
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 10_000)
+
+    getPlaybackByEpisode(roomEpisodeId, controller.signal)
+      .then((source) => {
+        if (!active) return
+        if (source.ready) {
+          setPlaybackFetch({ episodeId: roomEpisodeId, playback: source, error: null })
+        } else if (source.reason === 'failed') {
+          setPlaybackFetch({
+            episodeId: roomEpisodeId,
+            playback: null,
+            error: source.error ?? '媒体处理失败',
+          })
+        } else {
+          setPlaybackFetch({
+            episodeId: roomEpisodeId,
+            playback: null,
+            error: '这一集还在下载或转码',
+          })
+        }
+      })
+      .catch((reason) => {
+        if (!active) return
+        if (reason instanceof ApiError && reason.status === 401) void refresh()
+        setPlaybackFetch({
+          episodeId: roomEpisodeId,
+          playback: null,
+          error: reason instanceof Error ? reason.message : '播放源读取失败',
+        })
+      })
+      .finally(() => window.clearTimeout(timer))
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [refresh, roomEpisodeId, user])
+
+  useEffect(() => {
+    if (!socketRoom) return
+    const previous = lastEpisodeRef.current
+    lastEpisodeRef.current = { roomId: socketRoom.id, episodeId: socketRoom.episodeId }
+    if (
+      previous === null ||
+      previous.roomId !== socketRoom.id ||
+      previous.episodeId === socketRoom.episodeId
+    ) {
+      return
+    }
+    setAutoPlayEpisodeId(socketRoom.playing ? socketRoom.episodeId : null)
+  }, [socketRoom])
 
   useEffect(() => {
     const list = chatListRef.current
@@ -741,11 +878,14 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     )
   }
 
-  const room = snapshot.room
+  const room = socketRoom ?? snapshot.room
   const anime = room.episode.anime
   const episode = room.episode
   const members = sync.members.length > 0 ? sync.members : snapshot.members
   const canControl = sync.role === 'host' || sync.role === 'co-host'
+  const playback = playbackFetch?.episodeId === episode.id ? playbackFetch.playback : null
+  const playbackError = playbackFetch?.episodeId === episode.id ? playbackFetch.error : null
+  const playbackStartTime = latestState?.episodeId === episode.id ? latestState.currentTime : 0
   const source = playback?.hlsUrl ?? playback?.directUrl ?? null
   const fallbackSrc = playback?.hlsUrl && playback.directUrl ? playback.directUrl : undefined
   const poster = playback?.mediaSource.posterUrl ?? anime.coverPath ?? ''
@@ -755,16 +895,28 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const roomEpisodes: RoomEpisodeItem[] =
     episodeList.length > 0
       ? episodeList.map((item) => ({
+          id: item.id,
           number: item.number,
           title: item.title,
           airDate: roomAirDate(item.airDate),
         }))
-      : [{ number: episode.number, title: episode.title, airDate: null }]
+      : [{ id: episode.id, number: episode.number, title: episode.title, airDate: null }]
   const airedEpisodes = animeDetail?.airedEpisodes ?? episode.number
   const totalEpisodes = Math.max(
     animeDetail?.totalEpisodes ?? anime.totalEpisodes ?? 0,
     airedEpisodes,
   )
+
+  const switchEpisode = (target: RoomEpisodeItem) => {
+    if (target.number === episode.number) return
+    if (!canControl) {
+      toast('只有房主或联合主持可以切换集数', 'info')
+      return
+    }
+    if (!target.id || !sync.switchEpisode(target.id)) {
+      toast('房间连接中，请稍后再试', 'info')
+    }
+  }
 
   const copyInvite = async () => {
     try {
@@ -843,7 +995,8 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
                 fallbackSrc={fallbackSrc}
                 poster={poster}
                 title={`${anime.titleCn} · ${episodeLabel(episode.number)}`}
-                startTime={snapshot.state.currentTime}
+                startTime={playbackStartTime}
+                autoPlay={autoPlayEpisodeId === episode.id}
                 hideResumeHint
                 playbackLocked={!canControl}
                 subtitles={playback.subtitles}
@@ -973,19 +1126,19 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
               <strong>{sync.connected ? '实时同步已连接：' : '正在连接同步：'}</strong>
               {sync.error ??
                 (canControl
-                  ? '你是房间控制者，播放、暂停和进度会广播给所有成员。'
-                  : '播放由房主控制；你仍可调整音量、字幕、画中画和全屏。')}
+                  ? '你是房间控制者，播放、暂停、切集和进度会广播给所有成员。'
+                  : '播放和切集由房主或联合主持控制；你仍可调整音量、字幕、画中画和全屏。')}
             </p>
           </div>
         </main>
 
         <aside className="watch-aside">
           <RoomEpisodeList
-            slug={anime.slug}
             episodes={roomEpisodes}
             current={episode.number}
             airedEpisodes={airedEpisodes}
             totalEpisodes={totalEpisodes}
+            onSelect={switchEpisode}
           />
 
           <div className="room-chat">

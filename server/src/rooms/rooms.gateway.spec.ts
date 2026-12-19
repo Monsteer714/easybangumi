@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common'
+import { ConflictException, ForbiddenException } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import { AuthService } from '../auth/auth.service'
 import type { AuthUser } from '../common/auth-user'
@@ -42,6 +42,7 @@ function createRoomsMock() {
     join: vi.fn(),
     leave: vi.fn(),
     updateState: vi.fn(),
+    switchEpisode: vi.fn(),
     addMessage: vi.fn(),
   }
 }
@@ -268,6 +269,131 @@ describe('RoomsGateway', () => {
       expect.objectContaining({ code: 'FORBIDDEN' }),
     )
     expect(emit).not.toHaveBeenCalledWith('room:state', expect.anything())
+  })
+
+  it('broadcasts room:episode after an allowed episode switch', async () => {
+    const rooms = createRoomsMock()
+    const validateSession = vi.fn().mockResolvedValue(user)
+    const gateway = createGateway(rooms, validateSession)
+    const { server, emit, to } = createServer()
+    gateway.server = server
+    const snapshot = makeSnapshot()
+    const update = {
+      room: { ...snapshot.room, episodeId: 'e2' },
+      state: { ...snapshot.state, episodeId: 'e2', currentTime: 0, version: 2 },
+      serverNow: 2000,
+    }
+    rooms.switchEpisode.mockResolvedValue(update)
+    const client = createSocket()
+    client.data.user = user
+    client.data.sessionToken = 'session-token'
+    client.data.roomId = 'r1'
+
+    const result = await gateway.onEpisode(client as unknown as GatewaySocket, {
+      episodeId: 'e2',
+      version: 1,
+    })
+
+    expect(validateSession).toHaveBeenCalledWith('session-token')
+    expect(rooms.switchEpisode).toHaveBeenCalledWith('r1', 'u1', {
+      episodeId: 'e2',
+      version: 1,
+    })
+    expect(to).toHaveBeenCalledWith('r1')
+    expect(emit).toHaveBeenCalledWith('room:episode', update)
+    expect(result).toEqual(update)
+  })
+
+  it('rejects room:episode without a joined room', async () => {
+    const rooms = createRoomsMock()
+    const validateSession = vi.fn().mockResolvedValue(user)
+    const gateway = createGateway(rooms, validateSession)
+    const client = createSocket()
+    client.data.user = user
+    client.data.sessionToken = 'session-token'
+
+    const result = await gateway.onEpisode(client as unknown as GatewaySocket, {
+      episodeId: 'e2',
+      version: 1,
+    })
+
+    expect(result).toBeUndefined()
+    expect(rooms.switchEpisode).not.toHaveBeenCalled()
+    expect(client.emit).toHaveBeenCalledWith(
+      'room:error',
+      expect.objectContaining({ code: 'NOT_IN_ROOM' }),
+    )
+  })
+
+  it('rejects invalid room:episode payloads before switching', async () => {
+    const rooms = createRoomsMock()
+    const validateSession = vi.fn().mockResolvedValue(user)
+    const gateway = createGateway(rooms, validateSession)
+    const client = createSocket()
+    client.data.user = user
+    client.data.sessionToken = 'session-token'
+    client.data.roomId = 'r1'
+
+    const result = await gateway.onEpisode(client as unknown as GatewaySocket, {
+      episodeId: 'e2',
+    })
+
+    expect(result).toBeUndefined()
+    expect(rooms.switchEpisode).not.toHaveBeenCalled()
+    expect(client.emit).toHaveBeenCalledWith(
+      'room:error',
+      expect.objectContaining({ code: 'BAD_PAYLOAD' }),
+    )
+  })
+
+  it('rejects room:episode after the session is invalidated', async () => {
+    const rooms = createRoomsMock()
+    const validateSession = vi.fn().mockResolvedValueOnce(user).mockResolvedValueOnce(null)
+    const gateway = createGateway(rooms, validateSession)
+    const client = createSocket('eb_session=revoked-token')
+
+    await gateway.handleConnection(client as unknown as GatewaySocket)
+    const result = await gateway.onEpisode(client as unknown as GatewaySocket, {
+      episodeId: 'e2',
+      version: 1,
+    })
+
+    expect(result).toBeUndefined()
+    expect(rooms.switchEpisode).not.toHaveBeenCalled()
+    expect(client.emit).toHaveBeenCalledWith(
+      'room:error',
+      expect.objectContaining({ code: 'UNAUTHORIZED' }),
+    )
+    expect(client.disconnect).toHaveBeenCalledWith(true)
+  })
+
+  it('maps episode switch permission and version conflicts to room:error', async () => {
+    const rooms = createRoomsMock()
+    const validateSession = vi.fn().mockResolvedValue(user)
+    const gateway = createGateway(rooms, validateSession)
+    const { server, emit } = createServer()
+    gateway.server = server
+    const client = createSocket()
+    client.data.user = user
+    client.data.sessionToken = 'session-token'
+    client.data.roomId = 'r1'
+
+    rooms.switchEpisode.mockRejectedValueOnce(
+      new ForbiddenException('Only the host or co-host can switch episodes'),
+    )
+    await gateway.onEpisode(client as unknown as GatewaySocket, { episodeId: 'e2', version: 1 })
+    expect(client.emit).toHaveBeenCalledWith(
+      'room:error',
+      expect.objectContaining({ code: 'FORBIDDEN' }),
+    )
+
+    rooms.switchEpisode.mockRejectedValueOnce(new ConflictException('Room state version mismatch'))
+    await gateway.onEpisode(client as unknown as GatewaySocket, { episodeId: 'e2', version: 1 })
+    expect(client.emit).toHaveBeenCalledWith(
+      'room:error',
+      expect.objectContaining({ code: 'CONFLICT' }),
+    )
+    expect(emit).not.toHaveBeenCalledWith('room:episode', expect.anything())
   })
 
   it('rejects chat over 200 characters before persisting', async () => {

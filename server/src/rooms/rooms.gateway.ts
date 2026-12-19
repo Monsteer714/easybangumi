@@ -16,6 +16,7 @@ import { env } from '../common/env'
 import {
   RoomChatEventSchema,
   RoomControlEventSchema,
+  RoomEpisodeEventSchema,
   RoomJoinEventSchema,
   RoomLeaveEventSchema,
   RoomPingEventSchema,
@@ -193,6 +194,23 @@ export class RoomsGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
 
       this.server.to(roomId).emit('room:state', message)
       return message
+    })
+  }
+
+  @SubscribeMessage('room:episode')
+  async onEpisode(client: RoomSocket, payload: unknown): Promise<unknown> {
+    return this.handleEvent(client, async () => {
+      const user = await this.requireFreshUser(client)
+      const roomId = client.data.roomId
+      if (!roomId) {
+        throw new WsException({ code: 'NOT_IN_ROOM', message: 'Join a room first' })
+      }
+
+      const input = this.parsePayload(RoomEpisodeEventSchema, payload)
+      const update = await this.rooms.switchEpisode(roomId, user.id, input)
+
+      this.server.to(roomId).emit('room:episode', update)
+      return update
     })
   }
 

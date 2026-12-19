@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../prisma/prisma.service'
-import type { UpdateRoomStateInput } from './dto'
+import type { RoomEpisodeEventInput, UpdateRoomStateInput } from './dto'
 import { RoomsService } from './rooms.service'
 
 const now = new Date('2026-01-01T00:00:00.000Z')
@@ -69,6 +69,7 @@ function makeRoom(
     playing?: boolean
     version?: number
     durationSec?: number | null
+    episode?: ReturnType<typeof makeEpisode>
     members?: ReturnType<typeof makeMember>[]
   } = {},
 ) {
@@ -86,9 +87,11 @@ function makeRoom(
     createdAt: now,
     updatedAt: now,
     host: makeUser(hostId),
-    episode: makeEpisode({
-      durationSec: options.durationSec === undefined ? 1440 : options.durationSec,
-    }),
+    episode:
+      options.episode ??
+      makeEpisode({
+        durationSec: options.durationSec === undefined ? 1440 : options.durationSec,
+      }),
     members: options.members ?? [makeMember(hostId)],
   }
 }
@@ -497,6 +500,171 @@ describe('RoomsService', () => {
       ).rejects.toBeInstanceOf(BadRequestException)
       expect(prisma.room.findFirst).not.toHaveBeenCalled()
       expect(prisma.room.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('switchEpisode', () => {
+    it('switches to a same-anime episode, resets time, and preserves playing', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      const room = makeRoom({ currentTime: 300, playing: true, version: 2 })
+      const target = makeEpisode({ id: 'e2', number: 2, title: '第二话' })
+      prisma.room.findFirst.mockResolvedValue(room)
+      prisma.episode.findUnique.mockResolvedValue(target)
+      prisma.room.updateMany.mockResolvedValue({ count: 1 })
+      prisma.room.findUnique.mockResolvedValue({
+        ...room,
+        episodeId: 'e2',
+        episode: target,
+        currentTime: 0,
+        playing: true,
+        version: 3,
+      })
+
+      const update = await service.switchEpisode('r1', 'u1', { episodeId: 'e2', version: 2 })
+
+      expect(prisma.episode.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'e2' } }),
+      )
+      expect(prisma.room.updateMany).toHaveBeenCalledWith({
+        where: { id: 'r1', version: 2, status: 'OPEN' },
+        data: { episodeId: 'e2', currentTime: 0, version: { increment: 1 } },
+      })
+      expect(update.room.episode).toEqual(target)
+      expect(update.state).toEqual(
+        expect.objectContaining({
+          episodeId: 'e2',
+          currentTime: 0,
+          playing: true,
+          version: 3,
+          status: 'playing',
+        }),
+      )
+      expect(typeof update.serverNow).toBe('number')
+    })
+
+    it('lets co-hosts switch while keeping a paused room paused', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      const room = makeRoom({
+        playing: false,
+        version: 4,
+        members: [makeMember('u1', 'HOST'), makeMember('u2', 'CO_HOST', 'Co-host')],
+      })
+      const target = makeEpisode({ id: 'e2', number: 2 })
+      prisma.room.findFirst.mockResolvedValue(room)
+      prisma.episode.findUnique.mockResolvedValue(target)
+      prisma.room.updateMany.mockResolvedValue({ count: 1 })
+      prisma.room.findUnique.mockResolvedValue({
+        ...room,
+        episodeId: 'e2',
+        episode: target,
+        currentTime: 0,
+        playing: false,
+        version: 5,
+      })
+
+      const update = await service.switchEpisode('r1', 'u2', { episodeId: 'e2', version: 4 })
+
+      expect(update.state).toEqual(
+        expect.objectContaining({ currentTime: 0, playing: false, version: 5, status: 'paused' }),
+      )
+    })
+
+    it('rejects guests before reading the target episode', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      prisma.room.findFirst.mockResolvedValue(
+        makeRoom({ members: [makeMember('u1', 'HOST'), makeMember('u2', 'GUEST')] }),
+      )
+
+      await expect(
+        service.switchEpisode('r1', 'u2', { episodeId: 'e2', version: 0 }),
+      ).rejects.toBeInstanceOf(ForbiddenException)
+      expect(prisma.episode.findUnique).not.toHaveBeenCalled()
+      expect(prisma.room.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('rejects switching in a closed room', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      prisma.room.findFirst.mockResolvedValue(makeRoom({ status: 'CLOSED' }))
+
+      await expect(
+        service.switchEpisode('r1', 'u1', { episodeId: 'e2', version: 0 }),
+      ).rejects.toBeInstanceOf(ConflictException)
+      expect(prisma.episode.findUnique).not.toHaveBeenCalled()
+      expect(prisma.room.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('rejects a missing target episode', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      prisma.room.findFirst.mockResolvedValue(makeRoom())
+      prisma.episode.findUnique.mockResolvedValue(null)
+
+      await expect(
+        service.switchEpisode('r1', 'u1', { episodeId: 'missing', version: 0 }),
+      ).rejects.toBeInstanceOf(NotFoundException)
+      expect(prisma.room.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('rejects a target episode from another anime', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      prisma.room.findFirst.mockResolvedValue(makeRoom())
+      prisma.episode.findUnique.mockResolvedValue({
+        ...makeEpisode({ id: 'e2', number: 1 }),
+        anime: { ...makeAnime(), id: 'a2', slug: 'other-anime' },
+      })
+
+      await expect(
+        service.switchEpisode('r1', 'u1', { episodeId: 'e2', version: 0 }),
+      ).rejects.toBeInstanceOf(BadRequestException)
+      expect(prisma.room.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('rejects stale versions through the conditional update', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      prisma.room.findFirst.mockResolvedValue(makeRoom({ version: 4 }))
+      prisma.episode.findUnique.mockResolvedValue(makeEpisode({ id: 'e2', number: 2 }))
+      prisma.room.updateMany.mockResolvedValue({ count: 0 })
+
+      await expect(
+        service.switchEpisode('r1', 'u1', { episodeId: 'e2', version: 3 }),
+      ).rejects.toBeInstanceOf(ConflictException)
+      expect(prisma.room.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'r1', version: 3, status: 'OPEN' } }),
+      )
+      expect(prisma.room.findUnique).not.toHaveBeenCalled()
+    })
+
+    it('rejects invalid versions before reading the room', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+
+      await expect(
+        service.switchEpisode('r1', 'u1', {
+          episodeId: 'e2',
+          version: -1,
+        } as RoomEpisodeEventInput),
+      ).rejects.toBeInstanceOf(BadRequestException)
+      expect(prisma.room.findFirst).not.toHaveBeenCalled()
+      expect(prisma.room.updateMany).not.toHaveBeenCalled()
+    })
+
+    it('throws not found if the updated room disappears before reload', async () => {
+      const prisma = createPrismaMock()
+      const service = createService(prisma)
+      prisma.room.findFirst.mockResolvedValue(makeRoom())
+      prisma.episode.findUnique.mockResolvedValue(makeEpisode({ id: 'e2', number: 2 }))
+      prisma.room.updateMany.mockResolvedValue({ count: 1 })
+      prisma.room.findUnique.mockResolvedValue(null)
+
+      await expect(
+        service.switchEpisode('r1', 'u1', { episodeId: 'e2', version: 0 }),
+      ).rejects.toBeInstanceOf(NotFoundException)
     })
   })
 

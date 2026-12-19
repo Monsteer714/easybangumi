@@ -39,6 +39,13 @@ export const RoomLeaveEventSchema = z
 
 export const RoomControlEventSchema = UpdateRoomStateSchema
 
+export const RoomEpisodeEventSchema = z.object({
+  episodeId: z.string().trim().min(1).max(64),
+  version: z.number().int().nonnegative(),
+})
+
+export type RoomEpisodeEventInput = z.infer<typeof RoomEpisodeEventSchema>
+
 export const RoomChatEventSchema = z.object({
   text: z.string().trim().min(1).max(200),
 })

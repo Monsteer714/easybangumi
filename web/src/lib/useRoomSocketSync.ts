@@ -5,6 +5,8 @@ import { listRoomMessages, sendRoomMessage } from '../api/rooms'
 import type {
   ApiRoomChatEvent,
   ApiRoomControlInput,
+  ApiRoomEpisodeEvent,
+  ApiRoomEpisodeInput,
   ApiRoomErrorEvent,
   ApiRoomMember,
   ApiRoomMessage,
@@ -13,6 +15,7 @@ import type {
   ApiRoomSnapshot,
   ApiRoomState,
   ApiRoomStateEvent,
+  ApiRoomSummary,
 } from '../api/types'
 import type { VideoPlayerHandle } from '../components/player/VideoPlayer'
 import type { ChatMessage } from '../types'
@@ -61,10 +64,13 @@ export interface RoomSocketSync {
   members: ApiRoomMember[]
   messages: ChatMessage[]
   error: string | null
+  room: ApiRoomSummary | null
+  state: ApiRoomState | null
   isApplying: () => boolean
   notifyPlay: () => void
   notifyPause: () => void
   notifySeek: (time: number) => void
+  switchEpisode: (episodeId: string) => boolean
   sendChat: (text: string) => boolean
 }
 
@@ -97,6 +103,12 @@ export function useRoomSocketSync({
 }: UseRoomSocketSyncOptions): RoomSocketSync {
   const [session, setSession] = useState<RoomSessionState>(() => createSessionState(roomId, userId))
   const [latency, setLatency] = useState(0)
+  const [latest, setLatest] = useState<{
+    roomId: string
+    userId: string
+    room: ApiRoomSummary
+    state: ApiRoomState
+  } | null>(null)
 
   const updateSession = (updater: (current: RoomSessionState) => RoomSessionState) => {
     setSession((previous) => {
@@ -254,6 +266,21 @@ export function useRoomSocketSync({
     flushControl()
   }
 
+  const handleEpisode = (event: ApiRoomEpisodeEvent) => {
+    stateRef.current = event.state
+    versionRef.current = event.state.version
+    inFlightRef.current = false
+    pendingControlRef.current = null
+    if (controlTimerRef.current) {
+      window.clearTimeout(controlTimerRef.current)
+      controlTimerRef.current = null
+    }
+    setRoleFromState(event.state, membersRef.current)
+    setLatest({ roomId, userId, room: event.room, state: event.state })
+    // The old player is about to unmount while the new episode's source loads.
+    applyGuard()
+  }
+
   const handlePresence = (event: ApiRoomPresenceEvent) => {
     membersRef.current = event.members
     setMembers(event.members)
@@ -330,14 +357,18 @@ export function useRoomSocketSync({
 
       socket.on('room:snapshot', (snapshot: ApiRoomSnapshot) => {
         if (disposed) return
+        const previousEpisodeId = stateRef.current?.episodeId
         stateRef.current = snapshot.state
         versionRef.current = snapshot.state.version
         membersRef.current = snapshot.members
         setMembers(snapshot.members)
         setRoleFromState(snapshot.state, snapshot.members)
+        setLatest({ roomId, userId, room: snapshot.room, state: snapshot.state })
         setError(null)
         rejoinAttemptsRef.current = 0
-        applyState(snapshot.state, snapshot.serverNow, true)
+        if (previousEpisodeId === undefined || previousEpisodeId === snapshot.state.episodeId) {
+          applyState(snapshot.state, snapshot.serverNow, true)
+        }
         historyAbort?.abort()
         historyAbort = new AbortController()
         void loadMessages(historyAbort.signal)
@@ -346,6 +377,11 @@ export function useRoomSocketSync({
       socket.on('room:state', (event: ApiRoomStateEvent) => {
         if (disposed) return
         handleState(event)
+      })
+
+      socket.on('room:episode', (event: ApiRoomEpisodeEvent) => {
+        if (disposed) return
+        handleEpisode(event)
       })
 
       socket.on('room:presence', (event: ApiRoomPresenceEvent) => {
@@ -425,6 +461,8 @@ export function useRoomSocketSync({
     session.roomId === roomId && session.userId === userId
       ? session
       : createSessionState(roomId, userId)
+  const currentLatest =
+    latest && latest.roomId === roomId && latest.userId === userId ? latest : null
 
   return {
     role: currentSession.role,
@@ -433,6 +471,8 @@ export function useRoomSocketSync({
     members: currentSession.members,
     messages: currentSession.messages,
     error: currentSession.error,
+    room: currentLatest?.room ?? null,
+    state: currentLatest?.state ?? null,
     isApplying: () => applyingRef.current,
     notifyPlay: () => {
       const player = playerRef.current
@@ -443,6 +483,19 @@ export function useRoomSocketSync({
       sendControl('pause', player?.getTime() ?? 0)
     },
     notifySeek: (time: number) => sendControl('seek', time),
+    switchEpisode: (episodeId: string) => {
+      if (!canControlRef.current) {
+        applyLatest(true)
+        return false
+      }
+      const socket = socketRef.current
+      if (!socket?.connected) return false
+      socket.emit('room:episode', {
+        episodeId,
+        version: versionRef.current,
+      } satisfies ApiRoomEpisodeInput)
+      return true
+    },
     sendChat: (text: string) => {
       const body = text.trim()
       if (!body || body.length > 200) return false

@@ -253,28 +253,7 @@
   }
 }
 
-/* Room page mirrors Bilibili live room width: player capped at 1320px + chat. */
-
-.room-page {
-  max-width: 1841px;
-}
-
-.room-stage {
-  grid-template-columns: minmax(0, 1fr) 350px;
-  gap: 30px;
-}
-
-@media (min-width: 1920px) {
-  .room-stage {
-    grid-template-columns: minmax(0, 1fr) 411px;
-  }
-}
-
 @media (max-width: 1099px) {
-  .room-stage {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .room-info-grid {
     grid-template-columns: 1fr;
   }

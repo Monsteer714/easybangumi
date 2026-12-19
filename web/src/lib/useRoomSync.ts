@@ -10,7 +10,14 @@ type SyncMessage =
   | { type: 'welcome'; sender: string }
   | { type: 'state'; sender: string; time: number; paused: boolean; at: number }
   | { type: 'control'; sender: string; action: 'play' | 'pause' | 'seek'; time: number }
+  | { type: 'episode'; sender: string; episode: number; time: number; playing: boolean }
   | { type: 'chat'; sender: string; message: ChatMessage }
+
+export interface RemoteEpisodeEvent {
+  episode: number
+  time: number
+  playing: boolean
+}
 
 interface HostLock {
   id: string
@@ -27,6 +34,7 @@ export function useRoomSync(
   roomId: string,
   playerRef: RefObject<VideoPlayerHandle | null>,
   seedMessages: ChatMessage[] = initialChat,
+  onRemoteEpisode?: (event: RemoteEpisodeEvent) => void,
 ) {
   const [role, setRole] = useState<Role>('connecting')
   const [latency, setLatency] = useState(48)
@@ -36,6 +44,11 @@ export function useRoomSync(
   const channelRef = useRef<BroadcastChannel | null>(null)
   const applyingRef = useRef(false)
   const guardTimerRef = useRef<number | null>(null)
+  const onRemoteEpisodeRef = useRef(onRemoteEpisode)
+
+  useEffect(() => {
+    onRemoteEpisodeRef.current = onRemoteEpisode
+  }, [onRemoteEpisode])
 
   useEffect(() => {
     let active = true
@@ -118,6 +131,19 @@ export function useRoomSync(
       if (data.type === 'hello' && roleRef.current === 'host') {
         channel?.postMessage({ type: 'welcome', sender: clientId } satisfies SyncMessage)
         broadcastState()
+        return
+      }
+
+      if (data.type === 'episode') {
+        applyRemote(
+          () =>
+            onRemoteEpisodeRef.current?.({
+              episode: data.episode,
+              time: data.time,
+              playing: data.playing,
+            }),
+          600,
+        )
         return
       }
 
@@ -216,6 +242,10 @@ export function useRoomSync(
     post({ type: 'control', sender: clientId, action: 'seek', time })
   }
 
+  const notifyEpisode = (episode: number, playing: boolean) => {
+    post({ type: 'episode', sender: clientId, episode, time: 0, playing })
+  }
+
   const sendChat = (text: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -239,6 +269,7 @@ export function useRoomSync(
     notifyPlay,
     notifyPause,
     notifySeek,
+    notifyEpisode,
     isApplying: () => applyingRef.current,
   }
 }

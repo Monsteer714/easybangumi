@@ -248,6 +248,17 @@ Implemented:
   heartbeats every 2.2 seconds, hard-seeks guests past 0.8 seconds of drift, and
   merges chat/presence. Guests are locked out of play/pause/seek/speed but keep
   volume, subtitles, PiP, and fullscreen.
+- Host/co-host episode switching uses Socket.IO `room:episode { episodeId, version }`;
+  the server validates the open room, host/co-host role, and same-anime target,
+  resets `currentTime` to 0 while preserving `playing`, increments `version`, and
+  broadcasts `room:episode { room, state, serverNow }` to all members. Guests get
+  the toast `只有房主或联合主持可以切换集数`; version conflicts reuse rejoin/snapshot
+  refresh. Every same-anime episode in the room episode list is clickable (unaired
+  or unavailable targets show the existing waiting/error gate); switching keeps
+  `/rooms/:id`, room name, membership, and chat intact, refetches
+  `/api/playback/episodes/:id`, and preserves playing/paused state. Socket.IO
+  payloads stay hand-written outside OpenAPI. Demo mode mirrors switching through
+  BroadcastChannel and local episode persistence.
 - `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, `/api/admin/stats`, and
   `/api/admin/rss/items` when an admin is signed in; tasks poll every 10 seconds.
   Create magnet, start/pause/resume, retry, delete, confirm match, RSS sync, feed
@@ -295,9 +306,10 @@ Remaining:
 
 1. Generate trickplay thumbnails; subtitle tracks and the player menu are
    implemented, but ASS positioning/effects and bitmap subtitles are not.
-2. Verify room sync across real devices and add host transfer/co-host UI;
-   multi-tab Chromium verification currently covers play, pause, seek, late join,
-   chat, guest lock, and presence.
+2. Verify room sync and episode switching across real devices and API rooms, and
+   add host transfer/co-host UI; multi-tab Chromium verification currently covers
+   Demo play, pause, seek, episode switching, late join, chat, guest lock, and
+   presence; live API room episode switching remains unverified.
 3. Add per-anime group/resolution preferences and batch torrent splitting.
 4. Let an operator pick a different anime for a low-confidence task; confirm
    currently uses the task's tentative `animeId`/`matchedEpisode`.

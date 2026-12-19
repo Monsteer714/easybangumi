@@ -106,6 +106,17 @@ export interface ApiRoomStateEvent {
   serverNow: number
 }
 
+export interface ApiRoomEpisodeEvent {
+  room: ApiRoomSummary
+  state: ApiRoomState
+  serverNow: number
+}
+
+export interface ApiRoomEpisodeInput {
+  episodeId: string
+  version: number
+}
+
 export interface ApiRoomPresenceEvent {
   roomId: string
   members: ApiRoomMember[]

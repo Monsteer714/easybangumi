@@ -46,6 +46,7 @@ interface VideoPlayerProps {
   poster: string
   title: string
   startTime?: number
+  autoPlay?: boolean
   danmaku?: DanmakuItem[]
   danmakuEnabled?: boolean
   onToggleDanmaku?: () => void
@@ -78,6 +79,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     poster,
     title,
     startTime = 0,
+    autoPlay = false,
     danmaku = [],
     danmakuEnabled = true,
     onToggleDanmaku,
@@ -103,6 +105,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const wrapRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const seededRef = useRef(false)
+  const autoPlayPendingRef = useRef(false)
+  const autoPlayRef = useRef(autoPlay)
+  autoPlayRef.current = autoPlay
   const lastEmitRef = useRef(0)
   const hoverRef = useRef(false)
   const lastActivityRef = useRef(0)
@@ -164,6 +169,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     let cancelled = false
     let hls: Hls | null = null
     seededRef.current = false
+    autoPlayPendingRef.current = autoPlayRef.current
     setStarted(false)
     setEnded(false)
     setError(false)
@@ -245,6 +251,10 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         seededRef.current = true
         video.currentTime = clamp(startTime, 0, Math.max(0, video.duration - 3))
         setCurrent(video.currentTime)
+      }
+      if (autoPlayPendingRef.current) {
+        autoPlayPendingRef.current = false
+        if (video.paused) void video.play().catch(() => undefined)
       }
     }
     const onPlayEvent = () => {

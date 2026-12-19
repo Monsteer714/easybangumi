@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { ForwardedRef } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoomPage } from './RoomPage'
+import type { RemoteEpisodeEvent } from '../lib/useRoomSync'
 import { makeAnime, makeEpisode } from '../test/factories'
 
 const catalog = vi.hoisted(() => ({
@@ -15,6 +17,7 @@ const library = vi.hoisted(() => ({
 const toast = vi.hoisted(() => ({ toast: vi.fn() }))
 
 const roomSync = vi.hoisted(() => ({
+  role: 'host' as 'host' | 'guest' | 'solo' | 'connecting',
   messages: [] as Array<{
     id: string
     author: string
@@ -23,7 +26,21 @@ const roomSync = vi.hoisted(() => ({
     time: number
     self?: boolean
   }>,
+  onRemoteEpisode: null as ((event: RemoteEpisodeEvent) => void) | null,
+  notifyEpisode: vi.fn(),
+  notifyPlay: vi.fn(),
+  notifyPause: vi.fn(),
+  notifySeek: vi.fn(),
   sendChat: vi.fn(),
+}))
+
+const playerControl = vi.hoisted(() => ({
+  paused: false,
+  props: null as Record<string, unknown> | null,
+  play: vi.fn(),
+  pause: vi.fn(),
+  seek: vi.fn(),
+  getTime: vi.fn(() => 42),
 }))
 
 vi.mock('../lib/runtime', () => ({ DEMO_MODE: true }))
@@ -41,21 +58,49 @@ vi.mock('../context/ToastContext', () => ({
 }))
 
 vi.mock('../lib/useRoomSync', () => ({
-  useRoomSync: () => ({
-    role: 'host',
-    latency: 24,
-    messages: roomSync.messages,
-    isApplying: () => false,
-    notifyPlay: vi.fn(),
-    notifyPause: vi.fn(),
-    notifySeek: vi.fn(),
-    sendChat: roomSync.sendChat,
-  }),
+  useRoomSync: (
+    _roomId: string,
+    _playerRef: unknown,
+    _seedMessages: unknown,
+    onRemoteEpisode?: (event: RemoteEpisodeEvent) => void,
+  ) => {
+    roomSync.onRemoteEpisode = onRemoteEpisode ?? null
+    return {
+      role: roomSync.role,
+      latency: 24,
+      messages: roomSync.messages,
+      isApplying: () => false,
+      notifyPlay: roomSync.notifyPlay,
+      notifyPause: roomSync.notifyPause,
+      notifySeek: roomSync.notifySeek,
+      notifyEpisode: roomSync.notifyEpisode,
+      sendChat: roomSync.sendChat,
+    }
+  },
 }))
 
-vi.mock('../components/player/VideoPlayer', () => ({
-  VideoPlayer: () => <div className="player" data-testid="room-video-player" />,
-}))
+vi.mock('../components/player/VideoPlayer', async () => {
+  const React = await import('react')
+  return {
+    VideoPlayer: React.forwardRef<unknown, Record<string, unknown>>(function MockVideoPlayer(
+      props: Record<string, unknown>,
+      ref: ForwardedRef<unknown>,
+    ) {
+      playerControl.props = props
+      React.useImperativeHandle(ref, () => ({
+        play: () => playerControl.play(),
+        pause: () => playerControl.pause(),
+        seek: (time: number) => playerControl.seek(time),
+        getTime: () => playerControl.getTime(),
+        isPaused: () => playerControl.paused,
+      }))
+      return React.createElement('div', {
+        className: 'player',
+        'data-testid': 'room-video-player',
+      })
+    }),
+  }
+})
 
 function renderRoom() {
   return render(
@@ -65,6 +110,10 @@ function renderRoom() {
       </Routes>
     </MemoryRouter>,
   )
+}
+
+function clickEpisode(label: RegExp) {
+  fireEvent.click(screen.getByRole('button', { name: label }))
 }
 
 beforeEach(() => {
@@ -83,6 +132,8 @@ beforeEach(() => {
   ]
   library.saveProgress.mockReset()
   toast.toast.mockReset()
+  roomSync.role = 'host'
+  roomSync.onRemoteEpisode = null
   roomSync.messages = [
     {
       id: 'system-1',
@@ -107,8 +158,19 @@ beforeEach(() => {
       time: Date.now(),
     },
   ]
+  roomSync.notifyEpisode.mockReset()
+  roomSync.notifyPlay.mockReset()
+  roomSync.notifyPause.mockReset()
+  roomSync.notifySeek.mockReset()
   roomSync.sendChat.mockReset()
   roomSync.sendChat.mockReturnValue(true)
+  playerControl.paused = false
+  playerControl.props = null
+  playerControl.play.mockReset()
+  playerControl.pause.mockReset()
+  playerControl.seek.mockReset()
+  playerControl.getTime.mockReset().mockReturnValue(42)
+  window.localStorage.clear()
 })
 
 describe('RoomPage demo layout', () => {
@@ -131,7 +193,8 @@ describe('RoomPage demo layout', () => {
     expect(aside?.querySelector('.watch-eps__head')).toHaveTextContent('12 / 12 话')
     expect(aside?.querySelector('.watch-ep.is-active')).toHaveTextContent('启程之章')
     expect(aside?.querySelector('.watch-ep.is-locked')).toHaveTextContent('未播出')
-    expect(aside?.querySelector('a.watch-ep')).toHaveAttribute('href', '/watch/frieren/11')
+    expect(aside?.querySelector('button.watch-ep')).toHaveTextContent('前夜')
+    expect(aside?.querySelector('a.watch-ep')).not.toBeInTheDocument()
     expect(aside?.querySelectorAll('.chat-message')).toHaveLength(3)
     expect(aside?.querySelector('.chat-message.is-system')).toHaveTextContent('欢迎来到放映室')
     expect(aside?.querySelector('.chat-message.is-self')).toHaveTextContent('这一集好看')
@@ -153,5 +216,110 @@ describe('RoomPage demo layout', () => {
 
     expect(roomSync.sendChat).toHaveBeenCalledWith('一起看')
     expect(input).toHaveValue('')
+  })
+})
+
+describe('RoomPage demo episode switching', () => {
+  it('lets the host switch episodes without leaving the room or resetting chat', () => {
+    renderRoom()
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('芙莉莲 · 深夜补番会')
+    expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 12 话')
+
+    clickEpisode(/前夜/)
+
+    expect(roomSync.notifyEpisode).toHaveBeenCalledWith(11, true)
+    expect(playerControl.seek).toHaveBeenCalledWith(0)
+    expect(playerControl.play).toHaveBeenCalled()
+    expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('前夜')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('芙莉莲 · 深夜补番会')
+    expect(document.querySelector('.room-title-row__main p')).toHaveTextContent('第 11 话')
+    expect(document.querySelector('.room-topbar__link')).toHaveAttribute(
+      'href',
+      '/watch/frieren/11',
+    )
+    expect(document.querySelector('.room-chat__pinned')).toHaveTextContent('第 11 话')
+    expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 11 话')
+    expect(playerControl.props?.startTime).toBe(0)
+    expect(document.querySelectorAll('.chat-message')).toHaveLength(3)
+    expect(document.querySelector('.chat-message.is-system')).toHaveTextContent('欢迎来到放映室')
+    expect(window.localStorage.getItem('fanyu.room.episode.frieren-night')).toBe('11')
+  })
+
+  it('denies episode switching to guests with a toast', () => {
+    roomSync.role = 'guest'
+    renderRoom()
+
+    clickEpisode(/前夜/)
+
+    expect(toast.toast).toHaveBeenCalledWith('只有房主或联合主持可以切换集数', 'info')
+    expect(roomSync.notifyEpisode).not.toHaveBeenCalled()
+    expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('启程之章')
+    expect(playerControl.seek).not.toHaveBeenCalled()
+  })
+
+  it('shows the waiting gate for an unaired episode and keeps playing intent when returning', () => {
+    renderRoom()
+
+    clickEpisode(/未播出/)
+
+    expect(roomSync.notifyEpisode).toHaveBeenCalledWith(13, true)
+    expect(screen.queryByTestId('room-video-player')).not.toBeInTheDocument()
+    expect(screen.getByText('这一集尚未播出')).toBeInTheDocument()
+    expect(document.querySelector('.watch-ep.is-active.is-locked')).toHaveTextContent('未播出')
+    expect(document.querySelector('.room-chat__pinned')).toHaveTextContent('第 13 话')
+    expect(document.querySelector('.room-title-row__main p')).toHaveTextContent('第 13 话')
+
+    clickEpisode(/前夜/)
+
+    expect(roomSync.notifyEpisode).toHaveBeenLastCalledWith(11, true)
+    expect(screen.getByTestId('room-video-player')).toBeInTheDocument()
+    expect(playerControl.props?.autoPlay).toBe(true)
+    expect(playerControl.props?.startTime).toBe(0)
+    expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('前夜')
+  })
+
+  it('restores a persisted episode after refresh', () => {
+    window.localStorage.setItem('fanyu.room.episode.frieren-night', '11')
+    renderRoom()
+
+    expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('前夜')
+    expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 11 话')
+  })
+
+  it('forwards demo player events and progress to sync and library', () => {
+    renderRoom()
+    const props = playerControl.props
+    if (!props) throw new Error('player props not captured')
+    const onPlay = props.onPlay as () => void
+    const onPause = props.onPause as () => void
+    const onSeeked = props.onSeeked as (time: number) => void
+    const onProgress = props.onProgress as (seconds: number, duration: number) => void
+
+    act(() => onPlay())
+    act(() => onSeeked(12))
+    act(() => onPause())
+    act(() => onProgress(30, 1440))
+
+    expect(roomSync.notifyPlay).toHaveBeenCalled()
+    expect(roomSync.notifySeek).toHaveBeenCalledWith(12)
+    expect(roomSync.notifyPause).toHaveBeenCalled()
+    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 12, 30, 1440)
+  })
+
+  it('applies a remote episode event without rebroadcasting', () => {
+    renderRoom()
+    const onRemoteEpisode = roomSync.onRemoteEpisode
+    if (!onRemoteEpisode) throw new Error('remote episode handler not captured')
+
+    act(() => onRemoteEpisode({ episode: 11, time: 0, playing: false }))
+
+    expect(roomSync.notifyEpisode).not.toHaveBeenCalled()
+    expect(playerControl.seek).toHaveBeenCalledWith(0)
+    expect(playerControl.pause).toHaveBeenCalled()
+    expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('前夜')
+    expect(document.querySelector('.room-chat__pinned')).toHaveTextContent('第 11 话')
+    expect(document.querySelector('.room-title-row__main p')).toHaveTextContent('第 11 话')
+    expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 11 话')
   })
 })

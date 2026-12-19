@@ -203,6 +203,26 @@ describe('useRoomSocketSync episode events', () => {
     unmount()
   })
 
+  it('marks the room offline when the socket client cannot load', async () => {
+    socketClient.io.mockImplementationOnce(() => {
+      throw new Error('socket client unavailable')
+    })
+    const playerRef = makePlayerRef()
+    const { result, unmount } = renderHook(() =>
+      useRoomSocketSync({ roomId: 'r1', userId: 'u1', playerRef }),
+    )
+
+    await waitFor(() => expect(result.current.role).toBe('offline'))
+    expect(result.current.connected).toBe(false)
+    expect(result.current.error).toBe('房间连接失败')
+    let switched = true
+    act(() => {
+      switched = result.current.switchEpisode('e2')
+    })
+    expect(switched).toBe(false)
+    unmount()
+  })
+
   it('rejects episode switching for guests', async () => {
     const socket = createSocket()
     socketClient.io.mockReturnValue(socket)

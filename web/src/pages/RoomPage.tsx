@@ -882,7 +882,8 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const anime = room.episode.anime
   const episode = room.episode
   const members = sync.members.length > 0 ? sync.members : snapshot.members
-  const canControl = sync.role === 'host' || sync.role === 'co-host'
+  const currentMember = members.find((member) => member.userId === user.id)
+  const canControl = room.hostId === user.id || currentMember?.role === 'CO_HOST'
   const playback = playbackFetch?.episodeId === episode.id ? playbackFetch.playback : null
   const playbackError = playbackFetch?.episodeId === episode.id ? playbackFetch.error : null
   const playbackStartTime = latestState?.episodeId === episode.id ? latestState.currentTime : 0

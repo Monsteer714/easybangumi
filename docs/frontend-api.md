@@ -257,8 +257,13 @@ Implemented:
   or unavailable targets show the existing waiting/error gate); switching keeps
   `/rooms/:id`, room name, membership, and chat intact, refetches
   `/api/playback/episodes/:id`, and preserves playing/paused state. Socket.IO
-  payloads stay hand-written outside OpenAPI. Demo mode mirrors switching through
-  BroadcastChannel and local episode persistence.
+  payloads stay hand-written outside OpenAPI. Room controller permission is
+  derived from the REST snapshot (`room.hostId === user.id` or member role
+  `CO_HOST`) so the host is not misclassified as a guest while Socket.IO is
+  still connecting; Socket.IO load/connection failures surface as a connection
+  error instead of a guest denial. Demo mode mirrors switching through
+  BroadcastChannel and local episode persistence, and releases the host lock on
+  `pagehide`.
 - `/manage` uses `/api/admin/tasks`, `/api/admin/feeds`, `/api/admin/stats`, and
   `/api/admin/rss/items` when an admin is signed in; tasks poll every 10 seconds.
   Create magnet, start/pause/resume, retry, delete, confirm match, RSS sync, feed

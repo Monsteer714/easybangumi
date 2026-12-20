@@ -1,18 +1,18 @@
 <!--
-PR 标题必须是 Conventional Commit，例如：
+The PR title must be a Conventional Commit, for example:
 feat(player): add hold-to-boost 2x playback
 
-本仓库使用 Squash and merge，PR 标题会成为合并后的提交标题。
-请删除未使用的章节，不要粘贴完整日志或生成文件列表。
+This repository uses Squash and merge, so the PR title becomes the merged commit title.
+Delete sections that do not apply, and do not paste full logs or generated file lists.
 -->
 
 ## Summary
 
-<!-- 改了什么，为什么改。 -->
+<!-- What changed and why. -->
 
 ## Related
 
-<!-- 相关 issue、设计说明或文档链接；没有可删除本节。 -->
+<!-- Related issues, design docs, or documentation links; delete this section if none. -->
 
 ## Scope
 
@@ -28,33 +28,33 @@ feat(player): add hold-to-boost 2x playback
 - [ ] `cd server && npm run build`
 - [ ] `cd web && npm run typecheck`
 - [ ] `cd web && npm run build`
-- [ ] `cd server && npm run openapi:check`（API 契约变更时）
-- [ ] `cd web && npm run api:check`（生成类型变更时）
-- [ ] 数据库迁移/空库验证（schema 变更时）
-- [ ] 浏览器检查：桌面 1440 / 移动 390 / 控制台
+- [ ] `cd server && npm run openapi:check` (when changing the API contract)
+- [ ] `cd web && npm run api:check` (when changing generated types)
+- [ ] Database migration / empty-database verification (when changing the schema)
+- [ ] Browser check: desktop 1440 / mobile 390 / console
 
-命令与结果：
+Commands and results:
 
 ```text
-（粘贴关键命令和结果，不要粘贴完整日志）
+(Paste key commands and results, not full logs.)
 ```
 
-未验证：
+Not verified:
 
-- <!-- 没有执行的内容写在这里；不要用推测代替结果。 -->
+- <!-- List anything you did not execute here; do not replace results with guesses. -->
 
 ## Risk / rollback
 
-<!-- 风险、兼容性、回滚方式；没有就写 None。 -->
+<!-- Risks, compatibility, rollback plan; write None if there are none. -->
 
 ## Screenshots
 
-<!-- UI 变更时提供；无 UI 变更可删除本节。 -->
+<!-- Include for UI changes; delete this section if there are no UI changes. -->
 
 ## Checklist
 
-- [ ] 一个 PR 只包含一个关注点
-- [ ] 行为/契约/部署变更已同步更新文档
-- [ ] 没有提交 secret、`.env`、token 或 `.agents/state`
-- [ ] 新增生产依赖已获得维护者确认
-- [ ] 生成文件已通过对应生成命令更新
+- [ ] The PR addresses a single concern
+- [ ] Behavior/contract/deployment changes update the matching documentation
+- [ ] No secrets, `.env` files, tokens, or `.agents/state` are committed
+- [ ] New production dependencies have maintainer approval
+- [ ] Generated files were updated with their generation commands

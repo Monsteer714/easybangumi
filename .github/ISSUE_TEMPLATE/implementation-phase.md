@@ -1,24 +1,27 @@
 ---
-name: Implementation phase
-about: Freeze the scope, normative references, and acceptance criteria for one vertical implementation phase
-title: '[Phase] '
-labels: enhancement
+name: Implementation issue
+about: Freeze the scope, normative references, and acceptance criteria for a phase issue or an ad-hoc requirement
 assignees: Monsteer714
 ---
 
 <!--
-Each issue is a phase contract, not a task checklist.
-The docs/ files are the single normative source of truth; this issue freezes only the phase boundary and acceptance, without duplicating full docs.
+Use this template for:
+- a phase issue planned in a GitHub Project before implementation; or
+- an ad-hoc requirement or bug fix that has no existing phase issue (for example, a one-off parser fix).
+
+Each issue freezes a contract, not a task checklist.
+The docs/ files are the single normative source of truth; this issue freezes only the scope boundary and acceptance, without duplicating full docs.
 If scope, acceptance criteria, or dependencies change after freeze, explain why in the issue and update the matching docs first.
+The title is free-form; do not add a required prefix.
 -->
 
 ## Goal
 
-<!-- What verifiable outcome this phase delivers. -->
+<!-- What verifiable outcome this issue delivers. -->
 
 ## Normative docs
 
-<!-- Document sections this phase follows; these docs remain the source of truth. -->
+<!-- Document sections this issue follows; these docs remain the source of truth. -->
 
 - `docs/REQUIREMENTS.md` §
 - `docs/ARCHITECTURE.md` §
@@ -26,16 +29,17 @@ If scope, acceptance criteria, or dependencies change after freeze, explain why 
 
 ## Scope
 
-<!-- What this phase implements, changes, or verifies. -->
+<!-- What this issue implements, changes, or verifies. -->
 
 ## Non-goals
 
-<!-- What is explicitly out of scope for this phase to prevent scope creep. -->
+<!-- What is explicitly out of scope for this issue to prevent scope creep. -->
 
 ## Dependencies and blockers
 
 <!-- Prerequisite issues, external credentials, environments, or other blockers; write None if none. -->
 
+- Related project / phase: None (ad-hoc requirement)
 - Depends on: None
 - External blocker: None
 
@@ -55,7 +59,7 @@ If scope, acceptance criteria, or dependencies change after freeze, explain why 
 
 ## Unverified boundaries
 
-<!-- What this phase does not verify or can verify only after external conditions are met; never replace evidence with guesses. -->
+<!-- What this issue does not verify or can verify only after external conditions are met; never replace evidence with guesses. -->
 
 -
 

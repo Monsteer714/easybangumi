@@ -91,15 +91,34 @@ One PR addresses one problem. For larger features or refactors, open an issue
 or write a design note in `docs/` first, confirm the direction, and then commit
 code.
 
-## Issues
+## Issues and project phases
 
-Larger features, refactors, or implementation phases that freeze a contract must start with an issue using
-[.github/ISSUE_TEMPLATE/implementation-phase.md](./.github/ISSUE_TEMPLATE/implementation-phase.md).
+Use issues to freeze scope before implementation, but do not create a new issue for every PR.
 
-- Each implementation issue is a phase contract: state the goal, referenced `docs/` sections, scope/non-goals, dependencies and blockers, acceptance criteria/test matrix, and unverified boundaries.
-- The normative source of truth is `docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, and `docs/engineering/gaps.md`; do not duplicate full docs in the issue—freeze only this phase's boundary and acceptance.
-- If scope, acceptance criteria, or dependencies change after freeze, explain why in the issue first and update the matching docs.
-- Track multi-phase work in a GitHub Project; reference prerequisite issues in phase order and in PR descriptions.
+### Planned features and modules (GitHub Project + phase issues)
+
+- For a larger feature or module, create a GitHub Project and create its phase issues in advance using
+  [.github/ISSUE_TEMPLATE/implementation-phase.md](./.github/ISSUE_TEMPLATE/implementation-phase.md).
+- Each phase issue is a frozen contract: state the goal, referenced `docs/` sections, scope/non-goals,
+  dependencies and blockers, acceptance criteria/test matrix, and unverified boundaries.
+- Implement directly from the existing phase issue. Each PR links that phase issue (for example, every
+  `connect-into-bangumi` PR links the relevant phase issue) instead of creating a new issue per PR.
+- If scope, acceptance criteria, or dependencies change after freeze, explain why in the phase issue first
+  and update the matching docs.
+- Track phases in the GitHub Project and reference prerequisite issues in phase order and in PR descriptions.
+
+### Ad-hoc requirements and bugs (one issue per requirement/PR)
+
+- When a requirement or bug appears outside any planned project/phase—for example parser fixes discovered
+  one at a time—create a new issue using the same template before implementing it.
+- Ad-hoc issues may exist with or without an existing GitHub Project; link the issue in the PR description
+  (`Closes #...` or `Related #...`).
+- If an ad-hoc fix belongs to an existing frozen phase issue, link that phase issue instead of creating a
+  duplicate issue.
+
+The template title is free-form; do not add a required prefix. The normative source of truth remains
+`docs/REQUIREMENTS.md`, `docs/ARCHITECTURE.md`, and `docs/engineering/gaps.md`; do not duplicate full docs
+in the issue—freeze only this work's boundary and acceptance.
 
 ## Pull requests
 

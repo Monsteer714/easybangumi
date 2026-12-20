@@ -99,7 +99,11 @@ Every change follows: **understand → design → implement → verify → commi
 
 ### Design
 
-- For non-trivial work, record the problem, constraints, chosen approach, and tradeoffs in `docs/`. Create the corresponding issue using the appropriate template under `.github/ISSUE_TEMPLATE/`.
+- Follow the frozen-issue workflow:
+  - Planned features/modules: create a GitHub Project and its phase issues in advance using `.github/ISSUE_TEMPLATE/implementation-phase.md`; implement directly from the existing phase issue and link it in each PR; do not create a new issue for every PR.
+  - Ad-hoc requirements/bugs not covered by an existing phase issue (for example one-off parser fixes): create a new issue using the same template before implementation and link it in the PR.
+  - If an existing phase issue covers the work, follow it instead of creating a duplicate issue; update the phase issue and matching docs first if scope or acceptance changes.
+- For non-trivial work, record the problem, constraints, chosen approach, and tradeoffs in `docs/`.
 - Behavior/contract/ops changes MUST update matching docs and record limitations.
 - Prefer existing docs; complete setup before irreversible operations.
 - No production dependency without user approval.

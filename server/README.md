@@ -340,9 +340,28 @@ both cases.
 
 ### Media output
 
-New media is always transcoded to single-rendition HLS. `directPath` is kept
-only for historical rows until they are backfilled; playback still returns a
-legacy direct URL while that row has no HLS path.
+New media is always transcoded to single-rendition HLS. Transcodes normalize
+the audio track to 48kHz stereo AAC and rewrite audio PTS uniformly
+(`aresample=48000,asetpts=N/SR/TB`) so native HLS players do not accumulate
+audio/video drift. `directPath` is kept only for historical rows until they are
+backfilled; playback still returns a legacy direct URL while that row has no HLS
+path.
+
+Existing HLS whose audio is not 48kHz stereo or has irregular MPEG-TS audio PTS
+can be repaired in place (video streams are copied, only audio is re-encoded).
+Run it while the worker is idle, like `hls:backfill`:
+
+```sh
+# Inspect affected episodes first; no files are changed.
+npm run hls:repair-audio -- --dry-run
+
+# Repair all affected READY rows (supports --limit N and --episode <episodeId>).
+npm run hls:repair-audio
+```
+
+The repair script publishes each rebuilt HLS directory atomically and keeps the
+previous output on failure. It is idempotent: normalized streams are skipped,
+and `--limit` counts affected rows after skipping already-normalized ones.
 
 After deploying HLS-only output, run the one-time migration while the worker is
 idle:

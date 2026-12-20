@@ -349,6 +349,10 @@ describe('TranscodeService', () => {
     expect(args).toContain('-hls_time')
     expect(args[args.indexOf('-hls_time') + 1]).toBe('2')
     expect(args[args.indexOf('-hls_playlist_type') + 1]).toBe('vod')
+    expect(args[args.indexOf('-af') + 1]).toBe('aresample=48000,asetpts=N/SR/TB')
+    expect(args[args.indexOf('-ar') + 1]).toBe('48000')
+    expect(args[args.indexOf('-ac') + 1]).toBe('2')
+    expect(args[args.indexOf('-b:a') + 1]).toBe('128k')
     const masterPath = args[args.length - 1]
     expect(masterPath).toBeTruthy()
     const tempDir = dirname(masterPath as string)

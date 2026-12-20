@@ -21,6 +21,7 @@
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "tsx scripts/generate-openapi.ts --check",
     "hls:backfill": "tsx scripts/backfill-hls.ts",
+    "hls:repair-audio": "tsx scripts/repair-hls-audio.ts",
     "covers:backfill-banner": "tsx scripts/backfill-banner-covers.ts",
     "setup": "npm run prisma:generate && npm run prisma:deploy && npm run prisma:seed",
     "prisma:validate": "prisma validate",

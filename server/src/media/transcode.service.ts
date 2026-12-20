@@ -26,6 +26,12 @@ import {
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
 import { env } from '../common/env'
+import {
+  HLS_AUDIO_BITRATE,
+  HLS_AUDIO_CHANNELS,
+  HLS_AUDIO_FILTER,
+  HLS_AUDIO_SAMPLE_RATE,
+} from './hls-audio'
 import { PrismaService } from '../prisma/prisma.service'
 import { MediaService } from './media.service'
 import { probeMedia, type MediaProbe, type ProbeStream } from './probe'
@@ -165,10 +171,16 @@ function buildHlsArgs(sourcePath: string, outputDir: string, masterPath: string)
     'veryfast',
     '-crf',
     '21',
+    '-af',
+    HLS_AUDIO_FILTER,
     '-c:a',
     'aac',
+    '-ar',
+    String(HLS_AUDIO_SAMPLE_RATE),
+    '-ac',
+    String(HLS_AUDIO_CHANNELS),
     '-b:a',
-    '128k',
+    HLS_AUDIO_BITRATE,
     '-hls_time',
     '2',
     '-hls_playlist_type',
@@ -214,7 +226,7 @@ async function pathExists(target: string): Promise<boolean> {
  * moved aside first so a failed rename can restore it instead of leaving the
  * episode without playable output.
  */
-async function publishDirectory(tempDir: string, finalDir: string): Promise<void> {
+export async function publishDirectory(tempDir: string, finalDir: string): Promise<void> {
   const backupDir = `${finalDir}.previous-${randomUUID()}`
   let hasBackup = false
   let published = false

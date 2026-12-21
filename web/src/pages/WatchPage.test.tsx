@@ -345,14 +345,15 @@ describe('WatchPage playback source', () => {
     expect(screen.queryByRole('link', { name: '奇幻 / 冒险' })).not.toBeInTheDocument()
   })
 
-  it('replaces the old info panel with the anime card directly under the player', async () => {
+  it('replaces the old info panel with the anime card below the episode header', async () => {
     renderWatch()
-    const player = await screen.findByTestId('player')
+    await screen.findByTestId('player')
 
     const card = document.querySelector('.watch-anime-card')
+    const watchHead = document.querySelector('.watch-head')
     expect(card).toBeInTheDocument()
     expect(document.querySelector('.watch-info')).not.toBeInTheDocument()
-    expect(player.nextElementSibling).toBe(card)
+    expect(watchHead?.nextElementSibling).toBe(card)
     expect(card).toHaveTextContent('葬送的芙莉莲')
     expect(card).toHaveTextContent('勇者一行击败魔王后的故事。')
     expect(card).toHaveTextContent('2023 年')

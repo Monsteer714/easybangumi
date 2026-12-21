@@ -377,38 +377,6 @@ function WatchContent({
             />
           )}
 
-          <section className="watch-anime-card panel" aria-labelledby="watch-anime-card-title">
-            <div className="watch-anime-card__cover">
-              <img src={anime.cover} alt={`${anime.title} 封面`} loading="lazy" />
-            </div>
-            <div className="watch-anime-card__heading">
-              <h2 className="watch-anime-card__title" id="watch-anime-card-title">
-                {anime.title}
-              </h2>
-              <button
-                type="button"
-                className={cx(
-                  'btn',
-                  followed ? 'btn--soft' : 'btn--primary',
-                  'btn--sm',
-                  'watch-anime-card__follow',
-                )}
-                onClick={() => {
-                  const next = toggleFollow(anime.slug)
-                  toast(next ? `已将《${anime.title}》加入追番` : `已取消追番《${anime.title}》`)
-                }}
-              >
-                {followed ? <Check size={13} /> : <Plus size={13} />}
-                {followed ? '已追番' : '追番'}
-              </button>
-            </div>
-            <p className="watch-anime-card__synopsis">{anime.synopsis || '暂无简介'}</p>
-            <div className="watch-anime-card__meta">
-              <span className="watch-anime-card__year">{yearText}</span>
-              <span className="watch-anime-card__score">{scoreText}</span>
-            </div>
-          </section>
-
           {DEMO_MODE && (
             <div className="danmaku-bar">
               <span className="danmaku-bar__label">
@@ -458,6 +426,38 @@ function WatchContent({
               </button>
             </div>
           </div>
+
+          <section className="watch-anime-card panel" aria-labelledby="watch-anime-card-title">
+            <div className="watch-anime-card__cover">
+              <img src={anime.cover} alt={`${anime.title} 封面`} loading="lazy" />
+            </div>
+            <div className="watch-anime-card__heading">
+              <h2 className="watch-anime-card__title" id="watch-anime-card-title">
+                {anime.title}
+              </h2>
+              <button
+                type="button"
+                className={cx(
+                  'btn',
+                  followed ? 'btn--soft' : 'btn--primary',
+                  'btn--sm',
+                  'watch-anime-card__follow',
+                )}
+                onClick={() => {
+                  const next = toggleFollow(anime.slug)
+                  toast(next ? `已将《${anime.title}》加入追番` : `已取消追番《${anime.title}》`)
+                }}
+              >
+                {followed ? <Check size={13} /> : <Plus size={13} />}
+                {followed ? '已追番' : '追番'}
+              </button>
+            </div>
+            <p className="watch-anime-card__synopsis">{anime.synopsis || '暂无简介'}</p>
+            <div className="watch-anime-card__meta">
+              <span className="watch-anime-card__year">{yearText}</span>
+              <span className="watch-anime-card__score">{scoreText}</span>
+            </div>
+          </section>
         </main>
 
         <aside className="watch-aside">

@@ -42,14 +42,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REQUIREMENTS.md](docs/RE
 ### Player
 
 - HLS (hls.js loaded dynamically); newly ingested media always generates single-rendition HLS, while historical direct MP4 is only compatible until backfill; no multi-bitrate adaptive streaming.
-- Custom controls: drag progress, buffer display, vertical volume popover (hover/focus opens upward; white thumb, pink filled track, translucent grey remaining track; click the speaker to mute), speed, picture-in-picture, fullscreen. Paused-state playback uses a bottom-right play button above the progress/control bar; the pre-play poster keeps its centered play affordance.
-- Player UI visibility is pointer-driven: pointer enter/move shows controls, progress, the bottom-right play button, and top badge, while 2 seconds of pointer rest inside the player hides them in both playing and paused states; pointer leave or an outside click hides them immediately, and seeking stays visible until release. Keyboard focus inside the controls or an open settings/volume popover keeps them visible; loading, error, ended, and pre-play poster overlays stay visible regardless of pointer state.
-- Keyboard shortcuts: `Space / K` play/pause, `← →` 5 seconds, hold `→` for temporary 2× speed (indicator in the top-right of the video) and release to restore the previous speed, `↑ ↓` volume, `F` fullscreen, `M` mute. On `/watch` these shortcuts are page-wide while the page is mounted: they work after clicking blank areas or focusing links/buttons, except when focus is in a text input/select/contenteditable or the volume slider (Enter still activates focused controls); `/rooms` keeps the hover/player-focus/fullscreen gating. The player itself has no focus outline.
+- Custom controls: drag progress, buffer display, vertical volume popover, speed, picture-in-picture, fullscreen, and a bottom-right paused play button above the control bar (the pre-play poster keeps its centered play icon).
+- Player UI hides after pointer inactivity or pointer leave; keyboard focus, seeking, and open menus keep it visible, while loading/error/ended/poster overlays remain.
+- Keyboard shortcuts: `Space / K` play/pause, `← →` 5 seconds (hold `→` for temporary 2× speed), `↑ ↓` volume, `F` fullscreen, `M` mute. On `/watch` shortcuts work across the page except in editable controls or the volume slider; `/rooms` keeps player-scoped shortcuts.
 - Resume playback, automatic progress saving, next episode after finishing.
 - Watch page supports wide mode: the episode list moves from the right sidebar to the bottom, and the player expands to the content width; text subtitles convert to WebVTT, ASS effects are simplified, PGS/VobSub bitmap subtitles are ignored.
-- Watch page layout: the episode header keeps only the episode title, Japanese title, and watch-together/share actions; the episode eyebrow/watched badge and air-date/duration/genre metadata line are removed. Directly below the player, a Bilibili-style anime card replaces the old info panel with a larger 565:800 portrait cover, title, 2-line synopsis, year, score (or fallbacks), and the follow button; it switches to a stacked layout at ≤640px.
+- Watch page layout: below the episode header is an anime card with a large portrait cover, title, full synopsis, year, score, and follow button (stacked on narrow screens); the episode header omits the eyebrow/watched badge and date/duration/genre metadata.
 - Danmaku layer: Demo local demonstration only; production hides the entry, and there is no backend danmaku system.
-- Mobile adaptation: tapping the player shows controls for the 2-second idle window and tapping outside hides them; double-tap toggles fullscreen; the volume popover is hidden at ≤560px.
+- Mobile adaptation: tap to show controls, double-tap for fullscreen, volume control hidden on narrow screens.
 
 ### Rooms
 

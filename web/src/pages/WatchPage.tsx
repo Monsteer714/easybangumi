@@ -11,9 +11,7 @@ import {
   Radio,
   Send,
   Share2,
-  Star,
   ThumbsUp,
-  Users,
 } from 'lucide-react'
 import type { Anime, DanmakuItem } from '../types'
 import { ApiError } from '../api/client'
@@ -31,15 +29,7 @@ import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoP
 import { Avatar } from '../components/Avatar'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
-import {
-  cx,
-  episodeLabel,
-  formatDate,
-  formatMinutes,
-  ratingLabel,
-  shortDate,
-  weekdayLabel,
-} from '../lib/format'
+import { cx, episodeLabel, formatDate, ratingLabel, shortDate, weekdayLabel } from '../lib/format'
 
 interface AnimeDetailState {
   slug: string
@@ -276,6 +266,11 @@ function WatchContent({
   }
 
   const followed = isFollowed(anime.slug)
+  const scoreText =
+    Number.isFinite(anime.rating) && anime.rating > 0
+      ? `${ratingLabel(anime.rating)} 分`
+      : '暂无评分'
+  const yearText = anime.year ? `${anime.year} 年` : '年份待定'
   const nextEpisode = anime.episodes.find(
     (item) => item.number === episode.number + 1 && item.number <= anime.airedEpisodes,
   )
@@ -372,6 +367,7 @@ function WatchContent({
               qualityLabel={qualityLabel}
               wide={wideMode}
               onToggleWide={onToggleWide}
+              pageShortcuts
             />
           ) : (
             <WatchSourceGate
@@ -411,42 +407,10 @@ function WatchContent({
 
           <div className="watch-head">
             <div className="watch-head__main">
-              <div className="watch-head__eyebrow">
-                <span>{episodeLabel(episode.number)}</span>
-                <span className="watch-head__slash">/</span>
-                <span>{anime.title}</span>
-                {isEpisodeWatched(anime.slug, episode.number) && (
-                  <span className="watch-head__watched">
-                    <Check size={10} /> 已看
-                  </span>
-                )}
-              </div>
               <h1>{episode.title}</h1>
               <p className="watch-head__jp">{episode.titleJa}</p>
-              <div className="watch-head__meta">
-                <span>{formatDate(episode.airDate)}</span>
-                <span>·</span>
-                <span>{formatMinutes(episode.duration)}</span>
-                <span>·</span>
-                {anime.genres[0] && (
-                  <Link to={`/index?q=${encodeURIComponent(anime.genres[0])}`}>
-                    {anime.genres.slice(0, 2).join(' / ')}
-                  </Link>
-                )}
-              </div>
             </div>
             <div className="watch-head__actions">
-              <button
-                type="button"
-                className={cx('btn', followed ? 'btn--soft' : 'btn--dark', 'btn--sm')}
-                onClick={() => {
-                  const next = toggleFollow(anime.slug)
-                  toast(next ? `已将《${anime.title}》加入追番` : `已取消追番《${anime.title}》`)
-                }}
-              >
-                {followed ? <Check size={13} /> : <Plus size={13} />}
-                {followed ? '已追番' : '追番'}
-              </button>
               <Link
                 to={`/rooms?create=${anime.slug}&ep=${episode.number}`}
                 className="btn btn--ghost btn--sm"
@@ -463,32 +427,35 @@ function WatchContent({
             </div>
           </div>
 
-          <section className="watch-info panel">
-            <div className="watch-info__stat">
-              <span className="watch-info__score">
-                <Star size={13} fill="currentColor" /> {ratingLabel(anime.rating)}
-              </span>
-              <div>
-                <strong>{anime.title}</strong>
-                <span>
-                  {anime.studio} · {anime.year} · {anime.source}
-                </span>
-              </div>
+          <section className="watch-anime-card panel" aria-labelledby="watch-anime-card-title">
+            <div className="watch-anime-card__cover">
+              <img src={anime.cover} alt={`${anime.title} 封面`} loading="lazy" />
             </div>
-            <p className="watch-info__text">{anime.synopsis}</p>
-            <div className="watch-info__bottom">
-              <div className="watch-info__tags">
-                {anime.genres.map((genre) => (
-                  <span key={genre} className="tag">
-                    {genre}
-                  </span>
-                ))}
-              </div>
-              {DEMO_MODE && (
-                <div className="watch-info__hint">
-                  <Users size={12} /> 本话已有 {28 + episodeNumber * 3} 次观看
-                </div>
-              )}
+            <div className="watch-anime-card__heading">
+              <h2 className="watch-anime-card__title" id="watch-anime-card-title">
+                {anime.title}
+              </h2>
+              <button
+                type="button"
+                className={cx(
+                  'btn',
+                  followed ? 'btn--soft' : 'btn--primary',
+                  'btn--sm',
+                  'watch-anime-card__follow',
+                )}
+                onClick={() => {
+                  const next = toggleFollow(anime.slug)
+                  toast(next ? `已将《${anime.title}》加入追番` : `已取消追番《${anime.title}》`)
+                }}
+              >
+                {followed ? <Check size={13} /> : <Plus size={13} />}
+                {followed ? '已追番' : '追番'}
+              </button>
+            </div>
+            <p className="watch-anime-card__synopsis">{anime.synopsis || '暂无简介'}</p>
+            <div className="watch-anime-card__meta">
+              <span className="watch-anime-card__year">{yearText}</span>
+              <span className="watch-anime-card__score">{scoreText}</span>
             </div>
           </section>
         </main>

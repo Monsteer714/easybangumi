@@ -1,10 +1,12 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react'
@@ -63,6 +65,7 @@ interface VideoPlayerProps {
   subtitles?: ApiSubtitleTrack[]
   hideResumeHint?: boolean
   playbackLocked?: boolean
+  pageShortcuts?: boolean
   wide?: boolean
   onToggleWide?: () => void
 }
@@ -70,7 +73,10 @@ interface VideoPlayerProps {
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
 const RATE_BOOST = 2
 const RATE_BOOST_HOLD_MS = 350
+const POINTER_IDLE_MS = 2000
 const EMPTY_SUBTITLES: ApiSubtitleTrack[] = []
+
+type VolumeRangeStyle = CSSProperties & { '--volume-progress': string }
 
 export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
   {
@@ -96,6 +102,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     subtitles = EMPTY_SUBTITLES,
     hideResumeHint = false,
     playbackLocked = false,
+    pageShortcuts = false,
     wide = false,
     onToggleWide,
   },
@@ -110,11 +117,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   autoPlayRef.current = autoPlay
   const lastEmitRef = useRef(0)
   const hoverRef = useRef(false)
-  const lastActivityRef = useRef(0)
+  const pointerInsideRef = useRef(false)
+  const seekingRef = useRef(false)
+  const keyboardFocusRef = useRef(false)
+  const holdControlsRef = useRef(false)
+  const hideControlsTimerRef = useRef<number | null>(null)
   const rateBoostTimerRef = useRef<number | null>(null)
   const rateBoostPreviousRef = useRef<number | null>(null)
   const playbackLockedRef = useRef(playbackLocked)
   playbackLockedRef.current = playbackLocked
+  const pageShortcutsRef = useRef(pageShortcuts)
+  pageShortcutsRef.current = pageShortcuts
 
   const [playing, setPlaying] = useState(false)
   const [started, setStarted] = useState(false)
@@ -125,9 +138,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [muted, setMuted] = useState(false)
   const [rate, setRate] = useState(1)
   const [rateBoostActive, setRateBoostActive] = useState(false)
-  const [controlsVisible, setControlsVisible] = useState(true)
-  const [focusWithin, setFocusWithin] = useState(false)
-  const [activity, setActivity] = useState(0)
+  const [controlsVisible, setControlsVisible] = useState(false)
+  const [volumeOpen, setVolumeOpen] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState(false)
   const [ended, setEnded] = useState(false)
@@ -138,7 +150,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
-  const [seeking, setSeeking] = useState(false)
+  holdControlsRef.current = settingsOpen || volumeOpen
 
   const fallbackHref = useMemo(() => {
     if (!fallbackSrc) return null
@@ -268,7 +280,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     }
     const onPauseEvent = () => {
       setPlaying(false)
-      setControlsVisible(true)
       emitProgress(true)
       handlers.current.onPause?.()
     }
@@ -281,7 +292,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     const onEnd = () => {
       setPlaying(false)
       setEnded(true)
-      setControlsVisible(true)
       handlers.current.onProgress?.(video.duration, video.duration)
       handlers.current.onEnded?.()
     }
@@ -354,17 +364,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [startTime])
 
   useEffect(() => {
-    if (focusWithin || !started || settingsOpen || seeking || ended || error || waiting) {
-      setControlsVisible(true)
-      return
-    }
-    // Paused controls linger briefly so pausing still shows the center play
-    // affordance, then both hide after two seconds of inactivity.
-    const timer = window.setTimeout(() => setControlsVisible(false), playing ? 2700 : 2000)
-    return () => window.clearTimeout(timer)
-  }, [activity, ended, error, focusWithin, playing, seeking, settingsOpen, started, waiting])
-
-  useEffect(() => {
     setSelectedSubtitle((current) => {
       if (current && subtitles.some((track) => track.src === current)) return current
       return subtitles.find((track) => track.default)?.src ?? subtitles[0]?.src ?? null
@@ -417,16 +416,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       }
     }
 
+    const isEditableTarget = (node: EventTarget | null) => {
+      if (!(node instanceof HTMLElement)) return false
+      if (node.isContentEditable) return true
+      return Boolean(
+        node.closest(
+          'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [role="combobox"], [role="searchbox"]',
+        ),
+      )
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable
-      ) {
-        return
-      }
+      if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
       const focused =
+        pageShortcutsRef.current ||
         hoverRef.current ||
         wrapRef.current?.contains(document.activeElement) ||
         document.fullscreenElement === wrapRef.current
@@ -520,11 +523,66 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     }
   }, [])
 
+  const clearHideTimer = useCallback(() => {
+    if (hideControlsTimerRef.current !== null) {
+      window.clearTimeout(hideControlsTimerRef.current)
+      hideControlsTimerRef.current = null
+    }
+  }, [])
+
+  const hideControls = useCallback(() => {
+    if (keyboardFocusRef.current) return
+    clearHideTimer()
+    setControlsVisible(false)
+    setSettingsOpen(false)
+    setVolumeOpen(false)
+  }, [clearHideTimer])
+
+  const scheduleHide = useCallback(() => {
+    clearHideTimer()
+    if (seekingRef.current || keyboardFocusRef.current || holdControlsRef.current) return
+    hideControlsTimerRef.current = window.setTimeout(() => {
+      hideControlsTimerRef.current = null
+      if (seekingRef.current || keyboardFocusRef.current || holdControlsRef.current) return
+      pointerInsideRef.current = false
+      setControlsVisible(false)
+      setSettingsOpen(false)
+      setVolumeOpen(false)
+    }, POINTER_IDLE_MS)
+  }, [clearHideTimer])
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true)
+    scheduleHide()
+  }, [scheduleHide])
+
+  useEffect(() => {
+    if (settingsOpen || volumeOpen) {
+      clearHideTimer()
+      setControlsVisible(true)
+    } else if (pointerInsideRef.current && !keyboardFocusRef.current) {
+      revealControls()
+    }
+  }, [clearHideTimer, revealControls, settingsOpen, volumeOpen])
+
+  useEffect(() => {
+    const onPointerDownOutside = (event: PointerEvent) => {
+      const wrap = wrapRef.current
+      if (wrap && event.target instanceof Node && wrap.contains(event.target)) return
+      pointerInsideRef.current = false
+      hoverRef.current = false
+      if (!seekingRef.current) hideControls()
+    }
+    document.addEventListener('pointerdown', onPointerDownOutside)
+    return () => document.removeEventListener('pointerdown', onPointerDownOutside)
+  }, [hideControls])
+
+  useEffect(() => () => clearHideTimer(), [clearHideTimer])
+
   const togglePlay = () => {
     const video = videoRef.current
     if (!video) return
     if (playbackLockedRef.current) {
-      wake()
       // Guests still need one local gesture to satisfy autoplay policy. The
       // room sync layer immediately applies the host's authoritative state.
       if (video.paused) void video.play().catch(() => undefined)
@@ -584,14 +642,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     [],
   )
 
-  const wake = () => {
-    const now = performance.now()
-    if (now - lastActivityRef.current < 250) return
-    lastActivityRef.current = now
-    setActivity((value) => value + 1)
-    setControlsVisible(true)
-  }
-
   const seekFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (playbackLockedRef.current) return
     const bar = barRef.current
@@ -604,10 +654,19 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setCurrent(time)
   }
 
-  const showControls = controlsVisible || focusWithin || settingsOpen || seeking
+  const finishSeeking = () => {
+    seekingRef.current = false
+    emitProgress(true)
+    if (pointerInsideRef.current) revealControls()
+    else hideControls()
+  }
+
+  const showControls = controlsVisible
   const hideCursor = !showControls && playing
   const playedPercent = duration ? (current / duration) * 100 : 0
   const bufferedPercent = duration ? (buffered / duration) * 100 : 0
+  const volumePercent = muted ? 0 : Math.round(clamp(volume, 0, 1) * 100)
+  const volumeStyle: VolumeRangeStyle = { '--volume-progress': `${volumePercent}%` }
 
   return (
     <div
@@ -619,31 +678,44 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         playing && 'is-playing',
         playbackLocked && 'is-locked',
       )}
-      onPointerMove={wake}
-      onPointerDown={() => setFocusWithin(false)}
+      onPointerMove={() => {
+        pointerInsideRef.current = true
+        hoverRef.current = true
+        revealControls()
+      }}
+      onPointerDown={() => {
+        pointerInsideRef.current = true
+        hoverRef.current = true
+        revealControls()
+      }}
+      onPointerEnter={() => {
+        pointerInsideRef.current = true
+        hoverRef.current = true
+        revealControls()
+      }}
+      onPointerLeave={(event) => {
+        hoverRef.current = false
+        if (event.pointerType === 'touch') return
+        pointerInsideRef.current = false
+        if (!seekingRef.current) hideControls()
+        else clearHideTimer()
+      }}
       onFocusCapture={(event) => {
         const target = event.target
         if (target instanceof HTMLElement && target.matches(':focus-visible')) {
-          setFocusWithin(true)
-          wake()
+          keyboardFocusRef.current = true
+          clearHideTimer()
+          setControlsVisible(true)
         }
       }}
       onBlurCapture={(event) => {
         const next = event.relatedTarget
-        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
-          setFocusWithin(false)
-        }
-      }}
-      onPointerEnter={() => {
-        hoverRef.current = true
-        wake()
-      }}
-      onPointerLeave={() => {
-        hoverRef.current = false
+        if (next instanceof Node && event.currentTarget.contains(next)) return
+        keyboardFocusRef.current = false
+        if (pointerInsideRef.current) revealControls()
+        else hideControls()
       }}
       onDoubleClick={() => void toggleFullscreen()}
-      tabIndex={0}
-      aria-label={`播放器 · ${title}`}
     >
       <video
         ref={videoRef}
@@ -673,7 +745,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       />
 
       {(syncBadge || sourceLabel) && (
-        <div className={cx('player__top', !showControls && 'is-faded')}>
+        <div className={cx('player__top', !showControls && 'is-hidden')}>
           <div className="player__top-left">{syncBadge}</div>
           {sourceLabel && <span className="player__source">{sourceLabel}</span>}
         </div>
@@ -723,17 +795,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         </div>
       )}
 
-      {showControls && !playbackLocked && started && !playing && !waiting && !ended && !error && (
-        <button
-          type="button"
-          className="player__center-play"
-          onClick={togglePlay}
-          aria-label="播放"
-        >
-          <Play size={26} fill="currentColor" />
-        </button>
-      )}
-
       {ended && (
         <div className="player__ended">
           <span className="eyebrow">Episode Complete</span>
@@ -763,12 +824,24 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       )}
 
       <div className={cx('player__controls', !showControls && 'is-hidden')}>
+        {showControls && !playbackLocked && started && !playing && !waiting && !ended && !error && (
+          <button
+            type="button"
+            className="player__resume-play"
+            onClick={togglePlay}
+            aria-label="播放"
+          >
+            <Play size={26} fill="currentColor" />
+          </button>
+        )}
         <div
           ref={barRef}
           className={cx('player__seek-wrap', playbackLocked && 'is-locked')}
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture(event.pointerId)
-            setSeeking(true)
+            seekingRef.current = true
+            clearHideTimer()
+            setControlsVisible(true)
             seekFromPointer(event)
           }}
           onPointerMove={(event) => {
@@ -776,16 +849,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             if (!rect) return
             const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1)
             setHoverTime(ratio * (duration || 0))
-            if (seeking) seekFromPointer(event)
+            if (seekingRef.current) seekFromPointer(event)
           }}
-          onPointerUp={() => {
-            setSeeking(false)
-            emitProgress(true)
-          }}
-          onPointerLeave={() => {
-            setHoverTime(null)
-            if (!seeking) return
-          }}
+          onPointerUp={finishSeeking}
+          onPointerCancel={finishSeeking}
+          onPointerLeave={() => setHoverTime(null)}
         >
           <div className="player__seek-track">
             <span className="player__seek-buffer" style={{ width: `${bufferedPercent}%` }} />
@@ -848,7 +916,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
           <div className="player__spacer" />
 
-          <div className="player__volume">
+          <div
+            className={cx('player__volume', volumeOpen && 'is-open')}
+            onPointerEnter={() => setVolumeOpen(true)}
+            onPointerLeave={() => setVolumeOpen(false)}
+            onFocusCapture={() => setVolumeOpen(true)}
+            onBlurCapture={(event) => {
+              const next = event.relatedTarget
+              if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+                setVolumeOpen(false)
+              }
+            }}
+          >
             <button
               type="button"
               className="player__btn"
@@ -860,22 +939,28 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
             >
               {muted || volume === 0 ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
-            <input
-              type="range"
-              className="player__volume-range"
-              min={0}
-              max={1}
-              step={0.02}
-              value={muted ? 0 : volume}
-              aria-label="音量"
-              onChange={(event) => {
-                const video = videoRef.current
-                if (!video) return
-                const value = Number(event.target.value)
-                video.volume = value
-                video.muted = value === 0
-              }}
-            />
+            <div className="player__volume-popover">
+              <div className="player__volume-slider">
+                <input
+                  type="range"
+                  className="player__volume-range"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={muted ? 0 : volume}
+                  aria-label="音量"
+                  aria-orientation="vertical"
+                  style={volumeStyle}
+                  onChange={(event) => {
+                    const video = videoRef.current
+                    if (!video) return
+                    const value = Number(event.target.value)
+                    video.volume = value
+                    video.muted = value === 0
+                  }}
+                />
+              </div>
+            </div>
           </div>
 
           {onToggleDanmaku && (

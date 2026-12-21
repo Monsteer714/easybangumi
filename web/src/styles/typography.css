@@ -17,6 +17,8 @@
   --type-title: 17px;
   --type-title-lg: 20px;
   --type-heading: 24px;
+  --type-watch-card-title: clamp(20px, 1.55vw, 24px);
+  --type-watch-card-score: clamp(18px, 1.5vw, 22px);
 }
 
 body {
@@ -207,25 +209,24 @@ body {
   font-size: var(--type-meta);
 }
 
-.watch-info__score {
-  font-size: var(--type-title-sm);
+.watch-anime-card__title {
+  font-size: var(--type-watch-card-title);
 }
 
-.watch-info__stat strong {
-  font-size: var(--type-body);
+.watch-anime-card__follow {
+  font-size: var(--type-small);
 }
 
-.watch-info__stat > div span {
-  font-size: 11px;
+.watch-anime-card__synopsis {
+  font-size: var(--type-small);
 }
 
-.watch-info__text {
-  font-size: var(--type-body);
-  line-height: 1.85;
+.watch-anime-card__meta {
+  font-size: var(--type-meta);
 }
 
-.watch-info__hint {
-  font-size: 11px;
+.watch-anime-card__score {
+  font-size: var(--type-watch-card-score);
 }
 
 .watch-eps__head {
@@ -544,10 +545,6 @@ body {
 
   .comments__head h2 {
     font-size: 19px;
-  }
-
-  .watch-info__text {
-    font-size: 13px;
   }
 
   .watch-eps__list {

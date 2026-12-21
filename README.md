@@ -42,12 +42,14 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REQUIREMENTS.md](docs/RE
 ### Player
 
 - HLS (hls.js loaded dynamically); newly ingested media always generates single-rendition HLS, while historical direct MP4 is only compatible until backfill; no multi-bitrate adaptive streaming.
-- Custom controls: drag progress, buffer display, volume, speed, picture-in-picture, fullscreen.
-- Keyboard shortcuts: `Space / K` play/pause, `← →` 5 seconds, hold `→` for temporary 2× speed (indicator in the top-right of the video) and release to restore the previous speed, `↑ ↓` volume, `F` fullscreen, `M` mute.
+- Custom controls: drag progress, buffer display, vertical volume popover, speed, picture-in-picture, fullscreen, and a bottom-right paused play button above the control bar (the pre-play poster keeps its centered play icon).
+- Player UI hides after pointer inactivity or pointer leave; keyboard focus, seeking, and open menus keep it visible, while loading/error/ended/poster overlays remain.
+- Keyboard shortcuts: `Space / K` play/pause, `← →` 5 seconds (hold `→` for temporary 2× speed), `↑ ↓` volume, `F` fullscreen, `M` mute. On `/watch` shortcuts work across the page except in editable controls or the volume slider; `/rooms` keeps player-scoped shortcuts.
 - Resume playback, automatic progress saving, next episode after finishing.
 - Watch page supports wide mode: the episode list moves from the right sidebar to the bottom, and the player expands to the content width; text subtitles convert to WebVTT, ASS effects are simplified, PGS/VobSub bitmap subtitles are ignored.
+- Watch page layout: below the episode header is an anime card with a large portrait cover, title, full synopsis, year, score, and follow button (stacked on narrow screens); the episode header omits the eyebrow/watched badge and date/duration/genre metadata.
 - Danmaku layer: Demo local demonstration only; production hides the entry, and there is no backend danmaku system.
-- Mobile adaptation: tap video to show/hide controls, double-tap for fullscreen.
+- Mobile adaptation: tap to show controls, double-tap for fullscreen, volume control hidden on narrow screens.
 
 ### Rooms
 

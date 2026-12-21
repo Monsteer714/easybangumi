@@ -15,6 +15,7 @@ interface CapturedPlayerProps {
   startTime?: number
   subtitles?: ApiSubtitleTrack[]
   sourceLabel?: string
+  pageShortcuts?: boolean
   onProgress?: (seconds: number, duration: number) => void
   onEnded?: () => void
   onPause?: () => void
@@ -177,6 +178,7 @@ describe('WatchPage playback source', () => {
     const player = await screen.findByTestId('player')
     expect(player).toHaveAttribute('data-src', 'http://media.local/hls.m3u8')
     expect(player).toHaveAttribute('data-source-label', 'API HLS · 1080P')
+    expect(playerState.props?.pageShortcuts).toBe(true)
     expect(playerState.props?.subtitles).toEqual(subtitles)
     expect(playbackApi.getPlaybackByAnimeEpisode).toHaveBeenCalledWith(
       'frieren',
@@ -330,9 +332,63 @@ describe('WatchPage playback source', () => {
     expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '0')
   })
 
-  it('toggles follow from the episode header', async () => {
+  it('omits the episode eyebrow and metadata lines from the watch header', async () => {
+    library.watched = true
     renderWatch()
     await screen.findByTestId('player')
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('第 1 话')
+    expect(document.querySelector('.watch-head__jp')).toHaveTextContent('冒険の終わり')
+    expect(document.querySelector('.watch-head__eyebrow')).not.toBeInTheDocument()
+    expect(document.querySelector('.watch-head__meta')).not.toBeInTheDocument()
+    expect(screen.queryByText('已看')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '奇幻 / 冒险' })).not.toBeInTheDocument()
+  })
+
+  it('replaces the old info panel with the anime card below the episode header', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const card = document.querySelector('.watch-anime-card')
+    const watchHead = document.querySelector('.watch-head')
+    expect(card).toBeInTheDocument()
+    expect(document.querySelector('.watch-info')).not.toBeInTheDocument()
+    expect(watchHead?.nextElementSibling).toBe(card)
+    expect(card).toHaveTextContent('葬送的芙莉莲')
+    expect(card).toHaveTextContent('勇者一行击败魔王后的故事。')
+    expect(card).toHaveTextContent('2023 年')
+    expect(card).toHaveTextContent('9.1 分')
+    expect(card?.querySelector('img')).toHaveAttribute('src', '/covers/frieren.jpg')
+    expect(card).not.toHaveTextContent('Madhouse')
+    expect(card).not.toHaveTextContent('Manga')
+    expect(card).not.toHaveTextContent('奇幻')
+  })
+
+  it('shows fallbacks for missing anime card fields', async () => {
+    catalog.items = [
+      makeAnime({
+        year: null,
+        rating: 0,
+        synopsis: '',
+        episodes: [makeEpisode({ number: 1, title: '第 1 话' })],
+      }),
+    ]
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const card = document.querySelector('.watch-anime-card')
+    expect(card).toHaveTextContent('年份待定')
+    expect(card).toHaveTextContent('暂无评分')
+    expect(card).toHaveTextContent('暂无简介')
+  })
+
+  it('toggles follow from the anime card instead of the episode header', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const card = document.querySelector('.watch-anime-card')
+    expect(card?.querySelector('button')).toHaveTextContent('追番')
+    expect(document.querySelector('.watch-head__actions button')).not.toHaveTextContent('追番')
 
     await userEvent.click(screen.getByRole('button', { name: '追番' }))
 

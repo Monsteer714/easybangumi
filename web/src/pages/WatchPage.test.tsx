@@ -13,6 +13,8 @@ import { deferred } from '../test/deferred'
 interface CapturedPlayerProps {
   src: string
   startTime?: number
+  autoPlay?: boolean
+  showPoster?: boolean
   subtitles?: ApiSubtitleTrack[]
   sourceLabel?: string
   pageShortcuts?: boolean
@@ -179,6 +181,8 @@ describe('WatchPage playback source', () => {
     expect(player).toHaveAttribute('data-src', 'http://media.local/hls.m3u8')
     expect(player).toHaveAttribute('data-source-label', 'API HLS · 1080P')
     expect(playerState.props?.pageShortcuts).toBe(true)
+    expect(playerState.props?.autoPlay).toBe(true)
+    expect(playerState.props?.showPoster).toBe(false)
     expect(playerState.props?.subtitles).toEqual(subtitles)
     expect(playbackApi.getPlaybackByAnimeEpisode).toHaveBeenCalledWith(
       'frieren',

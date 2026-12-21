@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VideoPlayer } from './VideoPlayer'
 
@@ -40,6 +40,56 @@ describe('VideoPlayer autoPlay', () => {
     fireEvent.loadedMetadata(video)
     expect(playSpy).not.toHaveBeenCalled()
   })
+
+  it('hides the poster when showPoster is false and exposes resume after autoplay rejection', async () => {
+    playSpy.mockRejectedValueOnce(new Error('NotAllowedError'))
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" autoPlay showPoster={false} />,
+    )
+    const video = container.querySelector('video')
+    const controls = container.querySelector('.player__controls')
+    if (!video || !controls) throw new Error('player elements not found')
+
+    expect(container.querySelector('.player__poster-card')).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.loadedMetadata(video)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(container.querySelector('.player__poster-card')).not.toBeInTheDocument()
+    expect(controls).not.toHaveClass('is-hidden')
+    const resumeButton = container.querySelector('.player__resume-play')
+    expect(resumeButton).toBeInTheDocument()
+
+    fireEvent.click(resumeButton as HTMLElement)
+    expect(playSpy).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('VideoPlayer control bar', () => {
+  it('removes skip-10s buttons and places next episode beside the enlarged play button', () => {
+    const nextLabel = '下一话 · 第 2 话'
+    const { container } = render(
+      <VideoPlayer
+        src="/demo.mp4"
+        poster="/cover.jpg"
+        title="Demo"
+        onNext={vi.fn()}
+        nextLabel={nextLabel}
+      />,
+    )
+    const row = container.querySelector('.player__control-row')
+    if (!row) throw new Error('control row not found')
+
+    expect(screen.queryByRole('button', { name: '后退 10 秒' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '前进 10 秒' })).not.toBeInTheDocument()
+
+    const buttons = within(row as HTMLElement).getAllByRole('button')
+    expect(buttons[0]).toHaveClass('player__btn--play')
+    expect(buttons[0]).toHaveAttribute('aria-label', '播放')
+    expect(buttons[1]).toHaveAttribute('aria-label', nextLabel)
+  })
 })
 
 describe('VideoPlayer pointer-driven controls', () => {
@@ -49,7 +99,13 @@ describe('VideoPlayer pointer-driven controls', () => {
 
   function renderPlayer() {
     const view = render(
-      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" sourceLabel="API HLS" />,
+      <VideoPlayer
+        src="/demo.mp4"
+        poster="/cover.jpg"
+        title="Demo"
+        sourceLabel="API HLS"
+        syncBadge={<span>SYNC</span>}
+      />,
     )
     const player = view.container.querySelector('.player')
     const controls = view.container.querySelector('.player__controls')
@@ -63,6 +119,7 @@ describe('VideoPlayer pointer-driven controls', () => {
 
     expect(controls).toHaveClass('is-hidden')
     expect(top).toHaveClass('is-hidden')
+    expect(document.querySelector('.player__source')).not.toBeInTheDocument()
 
     fireEvent.pointerEnter(player)
     expect(controls).not.toHaveClass('is-hidden')
@@ -287,8 +344,67 @@ describe('VideoPlayer page-wide shortcuts', () => {
     fireEvent.keyDown(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
     act(() => vi.advanceTimersByTime(350))
     expect(video.playbackRate).toBe(2)
+    expect(container.querySelector('.player__hud .player__rate-boost')).toBeInTheDocument()
 
     fireEvent.keyUp(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
     expect(video.playbackRate).toBe(1)
+  })
+
+  it('shows a fading volume HUD for keyboard volume and mute shortcuts', () => {
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" pageShortcuts />,
+    )
+    const video = container.querySelector('video')
+    const hud = container.querySelector('.player__volume-hud')
+    if (!video || !hud) throw new Error('volume HUD elements not found')
+    video.volume = 0.9
+
+    expect(hud).not.toHaveClass('is-visible')
+    expect(hud).toHaveAttribute('aria-hidden', 'true')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', code: 'ArrowUp' })
+    expect(video.volume).toBeCloseTo(0.95)
+    expect(video.muted).toBe(false)
+    expect(hud).toHaveClass('is-visible')
+    expect(hud).toHaveTextContent('95%')
+    expect(hud).toHaveAttribute('aria-hidden', 'false')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-2')
+
+    act(() => vi.advanceTimersByTime(1199))
+    expect(hud).toHaveClass('is-visible')
+    act(() => vi.advanceTimersByTime(1))
+    expect(hud).not.toHaveClass('is-visible')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBeCloseTo(0.9)
+    act(() => vi.advanceTimersByTime(500))
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBeCloseTo(0.85)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(hud).toHaveClass('is-visible')
+    act(() => vi.advanceTimersByTime(200))
+    expect(hud).not.toHaveClass('is-visible')
+
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(true)
+    expect(hud).toHaveTextContent('0%')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-x')
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(false)
+    expect(hud).toHaveTextContent('85%')
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(true)
+
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', code: 'ArrowUp' })
+    expect(video.volume).toBeCloseTo(0.05)
+    expect(video.muted).toBe(false)
+    expect(hud).toHaveTextContent('5%')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-1')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBe(0)
+    expect(video.muted).toBe(true)
+    expect(hud).toHaveTextContent('0%')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-x')
   })
 })

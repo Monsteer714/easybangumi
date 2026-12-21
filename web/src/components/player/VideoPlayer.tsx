@@ -22,9 +22,9 @@ import {
   PictureInPicture2,
   Play,
   RotateCcw,
-  RotateCw,
   Settings,
   SkipForward,
+  Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -66,6 +66,7 @@ interface VideoPlayerProps {
   hideResumeHint?: boolean
   playbackLocked?: boolean
   pageShortcuts?: boolean
+  showPoster?: boolean
   wide?: boolean
   onToggleWide?: () => void
 }
@@ -103,6 +104,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     hideResumeHint = false,
     playbackLocked = false,
     pageShortcuts = false,
+    showPoster = true,
     wide = false,
     onToggleWide,
   },
@@ -121,7 +123,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const seekingRef = useRef(false)
   const keyboardFocusRef = useRef(false)
   const holdControlsRef = useRef(false)
+  const wasAutoPlayBlockedRef = useRef(false)
   const hideControlsTimerRef = useRef<number | null>(null)
+  const volumeHudTimerRef = useRef<number | null>(null)
   const rateBoostTimerRef = useRef<number | null>(null)
   const rateBoostPreviousRef = useRef<number | null>(null)
   const playbackLockedRef = useRef(playbackLocked)
@@ -140,6 +144,9 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [rateBoostActive, setRateBoostActive] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(false)
   const [volumeOpen, setVolumeOpen] = useState(false)
+  const [autoPlayBlocked, setAutoPlayBlocked] = useState(false)
+  const [volumeHud, setVolumeHud] = useState({ percent: 0, muted: true })
+  const [volumeHudVisible, setVolumeHudVisible] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState(false)
   const [ended, setEnded] = useState(false)
@@ -150,7 +157,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
-  holdControlsRef.current = settingsOpen || volumeOpen
+  holdControlsRef.current = settingsOpen || volumeOpen || autoPlayBlocked
 
   const fallbackHref = useMemo(() => {
     if (!fallbackSrc) return null
@@ -163,6 +170,36 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
   const handlers = useRef({ onProgress, onPlay, onPause, onSeeked, onEnded })
   handlers.current = { onProgress, onPlay, onPause, onSeeked, onEnded }
+
+  const requestPlay = useCallback(() => {
+    const video = videoRef.current
+    if (!video || !video.paused) return
+    const playRequest = video.play()
+    if (!playRequest) return
+    void playRequest.then(
+      () => setAutoPlayBlocked(false),
+      () => {
+        if (!video.paused) return
+        setAutoPlayBlocked(true)
+        setControlsVisible(true)
+        setSettingsOpen(false)
+        setVolumeOpen(false)
+      },
+    )
+  }, [])
+
+  const announceVolume = useCallback((value: number, isMuted: boolean) => {
+    const percent = isMuted ? 0 : Math.round(clamp(value, 0, 1) * 100)
+    setVolumeHud({ percent, muted: isMuted || percent === 0 })
+    setVolumeHudVisible(true)
+    if (volumeHudTimerRef.current !== null) {
+      window.clearTimeout(volumeHudTimerRef.current)
+    }
+    volumeHudTimerRef.current = window.setTimeout(() => {
+      volumeHudTimerRef.current = null
+      setVolumeHudVisible(false)
+    }, 1200)
+  }, [])
 
   const emitProgress = (force = false) => {
     const video = videoRef.current
@@ -185,6 +222,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setStarted(false)
     setEnded(false)
     setError(false)
+    setAutoPlayBlocked(false)
     setCurrent(0)
     setDuration(0)
     setBuffered(0)
@@ -266,13 +304,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       }
       if (autoPlayPendingRef.current) {
         autoPlayPendingRef.current = false
-        if (video.paused) void video.play().catch(() => undefined)
+        requestPlay()
       }
     }
     const onPlayEvent = () => {
       setPlaying(true)
       setStarted(true)
       setEnded(false)
+      setAutoPlayBlocked(false)
       if (video.duration > 0) {
         handlers.current.onProgress?.(video.currentTime, video.duration)
       }
@@ -337,7 +376,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeEventListener('ratechange', onRate)
       video.removeEventListener('error', onError)
     }
-  }, [startTime, fallbackHref])
+  }, [startTime, fallbackHref, requestPlay])
 
   // Progress can arrive after the media metadata (hard reload + auth bootstrap).
   // Apply the first non-zero resume value once, without resetting a video that
@@ -459,14 +498,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         event.preventDefault()
         if (playbackLockedRef.current) return
         video.currentTime = clamp(video.currentTime - 5, 0, video.duration || 0)
-      } else if (event.key === 'ArrowUp') {
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault()
-        video.volume = clamp(video.volume + 0.05, 0, 1)
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault()
-        video.volume = clamp(video.volume - 0.05, 0, 1)
+        const step = event.key === 'ArrowUp' ? 0.05 : -0.05
+        const current = video.muted ? 0 : video.volume
+        const next = clamp(current + step, 0, 1)
+        video.volume = next
+        video.muted = next === 0
+        announceVolume(next, next === 0)
       } else if (event.key.toLowerCase() === 'm') {
-        video.muted = !video.muted
+        const nextMuted = !video.muted
+        video.muted = nextMuted
+        announceVolume(video.volume, nextMuted)
       } else if (event.key.toLowerCase() === 'f') {
         void toggleFullscreen()
       }
@@ -509,10 +552,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       document.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', resetRateBoost)
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      if (volumeHudTimerRef.current !== null) {
+        window.clearTimeout(volumeHudTimerRef.current)
+        volumeHudTimerRef.current = null
+      }
       resetRateBoost()
     }
     // toggleFullscreen 读取的都是 ref，不需要额外依赖。
-  }, [])
+  }, [announceVolume])
 
   useEffect(() => {
     const video = videoRef.current
@@ -557,13 +604,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [scheduleHide])
 
   useEffect(() => {
-    if (settingsOpen || volumeOpen) {
+    if (settingsOpen || volumeOpen || autoPlayBlocked) {
+      if (autoPlayBlocked) wasAutoPlayBlockedRef.current = true
       clearHideTimer()
       setControlsVisible(true)
-    } else if (pointerInsideRef.current && !keyboardFocusRef.current) {
+      return
+    }
+    if (wasAutoPlayBlockedRef.current) {
+      wasAutoPlayBlockedRef.current = false
+      if (pointerInsideRef.current) revealControls()
+      else hideControls()
+      return
+    }
+    if (pointerInsideRef.current && !keyboardFocusRef.current) {
       revealControls()
     }
-  }, [clearHideTimer, revealControls, settingsOpen, volumeOpen])
+  }, [autoPlayBlocked, clearHideTimer, hideControls, revealControls, settingsOpen, volumeOpen])
 
   useEffect(() => {
     const onPointerDownOutside = (event: PointerEvent) => {
@@ -585,11 +641,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     if (playbackLockedRef.current) {
       // Guests still need one local gesture to satisfy autoplay policy. The
       // room sync layer immediately applies the host's authoritative state.
-      if (video.paused) void video.play().catch(() => undefined)
+      if (video.paused) requestPlay()
       return
     }
     if (video.paused) {
-      void video.play().catch(() => undefined)
+      requestPlay()
     } else {
       video.pause()
     }
@@ -626,9 +682,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   useImperativeHandle(
     ref,
     () => ({
-      play: () => {
-        void videoRef.current?.play().catch(() => undefined)
-      },
+      play: requestPlay,
       pause: () => videoRef.current?.pause(),
       seek: (time: number) => {
         const video = videoRef.current
@@ -639,7 +693,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       getTime: () => videoRef.current?.currentTime ?? 0,
       isPaused: () => videoRef.current?.paused ?? true,
     }),
-    [],
+    [requestPlay],
   )
 
   const seekFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -667,6 +721,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const bufferedPercent = duration ? (buffered / duration) * 100 : 0
   const volumePercent = muted ? 0 : Math.round(clamp(volume, 0, 1) * 100)
   const volumeStyle: VolumeRangeStyle = { '--volume-progress': `${volumePercent}%` }
+  const volumeHudPercent = volumeHud.muted ? 0 : volumeHud.percent
 
   return (
     <div
@@ -744,20 +799,38 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         enabled={danmakuEnabled && !ended && !error}
       />
 
-      {(syncBadge || sourceLabel) && (
+      {syncBadge && (
         <div className={cx('player__top', !showControls && 'is-hidden')}>
           <div className="player__top-left">{syncBadge}</div>
-          {sourceLabel && <span className="player__source">{sourceLabel}</span>}
         </div>
       )}
 
-      {rateBoostActive && (
-        <div className="player__rate-boost" role="status" aria-live="polite">
-          2x 倍速
+      <div className="player__hud">
+        {rateBoostActive && (
+          <div className="player__rate-boost" role="status" aria-live="polite">
+            2x 倍速
+          </div>
+        )}
+        <div
+          className={cx('player__volume-hud', volumeHudVisible && 'is-visible')}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-label={volumeHudPercent === 0 ? '已静音，音量 0%' : `音量 ${volumeHudPercent}%`}
+          aria-hidden={!volumeHudVisible}
+        >
+          {volumeHudPercent === 0 ? (
+            <VolumeX size={18} />
+          ) : volumeHudPercent <= 50 ? (
+            <Volume1 size={18} />
+          ) : (
+            <Volume2 size={18} />
+          )}
+          <span>{volumeHudPercent}%</span>
         </div>
-      )}
+      </div>
 
-      {!started && !error && (
+      {showPoster && !started && !error && (
         <button type="button" className="player__poster-card" onClick={togglePlay}>
           <span className="player__poster-bg" style={{ backgroundImage: `url(${poster})` }} />
           <span className="player__poster-art" style={{ backgroundImage: `url(${poster})` }} />
@@ -809,7 +882,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 if (!video) return
                 video.currentTime = 0
                 setEnded(false)
-                void video.play().catch(() => undefined)
+                requestPlay()
               }}
             >
               <RotateCcw size={14} /> 重看本话
@@ -824,16 +897,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       )}
 
       <div className={cx('player__controls', !showControls && 'is-hidden')}>
-        {showControls && !playbackLocked && started && !playing && !waiting && !ended && !error && (
-          <button
-            type="button"
-            className="player__resume-play"
-            onClick={togglePlay}
-            aria-label="播放"
-          >
-            <Play size={26} fill="currentColor" />
-          </button>
-        )}
+        {showControls &&
+          !playbackLocked &&
+          (!showPoster || started) &&
+          !playing &&
+          !waiting &&
+          !ended &&
+          !error && (
+            <button
+              type="button"
+              className="player__resume-play"
+              onClick={togglePlay}
+              aria-label="播放"
+            >
+              <Play size={26} fill="currentColor" />
+            </button>
+          )}
         <div
           ref={barRef}
           className={cx('player__seek-wrap', playbackLocked && 'is-locked')}
@@ -873,7 +952,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         <div className="player__control-row">
           <button
             type="button"
-            className="player__btn"
+            className="player__btn player__btn--play"
             onClick={togglePlay}
             disabled={playbackLocked}
             aria-label={playing ? '暂停' : '播放'}
@@ -884,30 +963,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               <Play size={19} fill="currentColor" />
             )}
           </button>
-          <button
-            type="button"
-            className="player__btn"
-            disabled={playbackLocked}
-            onClick={() => {
-              const video = videoRef.current
-              if (video) video.currentTime = clamp(video.currentTime - 10, 0, video.duration || 0)
-            }}
-            aria-label="后退 10 秒"
-          >
-            <RotateCcw size={17} />
-          </button>
-          <button
-            type="button"
-            className="player__btn"
-            disabled={playbackLocked}
-            onClick={() => {
-              const video = videoRef.current
-              if (video) video.currentTime = clamp(video.currentTime + 10, 0, video.duration || 0)
-            }}
-            aria-label="前进 10 秒"
-          >
-            <RotateCw size={17} />
-          </button>
+          {onNext && (
+            <button
+              type="button"
+              className="player__btn"
+              onClick={onNext}
+              title={nextLabel}
+              aria-label={nextLabel}
+            >
+              <SkipForward size={18} />
+            </button>
+          )}
 
           <div className="player__time">
             <strong>{formatTime(current)}</strong>
@@ -972,18 +1038,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               title={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
             >
               {danmakuEnabled ? <MessageSquare size={17} /> : <MessageSquareOff size={17} />}
-            </button>
-          )}
-
-          {onNext && (
-            <button
-              type="button"
-              className="player__btn"
-              onClick={onNext}
-              title={nextLabel}
-              aria-label={nextLabel}
-            >
-              <SkipForward size={18} />
             </button>
           )}
 

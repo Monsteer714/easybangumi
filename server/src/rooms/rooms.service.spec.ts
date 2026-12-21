@@ -504,7 +504,7 @@ describe('RoomsService', () => {
   })
 
   describe('switchEpisode', () => {
-    it('switches to a same-anime episode, resets time, and preserves playing', async () => {
+    it('switches to a same-anime episode, resets time, and starts playback', async () => {
       const prisma = createPrismaMock()
       const service = createService(prisma)
       const room = makeRoom({ currentTime: 300, playing: true, version: 2 })
@@ -528,7 +528,7 @@ describe('RoomsService', () => {
       )
       expect(prisma.room.updateMany).toHaveBeenCalledWith({
         where: { id: 'r1', version: 2, status: 'OPEN' },
-        data: { episodeId: 'e2', currentTime: 0, version: { increment: 1 } },
+        data: { episodeId: 'e2', currentTime: 0, playing: true, version: { increment: 1 } },
       })
       expect(update.room.episode).toEqual(target)
       expect(update.state).toEqual(
@@ -543,7 +543,7 @@ describe('RoomsService', () => {
       expect(typeof update.serverNow).toBe('number')
     })
 
-    it('lets co-hosts switch while keeping a paused room paused', async () => {
+    it('lets co-hosts switch from a paused room and starts playback', async () => {
       const prisma = createPrismaMock()
       const service = createService(prisma)
       const room = makeRoom({
@@ -560,14 +560,18 @@ describe('RoomsService', () => {
         episodeId: 'e2',
         episode: target,
         currentTime: 0,
-        playing: false,
+        playing: true,
         version: 5,
       })
 
       const update = await service.switchEpisode('r1', 'u2', { episodeId: 'e2', version: 4 })
 
+      expect(prisma.room.updateMany).toHaveBeenCalledWith({
+        where: { id: 'r1', version: 4, status: 'OPEN' },
+        data: { episodeId: 'e2', currentTime: 0, playing: true, version: { increment: 1 } },
+      })
       expect(update.state).toEqual(
-        expect.objectContaining({ currentTime: 0, playing: false, version: 5, status: 'paused' }),
+        expect.objectContaining({ currentTime: 0, playing: true, version: 5, status: 'playing' }),
       )
     })
 

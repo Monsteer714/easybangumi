@@ -338,6 +338,8 @@ function WatchContent({
               poster={anime.cover}
               title={`${anime.title} · ${episodeLabel(episode.number)}`}
               startTime={initialStart}
+              autoPlay
+              showPoster={false}
               danmaku={danmaku}
               danmakuEnabled={danmakuEnabled}
               onToggleDanmaku={DEMO_MODE ? () => setDanmakuEnabled((value) => !value) : undefined}

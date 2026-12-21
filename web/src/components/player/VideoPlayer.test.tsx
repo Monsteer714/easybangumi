@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VideoPlayer } from './VideoPlayer'
 
@@ -39,6 +39,31 @@ describe('VideoPlayer autoPlay', () => {
 
     fireEvent.loadedMetadata(video)
     expect(playSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('VideoPlayer control bar', () => {
+  it('removes skip-10s buttons and places next episode beside the enlarged play button', () => {
+    const nextLabel = '下一话 · 第 2 话'
+    const { container } = render(
+      <VideoPlayer
+        src="/demo.mp4"
+        poster="/cover.jpg"
+        title="Demo"
+        onNext={vi.fn()}
+        nextLabel={nextLabel}
+      />,
+    )
+    const row = container.querySelector('.player__control-row')
+    if (!row) throw new Error('control row not found')
+
+    expect(screen.queryByRole('button', { name: '后退 10 秒' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '前进 10 秒' })).not.toBeInTheDocument()
+
+    const buttons = within(row as HTMLElement).getAllByRole('button')
+    expect(buttons[0]).toHaveClass('player__btn--play')
+    expect(buttons[0]).toHaveAttribute('aria-label', '播放')
+    expect(buttons[1]).toHaveAttribute('aria-label', nextLabel)
   })
 })
 

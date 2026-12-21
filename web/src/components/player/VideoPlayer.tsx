@@ -22,7 +22,6 @@ import {
   PictureInPicture2,
   Play,
   RotateCcw,
-  RotateCw,
   Settings,
   SkipForward,
   Volume2,
@@ -873,7 +872,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         <div className="player__control-row">
           <button
             type="button"
-            className="player__btn"
+            className="player__btn player__btn--play"
             onClick={togglePlay}
             disabled={playbackLocked}
             aria-label={playing ? '暂停' : '播放'}
@@ -884,30 +883,17 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               <Play size={19} fill="currentColor" />
             )}
           </button>
-          <button
-            type="button"
-            className="player__btn"
-            disabled={playbackLocked}
-            onClick={() => {
-              const video = videoRef.current
-              if (video) video.currentTime = clamp(video.currentTime - 10, 0, video.duration || 0)
-            }}
-            aria-label="后退 10 秒"
-          >
-            <RotateCcw size={17} />
-          </button>
-          <button
-            type="button"
-            className="player__btn"
-            disabled={playbackLocked}
-            onClick={() => {
-              const video = videoRef.current
-              if (video) video.currentTime = clamp(video.currentTime + 10, 0, video.duration || 0)
-            }}
-            aria-label="前进 10 秒"
-          >
-            <RotateCw size={17} />
-          </button>
+          {onNext && (
+            <button
+              type="button"
+              className="player__btn"
+              onClick={onNext}
+              title={nextLabel}
+              aria-label={nextLabel}
+            >
+              <SkipForward size={18} />
+            </button>
+          )}
 
           <div className="player__time">
             <strong>{formatTime(current)}</strong>
@@ -972,18 +958,6 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
               title={danmakuEnabled ? '关闭弹幕' : '开启弹幕'}
             >
               {danmakuEnabled ? <MessageSquare size={17} /> : <MessageSquareOff size={17} />}
-            </button>
-          )}
-
-          {onNext && (
-            <button
-              type="button"
-              className="player__btn"
-              onClick={onNext}
-              title={nextLabel}
-              aria-label={nextLabel}
-            >
-              <SkipForward size={18} />
             </button>
           )}
 

@@ -207,25 +207,24 @@ body {
   font-size: var(--type-meta);
 }
 
-.watch-info__score {
+.watch-anime-card__title {
+  font-size: var(--type-title);
+}
+
+.watch-anime-card__follow {
+  font-size: var(--type-small);
+}
+
+.watch-anime-card__synopsis {
+  font-size: var(--type-small);
+}
+
+.watch-anime-card__meta {
+  font-size: var(--type-meta);
+}
+
+.watch-anime-card__score {
   font-size: var(--type-title-sm);
-}
-
-.watch-info__stat strong {
-  font-size: var(--type-body);
-}
-
-.watch-info__stat > div span {
-  font-size: 11px;
-}
-
-.watch-info__text {
-  font-size: var(--type-body);
-  line-height: 1.85;
-}
-
-.watch-info__hint {
-  font-size: 11px;
 }
 
 .watch-eps__head {
@@ -544,10 +543,6 @@ body {
 
   .comments__head h2 {
     font-size: 19px;
-  }
-
-  .watch-info__text {
-    font-size: 13px;
   }
 
   .watch-eps__list {

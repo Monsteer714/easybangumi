@@ -343,9 +343,49 @@ describe('WatchPage playback source', () => {
     expect(screen.queryByRole('link', { name: '奇幻 / 冒险' })).not.toBeInTheDocument()
   })
 
-  it('toggles follow from the episode header', async () => {
+  it('replaces the old info panel with the anime card directly under the player', async () => {
+    renderWatch()
+    const player = await screen.findByTestId('player')
+
+    const card = document.querySelector('.watch-anime-card')
+    expect(card).toBeInTheDocument()
+    expect(document.querySelector('.watch-info')).not.toBeInTheDocument()
+    expect(player.nextElementSibling).toBe(card)
+    expect(card).toHaveTextContent('葬送的芙莉莲')
+    expect(card).toHaveTextContent('勇者一行击败魔王后的故事。')
+    expect(card).toHaveTextContent('2023 年')
+    expect(card).toHaveTextContent('9.1 分')
+    expect(card?.querySelector('img')).toHaveAttribute('src', '/covers/frieren.jpg')
+    expect(card).not.toHaveTextContent('Madhouse')
+    expect(card).not.toHaveTextContent('Manga')
+    expect(card).not.toHaveTextContent('奇幻')
+  })
+
+  it('shows fallbacks for missing anime card fields', async () => {
+    catalog.items = [
+      makeAnime({
+        year: null,
+        rating: 0,
+        synopsis: '',
+        episodes: [makeEpisode({ number: 1, title: '第 1 话' })],
+      }),
+    ]
     renderWatch()
     await screen.findByTestId('player')
+
+    const card = document.querySelector('.watch-anime-card')
+    expect(card).toHaveTextContent('年份待定')
+    expect(card).toHaveTextContent('暂无评分')
+    expect(card).toHaveTextContent('暂无简介')
+  })
+
+  it('toggles follow from the anime card instead of the episode header', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const card = document.querySelector('.watch-anime-card')
+    expect(card?.querySelector('button')).toHaveTextContent('追番')
+    expect(document.querySelector('.watch-head__actions button')).not.toHaveTextContent('追番')
 
     await userEvent.click(screen.getByRole('button', { name: '追番' }))
 

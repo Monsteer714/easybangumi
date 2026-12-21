@@ -46,6 +46,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/REQUIREMENTS.md](docs/RE
 - Keyboard shortcuts: `Space / K` play/pause, `← →` 5 seconds, hold `→` for temporary 2× speed (indicator in the top-right of the video) and release to restore the previous speed, `↑ ↓` volume, `F` fullscreen, `M` mute.
 - Resume playback, automatic progress saving, next episode after finishing.
 - Watch page supports wide mode: the episode list moves from the right sidebar to the bottom, and the player expands to the content width; text subtitles convert to WebVTT, ASS effects are simplified, PGS/VobSub bitmap subtitles are ignored.
+- Watch page layout: the episode header keeps only the episode title, Japanese title, and watch-together/share actions; the episode eyebrow/watched badge and air-date/duration/genre metadata line are removed. Directly below the player, a Bilibili-style anime card replaces the old info panel with cover, title, 2-line synopsis, year, score (or fallbacks), and the follow button; it switches to a stacked layout at ≤640px.
 - Danmaku layer: Demo local demonstration only; production hides the entry, and there is no backend danmaku system.
 - Mobile adaptation: tap video to show/hide controls, double-tap for fullscreen.
 

@@ -330,6 +330,19 @@ describe('WatchPage playback source', () => {
     expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '0')
   })
 
+  it('omits the episode eyebrow and metadata lines from the watch header', async () => {
+    library.watched = true
+    renderWatch()
+    await screen.findByTestId('player')
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('第 1 话')
+    expect(document.querySelector('.watch-head__jp')).toHaveTextContent('冒険の終わり')
+    expect(document.querySelector('.watch-head__eyebrow')).not.toBeInTheDocument()
+    expect(document.querySelector('.watch-head__meta')).not.toBeInTheDocument()
+    expect(screen.queryByText('已看')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '奇幻 / 冒险' })).not.toBeInTheDocument()
+  })
+
   it('toggles follow from the episode header', async () => {
     renderWatch()
     await screen.findByTestId('player')

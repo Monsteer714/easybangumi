@@ -31,15 +31,7 @@ import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoP
 import { Avatar } from '../components/Avatar'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
-import {
-  cx,
-  episodeLabel,
-  formatDate,
-  formatMinutes,
-  ratingLabel,
-  shortDate,
-  weekdayLabel,
-} from '../lib/format'
+import { cx, episodeLabel, formatDate, ratingLabel, shortDate, weekdayLabel } from '../lib/format'
 
 interface AnimeDetailState {
   slug: string
@@ -411,29 +403,8 @@ function WatchContent({
 
           <div className="watch-head">
             <div className="watch-head__main">
-              <div className="watch-head__eyebrow">
-                <span>{episodeLabel(episode.number)}</span>
-                <span className="watch-head__slash">/</span>
-                <span>{anime.title}</span>
-                {isEpisodeWatched(anime.slug, episode.number) && (
-                  <span className="watch-head__watched">
-                    <Check size={10} /> 已看
-                  </span>
-                )}
-              </div>
               <h1>{episode.title}</h1>
               <p className="watch-head__jp">{episode.titleJa}</p>
-              <div className="watch-head__meta">
-                <span>{formatDate(episode.airDate)}</span>
-                <span>·</span>
-                <span>{formatMinutes(episode.duration)}</span>
-                <span>·</span>
-                {anime.genres[0] && (
-                  <Link to={`/index?q=${encodeURIComponent(anime.genres[0])}`}>
-                    {anime.genres.slice(0, 2).join(' / ')}
-                  </Link>
-                )}
-              </div>
             </div>
             <div className="watch-head__actions">
               <button

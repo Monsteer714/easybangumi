@@ -65,6 +65,7 @@ interface VideoPlayerProps {
   subtitles?: ApiSubtitleTrack[]
   hideResumeHint?: boolean
   playbackLocked?: boolean
+  pageShortcuts?: boolean
   wide?: boolean
   onToggleWide?: () => void
 }
@@ -101,6 +102,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     subtitles = EMPTY_SUBTITLES,
     hideResumeHint = false,
     playbackLocked = false,
+    pageShortcuts = false,
     wide = false,
     onToggleWide,
   },
@@ -124,6 +126,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const rateBoostPreviousRef = useRef<number | null>(null)
   const playbackLockedRef = useRef(playbackLocked)
   playbackLockedRef.current = playbackLocked
+  const pageShortcutsRef = useRef(pageShortcuts)
+  pageShortcutsRef.current = pageShortcuts
 
   const [playing, setPlaying] = useState(false)
   const [started, setStarted] = useState(false)
@@ -412,16 +416,20 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       }
     }
 
+    const isEditableTarget = (node: EventTarget | null) => {
+      if (!(node instanceof HTMLElement)) return false
+      if (node.isContentEditable) return true
+      return Boolean(
+        node.closest(
+          'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [role="combobox"], [role="searchbox"]',
+        ),
+      )
+    }
+
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable
-      ) {
-        return
-      }
+      if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
       const focused =
+        pageShortcutsRef.current ||
         hoverRef.current ||
         wrapRef.current?.contains(document.activeElement) ||
         document.fullscreenElement === wrapRef.current

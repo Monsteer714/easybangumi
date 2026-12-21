@@ -203,3 +203,92 @@ describe('VideoPlayer volume popover', () => {
     expect(range.style.getPropertyValue('--volume-progress')).toBe('40%')
   })
 })
+
+describe('VideoPlayer page-wide shortcuts', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  it('maps keys from blank page areas without revealing hidden controls', () => {
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" pageShortcuts />,
+    )
+    const video = container.querySelector('video')
+    const controls = container.querySelector('.player__controls')
+    if (!video || !controls) throw new Error('player elements not found')
+    Object.defineProperty(video, 'duration', { configurable: true, value: 100 })
+    video.currentTime = 20
+
+    expect(controls).toHaveClass('is-hidden')
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' })
+    expect(playSpy).toHaveBeenCalledTimes(1)
+    expect(controls).toHaveClass('is-hidden')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft', code: 'ArrowLeft' })
+    expect(video.currentTime).toBe(15)
+
+    expect(video.volume).toBe(1)
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBeCloseTo(0.95)
+
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(true)
+  })
+
+  it('keeps shortcuts active on buttons but ignores editable controls', () => {
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" pageShortcuts />,
+    )
+    const video = container.querySelector('video')
+    if (!video) throw new Error('video element not found')
+    const button = document.createElement('button')
+    const input = document.createElement('input')
+    document.body.append(button, input)
+
+    fireEvent.keyDown(button, { code: 'Space', key: ' ' })
+    expect(playSpy).toHaveBeenCalledTimes(1)
+
+    input.focus()
+    fireEvent.keyDown(input, { code: 'Space', key: ' ' })
+    fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(playSpy).toHaveBeenCalledTimes(1)
+    expect(video.volume).toBe(1)
+
+    input.blur()
+    const range = screen.getByRole('slider', { name: '音量' })
+    range.focus()
+    fireEvent.keyDown(range, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBe(1)
+
+    button.remove()
+    input.remove()
+  })
+
+  it('keeps room-style shortcuts gated by hover when pageShortcuts is off', () => {
+    const { container } = render(<VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" />)
+    const player = container.querySelector('.player')
+    if (!player) throw new Error('player element not found')
+
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' })
+    expect(playSpy).not.toHaveBeenCalled()
+
+    fireEvent.pointerEnter(player)
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' })
+    expect(playSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds ArrowRight for temporary 2x speed and restores on keyup', () => {
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" pageShortcuts />,
+    )
+    const video = container.querySelector('video')
+    if (!video) throw new Error('video element not found')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
+    act(() => vi.advanceTimersByTime(350))
+    expect(video.playbackRate).toBe(2)
+
+    fireEvent.keyUp(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
+    expect(video.playbackRate).toBe(1)
+  })
+})

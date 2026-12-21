@@ -15,6 +15,7 @@ interface CapturedPlayerProps {
   startTime?: number
   subtitles?: ApiSubtitleTrack[]
   sourceLabel?: string
+  pageShortcuts?: boolean
   onProgress?: (seconds: number, duration: number) => void
   onEnded?: () => void
   onPause?: () => void
@@ -177,6 +178,7 @@ describe('WatchPage playback source', () => {
     const player = await screen.findByTestId('player')
     expect(player).toHaveAttribute('data-src', 'http://media.local/hls.m3u8')
     expect(player).toHaveAttribute('data-source-label', 'API HLS · 1080P')
+    expect(playerState.props?.pageShortcuts).toBe(true)
     expect(playerState.props?.subtitles).toEqual(subtitles)
     expect(playbackApi.getPlaybackByAnimeEpisode).toHaveBeenCalledWith(
       'frieren',

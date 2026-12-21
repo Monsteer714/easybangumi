@@ -367,6 +367,7 @@ function WatchContent({
               qualityLabel={qualityLabel}
               wide={wideMode}
               onToggleWide={onToggleWide}
+              pageShortcuts
             />
           ) : (
             <WatchSourceGate

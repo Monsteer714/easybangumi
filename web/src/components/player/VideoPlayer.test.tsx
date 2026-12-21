@@ -99,7 +99,13 @@ describe('VideoPlayer pointer-driven controls', () => {
 
   function renderPlayer() {
     const view = render(
-      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" sourceLabel="API HLS" />,
+      <VideoPlayer
+        src="/demo.mp4"
+        poster="/cover.jpg"
+        title="Demo"
+        sourceLabel="API HLS"
+        syncBadge={<span>SYNC</span>}
+      />,
     )
     const player = view.container.querySelector('.player')
     const controls = view.container.querySelector('.player__controls')
@@ -113,6 +119,7 @@ describe('VideoPlayer pointer-driven controls', () => {
 
     expect(controls).toHaveClass('is-hidden')
     expect(top).toHaveClass('is-hidden')
+    expect(document.querySelector('.player__source')).not.toBeInTheDocument()
 
     fireEvent.pointerEnter(player)
     expect(controls).not.toHaveClass('is-hidden')
@@ -337,8 +344,67 @@ describe('VideoPlayer page-wide shortcuts', () => {
     fireEvent.keyDown(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
     act(() => vi.advanceTimersByTime(350))
     expect(video.playbackRate).toBe(2)
+    expect(container.querySelector('.player__hud .player__rate-boost')).toBeInTheDocument()
 
     fireEvent.keyUp(document.body, { key: 'ArrowRight', code: 'ArrowRight' })
     expect(video.playbackRate).toBe(1)
+  })
+
+  it('shows a fading volume HUD for keyboard volume and mute shortcuts', () => {
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" pageShortcuts />,
+    )
+    const video = container.querySelector('video')
+    const hud = container.querySelector('.player__volume-hud')
+    if (!video || !hud) throw new Error('volume HUD elements not found')
+    video.volume = 0.9
+
+    expect(hud).not.toHaveClass('is-visible')
+    expect(hud).toHaveAttribute('aria-hidden', 'true')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', code: 'ArrowUp' })
+    expect(video.volume).toBeCloseTo(0.95)
+    expect(video.muted).toBe(false)
+    expect(hud).toHaveClass('is-visible')
+    expect(hud).toHaveTextContent('95%')
+    expect(hud).toHaveAttribute('aria-hidden', 'false')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-2')
+
+    act(() => vi.advanceTimersByTime(1199))
+    expect(hud).toHaveClass('is-visible')
+    act(() => vi.advanceTimersByTime(1))
+    expect(hud).not.toHaveClass('is-visible')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBeCloseTo(0.9)
+    act(() => vi.advanceTimersByTime(500))
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBeCloseTo(0.85)
+    act(() => vi.advanceTimersByTime(1000))
+    expect(hud).toHaveClass('is-visible')
+    act(() => vi.advanceTimersByTime(200))
+    expect(hud).not.toHaveClass('is-visible')
+
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(true)
+    expect(hud).toHaveTextContent('0%')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-x')
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(false)
+    expect(hud).toHaveTextContent('85%')
+    fireEvent.keyDown(document.body, { key: 'm', code: 'KeyM' })
+    expect(video.muted).toBe(true)
+
+    fireEvent.keyDown(document.body, { key: 'ArrowUp', code: 'ArrowUp' })
+    expect(video.volume).toBeCloseTo(0.05)
+    expect(video.muted).toBe(false)
+    expect(hud).toHaveTextContent('5%')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-1')
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown' })
+    expect(video.volume).toBe(0)
+    expect(video.muted).toBe(true)
+    expect(hud).toHaveTextContent('0%')
+    expect(hud.querySelector('svg')).toHaveClass('lucide-volume-x')
   })
 })

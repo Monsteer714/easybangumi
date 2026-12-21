@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Settings,
   SkipForward,
+  Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -124,6 +125,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const holdControlsRef = useRef(false)
   const wasAutoPlayBlockedRef = useRef(false)
   const hideControlsTimerRef = useRef<number | null>(null)
+  const volumeHudTimerRef = useRef<number | null>(null)
   const rateBoostTimerRef = useRef<number | null>(null)
   const rateBoostPreviousRef = useRef<number | null>(null)
   const playbackLockedRef = useRef(playbackLocked)
@@ -143,6 +145,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [controlsVisible, setControlsVisible] = useState(false)
   const [volumeOpen, setVolumeOpen] = useState(false)
   const [autoPlayBlocked, setAutoPlayBlocked] = useState(false)
+  const [volumeHud, setVolumeHud] = useState({ percent: 0, muted: true })
+  const [volumeHudVisible, setVolumeHudVisible] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState(false)
   const [ended, setEnded] = useState(false)
@@ -182,6 +186,19 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         setVolumeOpen(false)
       },
     )
+  }, [])
+
+  const announceVolume = useCallback((value: number, isMuted: boolean) => {
+    const percent = isMuted ? 0 : Math.round(clamp(value, 0, 1) * 100)
+    setVolumeHud({ percent, muted: isMuted || percent === 0 })
+    setVolumeHudVisible(true)
+    if (volumeHudTimerRef.current !== null) {
+      window.clearTimeout(volumeHudTimerRef.current)
+    }
+    volumeHudTimerRef.current = window.setTimeout(() => {
+      volumeHudTimerRef.current = null
+      setVolumeHudVisible(false)
+    }, 1200)
   }, [])
 
   const emitProgress = (force = false) => {
@@ -481,14 +498,18 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         event.preventDefault()
         if (playbackLockedRef.current) return
         video.currentTime = clamp(video.currentTime - 5, 0, video.duration || 0)
-      } else if (event.key === 'ArrowUp') {
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault()
-        video.volume = clamp(video.volume + 0.05, 0, 1)
-      } else if (event.key === 'ArrowDown') {
-        event.preventDefault()
-        video.volume = clamp(video.volume - 0.05, 0, 1)
+        const step = event.key === 'ArrowUp' ? 0.05 : -0.05
+        const current = video.muted ? 0 : video.volume
+        const next = clamp(current + step, 0, 1)
+        video.volume = next
+        video.muted = next === 0
+        announceVolume(next, next === 0)
       } else if (event.key.toLowerCase() === 'm') {
-        video.muted = !video.muted
+        const nextMuted = !video.muted
+        video.muted = nextMuted
+        announceVolume(video.volume, nextMuted)
       } else if (event.key.toLowerCase() === 'f') {
         void toggleFullscreen()
       }
@@ -531,10 +552,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       document.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', resetRateBoost)
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      if (volumeHudTimerRef.current !== null) {
+        window.clearTimeout(volumeHudTimerRef.current)
+        volumeHudTimerRef.current = null
+      }
       resetRateBoost()
     }
     // toggleFullscreen 读取的都是 ref，不需要额外依赖。
-  }, [])
+  }, [announceVolume])
 
   useEffect(() => {
     const video = videoRef.current
@@ -696,6 +721,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const bufferedPercent = duration ? (buffered / duration) * 100 : 0
   const volumePercent = muted ? 0 : Math.round(clamp(volume, 0, 1) * 100)
   const volumeStyle: VolumeRangeStyle = { '--volume-progress': `${volumePercent}%` }
+  const volumeHudPercent = volumeHud.muted ? 0 : volumeHud.percent
 
   return (
     <div
@@ -773,18 +799,36 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         enabled={danmakuEnabled && !ended && !error}
       />
 
-      {(syncBadge || sourceLabel) && (
+      {syncBadge && (
         <div className={cx('player__top', !showControls && 'is-hidden')}>
           <div className="player__top-left">{syncBadge}</div>
-          {sourceLabel && <span className="player__source">{sourceLabel}</span>}
         </div>
       )}
 
-      {rateBoostActive && (
-        <div className="player__rate-boost" role="status" aria-live="polite">
-          2x 倍速
+      <div className="player__hud">
+        {rateBoostActive && (
+          <div className="player__rate-boost" role="status" aria-live="polite">
+            2x 倍速
+          </div>
+        )}
+        <div
+          className={cx('player__volume-hud', volumeHudVisible && 'is-visible')}
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          aria-label={volumeHudPercent === 0 ? '已静音，音量 0%' : `音量 ${volumeHudPercent}%`}
+          aria-hidden={!volumeHudVisible}
+        >
+          {volumeHudPercent === 0 ? (
+            <VolumeX size={18} />
+          ) : volumeHudPercent <= 50 ? (
+            <Volume1 size={18} />
+          ) : (
+            <Volume2 size={18} />
+          )}
+          <span>{volumeHudPercent}%</span>
         </div>
-      )}
+      </div>
 
       {showPoster && !started && !error && (
         <button type="button" className="player__poster-card" onClick={togglePlay}>

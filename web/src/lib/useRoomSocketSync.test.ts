@@ -223,6 +223,32 @@ describe('useRoomSocketSync episode events', () => {
     unmount()
   })
 
+  it('holds initial room playback until the player has started', async () => {
+    const socket = createSocket()
+    socketClient.io.mockReturnValue(socket)
+    const playerRef = makePlayerRef()
+    const startedRef = { current: false }
+    const { result, unmount } = renderHook(() =>
+      useRoomSocketSync({ roomId: 'r1', userId: 'u2', playerRef, startedRef }),
+    )
+
+    await waitFor(() => expect(socket.handlers.has('room:snapshot')).toBe(true))
+    act(() => socket.handlers.get('connect')?.())
+    const initial = makeSnapshot({ guest: true, playing: true, currentTime: 12, version: 2 })
+    act(() => socket.handlers.get('room:snapshot')?.(initial))
+
+    expect(result.current.room).toEqual(initial.room)
+    expect(result.current.role).toBe('guest')
+    expect(playerRef.current?.play).not.toHaveBeenCalled()
+    expect(playerRef.current?.seek).not.toHaveBeenCalled()
+
+    startedRef.current = true
+    act(() => result.current.notifyPlay())
+    expect(playerRef.current?.play).toHaveBeenCalled()
+    expect(playerRef.current?.seek).toHaveBeenCalled()
+    unmount()
+  })
+
   it('rejects episode switching for guests', async () => {
     const socket = createSocket()
     socketClient.io.mockReturnValue(socket)

@@ -250,13 +250,14 @@ Implemented:
   volume, subtitles, PiP, and fullscreen.
 - Host/co-host episode switching uses Socket.IO `room:episode { episodeId, version }`;
   the server validates the open room, host/co-host role, and same-anime target,
-  resets `currentTime` to 0 while preserving `playing`, increments `version`, and
+  resets `currentTime` to 0 and sets `playing` to true, increments `version`, and
   broadcasts `room:episode { room, state, serverNow }` to all members. Guests get
   the toast `只有房主或联合主持可以切换集数`; version conflicts reuse rejoin/snapshot
   refresh. Every same-anime episode in the room episode list is clickable (unaired
   or unavailable targets show the existing waiting/error gate); switching keeps
   `/rooms/:id`, room name, membership, and chat intact, refetches
-  `/api/playback/episodes/:id`, and preserves playing/paused state. Socket.IO
+  `/api/playback/episodes/:id`, and auto-plays the new episode for all members.
+  Socket.IO
   payloads stay hand-written outside OpenAPI. Room controller permission is
   derived from the REST snapshot (`room.hostId === user.id` or member role
   `CO_HOST`) so the host is not misclassified as a guest while Socket.IO is

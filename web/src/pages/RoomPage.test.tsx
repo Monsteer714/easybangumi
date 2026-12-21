@@ -225,12 +225,16 @@ describe('RoomPage demo episode switching', () => {
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('芙莉莲 · 深夜补番会')
     expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 12 话')
+    expect(playerControl.props?.autoPlay).toBe(false)
+    expect(playerControl.props?.showPoster).toBe(true)
 
     clickEpisode(/前夜/)
 
     expect(roomSync.notifyEpisode).toHaveBeenCalledWith(11, true)
     expect(playerControl.seek).toHaveBeenCalledWith(0)
     expect(playerControl.play).toHaveBeenCalled()
+    expect(playerControl.props?.autoPlay).toBe(true)
+    expect(playerControl.props?.showPoster).toBe(false)
     expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('前夜')
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('芙莉莲 · 深夜补番会')
     expect(document.querySelector('.room-title-row__main p')).toHaveTextContent('第 11 话')
@@ -244,6 +248,23 @@ describe('RoomPage demo episode switching', () => {
     expect(document.querySelectorAll('.chat-message')).toHaveLength(3)
     expect(document.querySelector('.chat-message.is-system')).toHaveTextContent('欢迎来到放映室')
     expect(window.localStorage.getItem('fanyu.room.episode.frieren-night')).toBe('11')
+  })
+
+  it('starts playback when a paused host switches episodes', () => {
+    playerControl.paused = true
+    renderRoom()
+
+    expect(playerControl.props?.autoPlay).toBe(false)
+    expect(playerControl.props?.showPoster).toBe(true)
+
+    clickEpisode(/前夜/)
+
+    expect(roomSync.notifyEpisode).toHaveBeenCalledWith(11, true)
+    expect(playerControl.seek).toHaveBeenCalledWith(0)
+    expect(playerControl.play).toHaveBeenCalled()
+    expect(playerControl.pause).not.toHaveBeenCalled()
+    expect(playerControl.props?.autoPlay).toBe(true)
+    expect(playerControl.props?.showPoster).toBe(false)
   })
 
   it('denies episode switching to guests with a toast', () => {
@@ -307,7 +328,7 @@ describe('RoomPage demo episode switching', () => {
     expect(library.saveProgress).toHaveBeenCalledWith('frieren', 12, 30, 1440)
   })
 
-  it('applies a remote episode event without rebroadcasting', () => {
+  it('auto-plays a remote episode switch even when the previous room was paused', () => {
     renderRoom()
     const onRemoteEpisode = roomSync.onRemoteEpisode
     if (!onRemoteEpisode) throw new Error('remote episode handler not captured')
@@ -316,7 +337,10 @@ describe('RoomPage demo episode switching', () => {
 
     expect(roomSync.notifyEpisode).not.toHaveBeenCalled()
     expect(playerControl.seek).toHaveBeenCalledWith(0)
-    expect(playerControl.pause).toHaveBeenCalled()
+    expect(playerControl.play).toHaveBeenCalled()
+    expect(playerControl.pause).not.toHaveBeenCalled()
+    expect(playerControl.props?.autoPlay).toBe(true)
+    expect(playerControl.props?.showPoster).toBe(false)
     expect(document.querySelector('.watch-ep.is-active')).toHaveTextContent('前夜')
     expect(document.querySelector('.room-chat__pinned')).toHaveTextContent('第 11 话')
     expect(document.querySelector('.room-title-row__main p')).toHaveTextContent('第 11 话')

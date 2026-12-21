@@ -118,7 +118,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
   const roomStartTime = room.custom ? 0 : Math.min(elapsedMinutes * 60, 600)
   const [episodeStartTime, setEpisodeStartTime] = useState(roomStartTime)
 
-  const applyEpisodeState = (targetNumber: number, playing: boolean) => {
+  const applyEpisodeState = (targetNumber: number) => {
     if (!anime) return
     const target = anime.episodes.find((item) => item.number === targetNumber)
     if (!target) return
@@ -131,19 +131,18 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
     }, 100)
     setCurrentEpisodeNumber(targetNumber)
     setEpisodeStartTime(0)
-    setAutoPlayEpisode(playing ? targetNumber : null)
-    playingRef.current = playing
+    setAutoPlayEpisode(targetNumber)
+    playingRef.current = true
     writeStorage(`fanyu.room.episode.${room.id}`, targetNumber)
     const player = playerRef.current
     if (available && player) {
       player.seek(0)
-      if (playing) player.play()
-      else player.pause()
+      player.play()
     }
   }
 
   const sync = useRoomSync(room.id, playerRef, seedMessages, (event: RemoteEpisodeEvent) => {
-    applyEpisodeState(event.episode, event.playing)
+    applyEpisodeState(event.episode)
   })
 
   const members = Array.from(
@@ -205,9 +204,8 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
       toast('只有房主或联合主持可以切换集数', 'info')
       return
     }
-    const playing = playerRef.current ? !playerRef.current.isPaused() : playingRef.current
-    sync.notifyEpisode(targetNumber, playing)
-    applyEpisodeState(targetNumber, playing)
+    sync.notifyEpisode(targetNumber, true)
+    applyEpisodeState(targetNumber)
   }
 
   const invitation = `${window.location.origin}/rooms/${room.id} 邀请码 ${room.code}`
@@ -283,6 +281,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
                 title={`${anime.title} · ${episodeLabel(episode.number)}`}
                 startTime={episodeStartTime}
                 autoPlay={autoPlayEpisode === episode.number}
+                showPoster={autoPlayEpisode === null}
                 hideResumeHint
                 sourceLabel="ROOM SYNC · HLS"
                 syncBadge={
@@ -677,6 +676,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
   const chatListRef = useRef<HTMLDivElement>(null)
   const lastApiSave = useRef(0)
   const lastEpisodeRef = useRef<{ roomId: string; episodeId: string } | null>(null)
+  const playbackStartedRef = useRef(false)
   const [chatText, setChatText] = useState('')
   const [roomFetch, setRoomFetch] = useState<RoomFetchState | null>(null)
   const [playbackFetch, setPlaybackFetch] = useState<RoomPlaybackFetch | null>(null)
@@ -713,7 +713,12 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     roomId: snapshot?.room.id ?? '',
     userId: user?.id ?? '',
     playerRef,
+    startedRef: playbackStartedRef,
   })
+
+  useEffect(() => {
+    playbackStartedRef.current = false
+  }, [roomId])
   const socketRoom =
     snapshot && sync.room?.id === snapshot.room.id ? sync.room : (snapshot?.room ?? null)
   const latestState =
@@ -827,7 +832,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     ) {
       return
     }
-    setAutoPlayEpisodeId(socketRoom.playing ? socketRoom.episodeId : null)
+    setAutoPlayEpisodeId(socketRoom.episodeId)
   }, [socketRoom])
 
   useEffect(() => {
@@ -998,6 +1003,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
                 title={`${anime.titleCn} · ${episodeLabel(episode.number)}`}
                 startTime={playbackStartTime}
                 autoPlay={autoPlayEpisodeId === episode.id}
+                showPoster={autoPlayEpisodeId === null}
                 hideResumeHint
                 playbackLocked={!canControl}
                 subtitles={playback.subtitles}
@@ -1011,6 +1017,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
                 }
                 danmakuEnabled={false}
                 onPlay={() => {
+                  playbackStartedRef.current = true
                   if (!sync.isApplying()) sync.notifyPlay()
                 }}
                 onPause={() => {

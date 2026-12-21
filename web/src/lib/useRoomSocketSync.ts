@@ -55,6 +55,7 @@ interface UseRoomSocketSyncOptions {
   roomId: string
   userId: string
   playerRef: RefObject<VideoPlayerHandle | null>
+  startedRef?: RefObject<boolean>
 }
 
 export interface RoomSocketSync {
@@ -100,6 +101,7 @@ export function useRoomSocketSync({
   roomId,
   userId,
   playerRef,
+  startedRef,
 }: UseRoomSocketSyncOptions): RoomSocketSync {
   const [session, setSession] = useState<RoomSessionState>(() => createSessionState(roomId, userId))
   const [latency, setLatency] = useState(0)
@@ -174,6 +176,7 @@ export function useRoomSocketSync({
   }
 
   const applyState = (state: ApiRoomState, eventServerNow: number, force = false) => {
+    if (startedRef?.current === false) return
     const player = playerRef.current
     if (!player) return
     if (state.hostId === userId && !force) return
@@ -440,6 +443,7 @@ export function useRoomSocketSync({
       heartbeatTimer = window.setInterval(() => {
         const player = playerRef.current
         if (!player || !canControlRef.current || !socket?.connected) return
+        if (startedRef?.current === false) return
         sendControl(player.isPaused() ? 'pause' : 'play', player.getTime())
       }, HEARTBEAT_MS)
     }

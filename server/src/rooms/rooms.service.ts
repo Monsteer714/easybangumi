@@ -400,8 +400,8 @@ export class RoomsService {
       throw new BadRequestException('Episode must belong to the same anime')
     }
 
-    // Keep the same optimistic concurrency guard as playback controls; the
-    // playing flag is intentionally left unchanged.
+    // Keep the same optimistic concurrency guard as playback controls and
+    // start the new episode immediately for every member.
     const result = await this.prisma.room.updateMany({
       where: {
         id: room.id,
@@ -411,6 +411,7 @@ export class RoomsService {
       data: {
         episodeId: target.id,
         currentTime: 0,
+        playing: true,
         version: { increment: 1 },
       },
     })

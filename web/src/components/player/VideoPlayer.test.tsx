@@ -40,6 +40,31 @@ describe('VideoPlayer autoPlay', () => {
     fireEvent.loadedMetadata(video)
     expect(playSpy).not.toHaveBeenCalled()
   })
+
+  it('hides the poster when showPoster is false and exposes resume after autoplay rejection', async () => {
+    playSpy.mockRejectedValueOnce(new Error('NotAllowedError'))
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" autoPlay showPoster={false} />,
+    )
+    const video = container.querySelector('video')
+    const controls = container.querySelector('.player__controls')
+    if (!video || !controls) throw new Error('player elements not found')
+
+    expect(container.querySelector('.player__poster-card')).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.loadedMetadata(video)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(container.querySelector('.player__poster-card')).not.toBeInTheDocument()
+    expect(controls).not.toHaveClass('is-hidden')
+    const resumeButton = container.querySelector('.player__resume-play')
+    expect(resumeButton).toBeInTheDocument()
+
+    fireEvent.click(resumeButton as HTMLElement)
+    expect(playSpy).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('VideoPlayer control bar', () => {

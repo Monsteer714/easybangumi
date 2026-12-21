@@ -65,6 +65,7 @@ interface VideoPlayerProps {
   hideResumeHint?: boolean
   playbackLocked?: boolean
   pageShortcuts?: boolean
+  showPoster?: boolean
   wide?: boolean
   onToggleWide?: () => void
 }
@@ -102,6 +103,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     hideResumeHint = false,
     playbackLocked = false,
     pageShortcuts = false,
+    showPoster = true,
     wide = false,
     onToggleWide,
   },
@@ -120,6 +122,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const seekingRef = useRef(false)
   const keyboardFocusRef = useRef(false)
   const holdControlsRef = useRef(false)
+  const wasAutoPlayBlockedRef = useRef(false)
   const hideControlsTimerRef = useRef<number | null>(null)
   const rateBoostTimerRef = useRef<number | null>(null)
   const rateBoostPreviousRef = useRef<number | null>(null)
@@ -139,6 +142,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [rateBoostActive, setRateBoostActive] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(false)
   const [volumeOpen, setVolumeOpen] = useState(false)
+  const [autoPlayBlocked, setAutoPlayBlocked] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState(false)
   const [ended, setEnded] = useState(false)
@@ -149,7 +153,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   const [hoverTime, setHoverTime] = useState<number | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [retryKey, setRetryKey] = useState(0)
-  holdControlsRef.current = settingsOpen || volumeOpen
+  holdControlsRef.current = settingsOpen || volumeOpen || autoPlayBlocked
 
   const fallbackHref = useMemo(() => {
     if (!fallbackSrc) return null
@@ -162,6 +166,23 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
 
   const handlers = useRef({ onProgress, onPlay, onPause, onSeeked, onEnded })
   handlers.current = { onProgress, onPlay, onPause, onSeeked, onEnded }
+
+  const requestPlay = useCallback(() => {
+    const video = videoRef.current
+    if (!video || !video.paused) return
+    const playRequest = video.play()
+    if (!playRequest) return
+    void playRequest.then(
+      () => setAutoPlayBlocked(false),
+      () => {
+        if (!video.paused) return
+        setAutoPlayBlocked(true)
+        setControlsVisible(true)
+        setSettingsOpen(false)
+        setVolumeOpen(false)
+      },
+    )
+  }, [])
 
   const emitProgress = (force = false) => {
     const video = videoRef.current
@@ -184,6 +205,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     setStarted(false)
     setEnded(false)
     setError(false)
+    setAutoPlayBlocked(false)
     setCurrent(0)
     setDuration(0)
     setBuffered(0)
@@ -265,13 +287,14 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       }
       if (autoPlayPendingRef.current) {
         autoPlayPendingRef.current = false
-        if (video.paused) void video.play().catch(() => undefined)
+        requestPlay()
       }
     }
     const onPlayEvent = () => {
       setPlaying(true)
       setStarted(true)
       setEnded(false)
+      setAutoPlayBlocked(false)
       if (video.duration > 0) {
         handlers.current.onProgress?.(video.currentTime, video.duration)
       }
@@ -336,7 +359,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       video.removeEventListener('ratechange', onRate)
       video.removeEventListener('error', onError)
     }
-  }, [startTime, fallbackHref])
+  }, [startTime, fallbackHref, requestPlay])
 
   // Progress can arrive after the media metadata (hard reload + auth bootstrap).
   // Apply the first non-zero resume value once, without resetting a video that
@@ -556,13 +579,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   }, [scheduleHide])
 
   useEffect(() => {
-    if (settingsOpen || volumeOpen) {
+    if (settingsOpen || volumeOpen || autoPlayBlocked) {
+      if (autoPlayBlocked) wasAutoPlayBlockedRef.current = true
       clearHideTimer()
       setControlsVisible(true)
-    } else if (pointerInsideRef.current && !keyboardFocusRef.current) {
+      return
+    }
+    if (wasAutoPlayBlockedRef.current) {
+      wasAutoPlayBlockedRef.current = false
+      if (pointerInsideRef.current) revealControls()
+      else hideControls()
+      return
+    }
+    if (pointerInsideRef.current && !keyboardFocusRef.current) {
       revealControls()
     }
-  }, [clearHideTimer, revealControls, settingsOpen, volumeOpen])
+  }, [autoPlayBlocked, clearHideTimer, hideControls, revealControls, settingsOpen, volumeOpen])
 
   useEffect(() => {
     const onPointerDownOutside = (event: PointerEvent) => {
@@ -584,11 +616,11 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
     if (playbackLockedRef.current) {
       // Guests still need one local gesture to satisfy autoplay policy. The
       // room sync layer immediately applies the host's authoritative state.
-      if (video.paused) void video.play().catch(() => undefined)
+      if (video.paused) requestPlay()
       return
     }
     if (video.paused) {
-      void video.play().catch(() => undefined)
+      requestPlay()
     } else {
       video.pause()
     }
@@ -625,9 +657,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
   useImperativeHandle(
     ref,
     () => ({
-      play: () => {
-        void videoRef.current?.play().catch(() => undefined)
-      },
+      play: requestPlay,
       pause: () => videoRef.current?.pause(),
       seek: (time: number) => {
         const video = videoRef.current
@@ -638,7 +668,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       getTime: () => videoRef.current?.currentTime ?? 0,
       isPaused: () => videoRef.current?.paused ?? true,
     }),
-    [],
+    [requestPlay],
   )
 
   const seekFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -756,7 +786,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         </div>
       )}
 
-      {!started && !error && (
+      {showPoster && !started && !error && (
         <button type="button" className="player__poster-card" onClick={togglePlay}>
           <span className="player__poster-bg" style={{ backgroundImage: `url(${poster})` }} />
           <span className="player__poster-art" style={{ backgroundImage: `url(${poster})` }} />
@@ -808,7 +838,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
                 if (!video) return
                 video.currentTime = 0
                 setEnded(false)
-                void video.play().catch(() => undefined)
+                requestPlay()
               }}
             >
               <RotateCcw size={14} /> 重看本话
@@ -823,16 +853,22 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       )}
 
       <div className={cx('player__controls', !showControls && 'is-hidden')}>
-        {showControls && !playbackLocked && started && !playing && !waiting && !ended && !error && (
-          <button
-            type="button"
-            className="player__resume-play"
-            onClick={togglePlay}
-            aria-label="播放"
-          >
-            <Play size={26} fill="currentColor" />
-          </button>
-        )}
+        {showControls &&
+          !playbackLocked &&
+          (!showPoster || started) &&
+          !playing &&
+          !waiting &&
+          !ended &&
+          !error && (
+            <button
+              type="button"
+              className="player__resume-play"
+              onClick={togglePlay}
+              aria-label="播放"
+            >
+              <Play size={26} fill="currentColor" />
+            </button>
+          )}
         <div
           ref={barRef}
           className={cx('player__seek-wrap', playbackLocked && 'is-locked')}

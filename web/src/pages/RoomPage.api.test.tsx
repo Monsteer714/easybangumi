@@ -284,6 +284,7 @@ describe('ApiRoomPage episode switching', () => {
     expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 1 话')
     expect(playerControl.props?.startTime).toBe(120)
     expect(playerControl.props?.autoPlay).toBe(false)
+    expect(playerControl.props?.showPoster).toBe(true)
     expect(screen.getByText('这一集好看')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /第二话/ }))
@@ -312,29 +313,34 @@ describe('ApiRoomPage episode switching', () => {
     expect(screen.getByTestId('api-room-player')).toBeInTheDocument()
     expect(playerControl.props?.startTime).toBe(0)
     expect(playerControl.props?.autoPlay).toBe(true)
+    expect(playerControl.props?.showPoster).toBe(false)
   })
 
-  it('keeps a paused room paused after switching episodes', async () => {
+  it('starts playback after switching episodes from a paused room', async () => {
     const pausedSnapshot = makeRoomSnapshot({ playing: false })
     api.joinRoom.mockResolvedValue(pausedSnapshot)
     socketSync.value = makeSyncState(pausedSnapshot)
     renderApiRoom()
 
     expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
+    expect(playerControl.props?.autoPlay).toBe(false)
+    expect(playerControl.props?.showPoster).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /第二话/ }))
 
     const updated = makeRoomSnapshot({
       episodeId: 'ep-2',
       number: 2,
       title: '第二话',
-      playing: false,
+      playing: true,
       version: 4,
       currentTime: 0,
     })
     updateSocketState({ room: updated.room, state: updated.state })
 
     await waitFor(() => expect(playerControl.props?.title).toBe('葬送的芙莉莲 · 第 2 话'))
-    expect(playerControl.props?.autoPlay).toBe(false)
+    expect(playerControl.props?.autoPlay).toBe(true)
+    expect(playerControl.props?.showPoster).toBe(false)
+    expect(playerControl.props?.startTime).toBe(0)
   })
 
   it('treats the room host as controller while the socket is still connecting', async () => {

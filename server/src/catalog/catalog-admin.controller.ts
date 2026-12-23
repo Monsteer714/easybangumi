@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { AdminGuard } from '../auth/admin.guard'
 import { SessionGuard } from '../auth/session.guard'
 import { ZodValidationPipe } from '../common/zod-validation.pipe'
-import { BangumiError } from './bangumi.client'
+import { BangumiError } from '../bangumi/bangumi.client'
 import { CatalogImportService } from './catalog-import.service'
 
 const SearchQuerySchema = z.object({

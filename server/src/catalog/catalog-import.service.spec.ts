@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { applyEpisodeOffset } from '../acquisitions/release/episode'
-import type { BangumiClient } from './bangumi.client'
+import type { BangumiClient } from '../bangumi/bangumi.client'
 import { CatalogImportService } from './catalog-import.service'
 import type { BangumiService } from './bangumi.service'
 import type { PrismaService } from '../prisma/prisma.service'

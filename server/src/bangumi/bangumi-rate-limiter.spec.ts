@@ -41,6 +41,32 @@ describe('LocalBangumiRateLimiter', () => {
 
     expect(sleep).toHaveBeenCalledWith(30_000)
   })
+
+  it('supports the default sleep and ignores invalid cooldown values', async () => {
+    const limiter = new LocalBangumiRateLimiter({ minIntervalMs: 1 })
+    await limiter.acquire()
+    await limiter.acquire()
+    await limiter.recordCooldown(0)
+    await limiter.recordCooldown(Number.NaN)
+  })
+
+  it('recovers the local queue after a sleep failure', async () => {
+    let calls = 0
+    const sleep = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('sleep failed')
+    })
+    const limiter = new LocalBangumiRateLimiter({
+      minIntervalMs: 100,
+      sleep,
+      now: () => 0,
+    })
+
+    await limiter.acquire()
+    await expect(limiter.acquire()).rejects.toThrow('sleep failed')
+    await limiter.acquire()
+    expect(sleep).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('RedisBangumiRateLimiter', () => {
@@ -82,6 +108,8 @@ describe('RedisBangumiRateLimiter', () => {
       1,
       'ratelimit:bangumi:cooldown',
     ])
+    await limiter.onModuleDestroy()
+    await limiter.recordCooldown(0)
   })
 
   it('caps Redis cooldown waits to the maximum duration', async () => {
@@ -139,5 +167,121 @@ describe('RedisBangumiRateLimiter', () => {
     expect(sleep).toHaveBeenCalledWith(1_000)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0]?.[0])).toContain('local pacing')
+  })
+
+  it('connects a waiting Redis client for acquire and cooldown', async () => {
+    const redis = {
+      status: 'wait',
+      eval: vi.fn(async () => 0),
+      connect: vi.fn(async () => {
+        redis.status = 'ready'
+      }),
+      quit: vi.fn(async () => undefined),
+      on: vi.fn(),
+    } as unknown as RedisRateLimiterClient
+    const limiter = new RedisBangumiRateLimiter({
+      redisUrl: 'redis://unused',
+      redis,
+      minIntervalMs: 100,
+      sleep: vi.fn(async () => undefined),
+      now: () => 0,
+      logger: { warn: vi.fn() },
+    })
+    await limiter.acquire()
+    redis.status = 'wait'
+    await limiter.recordCooldown(100)
+
+    expect(redis.connect).toHaveBeenCalledTimes(2)
+    expect(redis.eval).toHaveBeenLastCalledWith(
+      expect.stringContaining('PTTL'),
+      1,
+      'ratelimit:bangumi:cooldown',
+      '100',
+    )
+  })
+
+  it('falls back when Redis is not ready or returns invalid waits', async () => {
+    const notReady = {
+      status: 'connecting',
+      eval: vi.fn(),
+      connect: vi.fn(),
+      quit: vi.fn(),
+      on: vi.fn(),
+    } as unknown as RedisRateLimiterClient
+    const warn = vi.fn()
+    const limiter = new RedisBangumiRateLimiter({
+      redisUrl: 'redis://unused',
+      redis: notReady,
+      minIntervalMs: 100,
+      sleep: vi.fn(async () => undefined),
+      now: () => 0,
+      logger: { warn },
+    })
+    await limiter.acquire()
+    await limiter.recordCooldown(100)
+    expect(warn).toHaveBeenCalled()
+
+    const invalidWait = {
+      status: 'ready',
+      eval: vi.fn(async () => 'invalid'),
+      connect: vi.fn(),
+      quit: vi.fn(),
+      on: vi.fn(),
+    } as unknown as RedisRateLimiterClient
+    const limiter2 = new RedisBangumiRateLimiter({
+      redisUrl: 'redis://unused',
+      redis: invalidWait,
+      minIntervalMs: 100,
+      sleep: vi.fn(async () => undefined),
+      now: () => 0,
+      logger: { warn: vi.fn() },
+    })
+    await limiter2.acquire()
+    expect(invalidWait.eval).toHaveBeenCalled()
+  })
+
+  it('times out hung Redis commands and falls back locally', async () => {
+    const redis = {
+      status: 'ready',
+      eval: vi.fn(() => new Promise<never>(() => undefined)),
+      connect: vi.fn(),
+      quit: vi.fn(),
+      on: vi.fn(),
+    } as unknown as RedisRateLimiterClient
+    const warn = vi.fn()
+    const limiter = new RedisBangumiRateLimiter({
+      redisUrl: 'redis://unused',
+      redis,
+      minIntervalMs: 100,
+      commandTimeoutMs: 5,
+      sleep: vi.fn(async () => undefined),
+      now: () => 0,
+      logger: { warn },
+    })
+    await limiter.acquire()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('timed out'))
+  })
+
+  it('constructs a lazy local Redis client and handles owned shutdown failures', async () => {
+    const real = new RedisBangumiRateLimiter({ redisUrl: 'redis://127.0.0.1:6379/15' })
+    expect(real).toBeInstanceOf(RedisBangumiRateLimiter)
+
+    const redis = {
+      status: 'ready',
+      eval: vi.fn(async () => 0),
+      connect: vi.fn(),
+      quit: vi.fn(async () => {
+        throw new Error('quit failed')
+      }),
+      on: vi.fn(),
+    } as unknown as RedisRateLimiterClient
+    const limiter = new RedisBangumiRateLimiter({
+      redisUrl: 'redis://unused',
+      redis,
+      ownsRedis: true,
+      logger: { warn: vi.fn() },
+    })
+    await limiter.onModuleDestroy()
+    expect(redis.quit).toHaveBeenCalled()
   })
 })

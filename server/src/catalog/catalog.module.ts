@@ -14,6 +14,16 @@ import { CatalogController } from './catalog.controller'
 import { CatalogImportService } from './catalog-import.service'
 import { CatalogService } from './catalog.service'
 
+export function createBangumiRateLimiter(): BangumiRateLimiter {
+  return new RedisBangumiRateLimiter({
+    redisUrl: env.REDIS_URL,
+  })
+}
+
+export function createBangumiClient(rateLimiter: BangumiRateLimiter): BangumiClient {
+  return new BangumiClient({ rateLimiter })
+}
+
 @Module({
   imports: [PrismaModule, AuthModule],
   controllers: [CatalogController, CatalogAdminController],
@@ -23,15 +33,12 @@ import { CatalogService } from './catalog.service'
     CatalogImportService,
     {
       provide: BANGUMI_RATE_LIMITER,
-      useFactory: () =>
-        new RedisBangumiRateLimiter({
-          redisUrl: env.REDIS_URL,
-        }),
+      useFactory: createBangumiRateLimiter,
     },
     {
       provide: BangumiClient,
       inject: [BANGUMI_RATE_LIMITER],
-      useFactory: (rateLimiter: BangumiRateLimiter) => new BangumiClient({ rateLimiter }),
+      useFactory: createBangumiClient,
     },
   ],
   exports: [

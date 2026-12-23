@@ -5,8 +5,8 @@ import { Injectable, Logger, Optional } from '@nestjs/common'
 import { AnimeStatus, Prisma } from '@prisma/client'
 import { env } from '../common/env'
 import { PrismaService } from '../prisma/prisma.service'
-import type { BangumiEpisode, BangumiSubject } from './bangumi.client'
-import { BangumiClient } from './bangumi.client'
+import type { BangumiEpisode, BangumiSubject } from '../bangumi/bangumi.client'
+import { BangumiClient } from '../bangumi/bangumi.client'
 import { normalizeBannerJpeg, normalizeCoverJpeg } from './cover-image'
 
 const COVER_MAX_BYTES = 10 * 1024 * 1024

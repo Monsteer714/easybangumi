@@ -1,8 +1,12 @@
 import { Injectable, Optional } from '@nestjs/common'
 import { env } from '../common/env'
+import {
+  LocalBangumiRateLimiter,
+  MAX_BANGUMI_COOLDOWN_MS,
+  type BangumiRateLimiter,
+} from './bangumi-rate-limiter'
 
 const DEFAULT_BASE_URL = 'https://api.bgm.tv'
-const DEFAULT_MIN_INTERVAL_MS = 1_100
 const DEFAULT_TIMEOUT_MS = env.BANGUMI_TIMEOUT_MS
 const DEFAULT_RETRIES = 2
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000
@@ -23,17 +27,20 @@ export type BangumiErrorCode =
 interface BangumiErrorOptions {
   status?: number
   cause?: unknown
+  retryAfterMs?: number
 }
 
 export class BangumiError extends Error {
   readonly code: BangumiErrorCode
   readonly status?: number
+  readonly retryAfterMs?: number
 
   constructor(code: BangumiErrorCode, message: string, options: BangumiErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause })
     this.name = 'BangumiError'
     this.code = code
     this.status = options.status
+    this.retryAfterMs = options.retryAfterMs
   }
 }
 
@@ -52,8 +59,8 @@ export class BangumiNotFoundError extends BangumiError {
 }
 
 export class BangumiRateLimitError extends BangumiError {
-  constructor(message: string) {
-    super('RATE_LIMITED', message, { status: 429 })
+  constructor(message: string, retryAfterMs?: number) {
+    super('RATE_LIMITED', message, { status: 429, retryAfterMs })
     this.name = 'BangumiRateLimitError'
   }
 }
@@ -128,11 +135,22 @@ export interface BangumiClientOptions {
   timeoutMs?: number
   retries?: number
   cacheTtlMs?: number
+  rateLimiter?: BangumiRateLimiter
 }
 
-interface RequestSpec {
-  method: 'GET' | 'POST'
-  body?: string
+export type BangumiHttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT'
+
+export type BangumiRequestBody = { json: unknown } | { form: URLSearchParams }
+
+export interface BangumiRequestSpec {
+  method: BangumiHttpMethod
+  path: string
+  baseUrl?: string
+  accessToken?: string
+  cacheKey?: string | false
+  retries?: number
+  body?: BangumiRequestBody
+  expect?: 'json' | 'empty'
 }
 
 interface CacheEntry {
@@ -148,6 +166,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError')
+}
+
+function validateBaseUrl(raw: string, label: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch (error) {
+    throw new BangumiError('CONFIG', `Invalid ${label}`, { cause: error })
+  }
+  const localHttp =
+    parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)
+  if (parsed.protocol !== 'https:' && !localHttp) {
+    throw new BangumiError('CONFIG', `${label} must use HTTPS`)
+  }
+  if (parsed.username || parsed.password) {
+    throw new BangumiError('CONFIG', `${label} must not contain credentials`)
+  }
+  return raw.replace(/\/+$/, '')
+}
+
+function parseRetryAfterMs(response: Response, now: () => number): number | null {
+  const retryAfter = response.headers.get('retry-after')?.trim()
+  if (!retryAfter) return null
+  const seconds = Number(retryAfter)
+  if (Number.isFinite(seconds)) {
+    if (seconds <= 0) return 0
+    return Math.min(MAX_BANGUMI_COOLDOWN_MS, Math.round(seconds * 1_000))
+  }
+  const timestamp = Date.parse(retryAfter)
+  if (Number.isNaN(timestamp)) return null
+  return Math.min(MAX_BANGUMI_COOLDOWN_MS, Math.max(0, timestamp - now()))
 }
 
 function assertSubjectId(id: number): void {
@@ -201,39 +250,27 @@ export class BangumiClient {
   private readonly fetchImpl: typeof fetch
   private readonly sleep: (ms: number) => Promise<void>
   private readonly now: () => number
-  private readonly minIntervalMs: number
+  private readonly rateLimiter: BangumiRateLimiter
   private readonly timeoutMs: number
   private readonly retries: number
   private readonly cacheTtlMs: number
-  private lastRequestStartedAt = Number.NEGATIVE_INFINITY
   private readonly cache = new Map<string, CacheEntry>()
   private queue: Promise<void> = Promise.resolve()
 
   constructor(@Optional() options: BangumiClientOptions = {}) {
-    const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
-    let parsedBase: URL
-    try {
-      parsedBase = new URL(baseUrl)
-    } catch (error) {
-      throw new BangumiError('CONFIG', 'Invalid Bangumi API base URL', { cause: error })
-    }
-    const localHttp =
-      parsedBase.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '::1'].includes(parsedBase.hostname)
-    if (parsedBase.protocol !== 'https:' && !localHttp) {
-      throw new BangumiError('CONFIG', 'Bangumi API base URL must use HTTPS')
-    }
-    if (parsedBase.username || parsedBase.password) {
-      throw new BangumiError('CONFIG', 'Bangumi API base URL must not contain credentials')
-    }
-
-    this.baseUrl = baseUrl
+    this.baseUrl = validateBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL, 'Bangumi API base URL')
     this.userAgent = options.userAgent ?? env.BANGUMI_USER_AGENT
     this.fetchImpl = options.fetchImpl ?? fetch
     this.sleep =
       options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
     this.now = options.now ?? (() => Date.now())
-    this.minIntervalMs = Math.max(0, Math.trunc(options.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS))
+    this.rateLimiter =
+      options.rateLimiter ??
+      new LocalBangumiRateLimiter({
+        minIntervalMs: options.minIntervalMs,
+        sleep: this.sleep,
+        now: this.now,
+      })
     this.timeoutMs = Math.max(1, Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS))
     this.retries = Math.max(0, Math.trunc(options.retries ?? DEFAULT_RETRIES))
     this.cacheTtlMs = Math.max(0, Math.trunc(options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS))
@@ -241,11 +278,11 @@ export class BangumiClient {
 
   async getSubject(id: number): Promise<BangumiSubject> {
     assertSubjectId(id)
-    const payload = await this.requestJson<unknown>(
-      `/v0/subjects/${id}`,
-      { method: 'GET' },
-      `subject:${id}`,
-    )
+    const payload = await this.request<unknown>({
+      method: 'GET',
+      path: `/v0/subjects/${id}`,
+      cacheKey: `subject:${id}`,
+    })
     if (
       !isRecord(payload) ||
       typeof payload.id !== 'number' ||
@@ -264,11 +301,11 @@ export class BangumiClient {
 
     for (let page = 0; page < EPISODE_MAX_PAGES; page += 1) {
       const offset = page * EPISODE_PAGE_LIMIT
-      const payload = await this.requestJson<unknown>(
-        `/v0/episodes?subject_id=${subjectId}&type=0&limit=${EPISODE_PAGE_LIMIT}&offset=${offset}`,
-        { method: 'GET' },
-        `episodes:${subjectId}:${offset}`,
-      )
+      const payload = await this.request<unknown>({
+        method: 'GET',
+        path: `/v0/episodes?subject_id=${subjectId}&type=0&limit=${EPISODE_PAGE_LIMIT}&offset=${offset}`,
+        cacheKey: `episodes:${subjectId}:${offset}`,
+      })
       if (!isRecord(payload) || !Array.isArray(payload.data)) {
         throw new BangumiError('PARSE', `Unexpected Bangumi episode payload for ${subjectId}`)
       }
@@ -295,14 +332,12 @@ export class BangumiClient {
       )
     }
     const safeLimit = Math.min(50, Math.max(1, Math.trunc(limit) || 10))
-    const payload = await this.requestJson<unknown>(
-      `/v0/search/subjects?limit=${safeLimit}`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ keyword: term, filter: { type: [2] } }),
-      },
-      `search:${term.toLowerCase()}:${safeLimit}`,
-    )
+    const payload = await this.request<unknown>({
+      method: 'POST',
+      path: `/v0/search/subjects?limit=${safeLimit}`,
+      body: { json: { keyword: term, filter: { type: [2] } } },
+      cacheKey: `search:${term.toLowerCase()}:${safeLimit}`,
+    })
     if (!isRecord(payload) || !Array.isArray(payload.data)) {
       throw new BangumiError('PARSE', 'Unexpected Bangumi search payload')
     }
@@ -320,16 +355,45 @@ export class BangumiClient {
     this.cache.clear()
   }
 
-  private requestJson<T>(path: string, spec: RequestSpec, cacheKey: string): Promise<T> {
-    const cached = this.readCache<T>(cacheKey)
-    if (cached.found) return Promise.resolve(cached.value)
+  protected async request<T>(spec: BangumiRequestSpec): Promise<T> {
+    const baseUrl =
+      spec.baseUrl === undefined
+        ? this.baseUrl
+        : validateBaseUrl(spec.baseUrl, 'Bangumi request base URL')
+    if (!spec.path.startsWith('/') || spec.path.startsWith('//') || spec.path.includes('\\')) {
+      throw new BangumiError('CONFIG', 'Bangumi request path must be root-relative')
+    }
+    let url: URL
+    try {
+      url = new URL(spec.path, `${baseUrl}/`)
+    } catch (error) {
+      throw new BangumiError('CONFIG', 'Invalid Bangumi request URL', { cause: error })
+    }
+    if (url.origin !== new URL(baseUrl).origin) {
+      throw new BangumiError('CONFIG', 'Bangumi request path resolved to a different origin')
+    }
+    const accessToken = spec.accessToken?.trim() || undefined
+    const defaultOrigin = new URL(this.baseUrl).origin
+    if (accessToken && url.origin !== defaultOrigin) {
+      throw new BangumiError(
+        'CONFIG',
+        'Refusing to send a Bangumi access token to a different origin',
+      )
+    }
+    const cacheKey = accessToken ? false : spec.cacheKey
+    if (typeof cacheKey === 'string') {
+      const cached = this.readCache<T>(cacheKey)
+      if (cached.found) return Promise.resolve(cached.value)
+    }
 
     return this.enqueue(async () => {
-      const afterWait = this.readCache<T>(cacheKey)
-      if (afterWait.found) return afterWait.value
+      if (typeof cacheKey === 'string') {
+        const afterWait = this.readCache<T>(cacheKey)
+        if (afterWait.found) return afterWait.value
+      }
 
-      const value = await this.performRequest<T>(path, spec)
-      this.writeCache(cacheKey, value)
+      const value = await this.performRequest<T>(url, accessToken, spec)
+      if (typeof cacheKey === 'string') this.writeCache(cacheKey, value)
       return value
     })
   }
@@ -343,30 +407,52 @@ export class BangumiClient {
     return result
   }
 
-  private async performRequest<T>(path: string, spec: RequestSpec): Promise<T> {
-    const url = new URL(path, `${this.baseUrl}/`)
+  private async performRequest<T>(
+    url: URL,
+    accessToken: string | undefined,
+    spec: BangumiRequestSpec,
+  ): Promise<T> {
     let attempt = 0
+    const maxRetries = Math.max(0, Math.trunc(spec.retries ?? this.retries))
+    const expectEmpty = spec.expect === 'empty'
+    let body: string | undefined
+    let contentType: string | undefined
+    if (spec.body) {
+      if ('json' in spec.body) {
+        body = JSON.stringify(spec.body.json)
+        contentType = 'application/json'
+      } else {
+        body = spec.body.form.toString()
+        contentType = 'application/x-www-form-urlencoded'
+      }
+    }
 
     for (;;) {
-      await this.waitForRateSlot()
+      await this.rateLimiter.acquire()
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), this.timeoutMs)
       timer.unref()
 
       try {
+        const headers: Record<string, string> = {
+          'User-Agent': this.userAgent,
+          Accept: 'application/json',
+          ...(contentType === undefined ? {} : { 'Content-Type': contentType }),
+          ...(accessToken === undefined ? {} : { Authorization: `Bearer ${accessToken}` }),
+        }
         const response = await this.fetchImpl(url.toString(), {
           method: spec.method,
-          headers: {
-            'User-Agent': this.userAgent,
-            Accept: 'application/json',
-            ...(spec.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          },
-          body: spec.body,
+          headers,
+          body,
           signal: controller.signal,
           redirect: 'error',
         })
 
         if (response.ok) {
+          if (expectEmpty) {
+            await response.body?.cancel().catch(() => undefined)
+            return undefined as T
+          }
           try {
             return (await response.json()) as T
           } catch (error) {
@@ -376,8 +462,12 @@ export class BangumiClient {
           }
         }
 
+        const retryAfterMs = parseRetryAfterMs(response, this.now)
+        if (response.status === 429 && retryAfterMs !== null) {
+          await this.rateLimiter.recordCooldown(retryAfterMs).catch(() => undefined)
+        }
         const retryable = response.status === 429 || response.status >= 500
-        if (retryable && attempt < this.retries) {
+        if (retryable && attempt < maxRetries) {
           const delay = this.retryDelay(response, attempt)
           attempt += 1
           await this.sleep(delay)
@@ -388,7 +478,10 @@ export class BangumiClient {
           throw new BangumiNotFoundError(`Bangumi resource not found: ${url.pathname}`)
         }
         if (response.status === 429) {
-          throw new BangumiRateLimitError(`Bangumi API rate limit exhausted: ${url.pathname}`)
+          throw new BangumiRateLimitError(
+            `Bangumi API rate limit exhausted: ${url.pathname}`,
+            retryAfterMs ?? undefined,
+          )
         }
         throw new BangumiHttpError(
           response.status,
@@ -410,23 +503,16 @@ export class BangumiClient {
     }
   }
 
-  private async waitForRateSlot(): Promise<void> {
-    const elapsed = this.now() - this.lastRequestStartedAt
-    const wait = this.minIntervalMs - elapsed
-    if (wait > 0) await this.sleep(wait)
-    this.lastRequestStartedAt = this.now()
-  }
-
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = response.headers.get('retry-after')
     if (retryAfter) {
       const seconds = Number(retryAfter)
       if (Number.isFinite(seconds) && seconds > 0) {
-        return Math.min(30_000, Math.round(seconds * 1_000))
+        return Math.min(MAX_BANGUMI_COOLDOWN_MS, Math.round(seconds * 1_000))
       }
       const timestamp = Date.parse(retryAfter)
       if (!Number.isNaN(timestamp)) {
-        return Math.min(30_000, Math.max(0, timestamp - this.now()))
+        return Math.min(MAX_BANGUMI_COOLDOWN_MS, Math.max(0, timestamp - this.now()))
       }
     }
     return Math.min(2_000, 250 * 2 ** attempt)

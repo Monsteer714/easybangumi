@@ -5,7 +5,7 @@ import {
   BangumiClient,
   type BangumiSubject,
   type BangumiSubjectSearchResult,
-} from './bangumi.client'
+} from '../bangumi/bangumi.client'
 import { BangumiService } from './bangumi.service'
 import { normalizeTitle, titleSimilarity } from '../acquisitions/title-similarity'
 import {

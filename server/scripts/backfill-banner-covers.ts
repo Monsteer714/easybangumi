@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { env } from '../src/common/env'
-import { BangumiClient } from '../src/catalog/bangumi.client'
+import { BangumiClient } from '../src/bangumi/bangumi.client'
 import { BangumiService } from '../src/catalog/bangumi.service'
 import { PrismaService } from '../src/prisma/prisma.service'
 

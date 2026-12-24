@@ -264,6 +264,98 @@ describe('parseRelease', () => {
     })
   })
 
+  it('parses dash episodes before trailing tags and alias braces', () => {
+    const tv11 = parse(
+      "[TV版&完全无修版] 与暗黑召唤师秘密恋爱中 - 11 [简／繁] (1080p H.264 AAC SRTx2) {ダークサモナーとデキている | I'm Dating a Dark Summoner | 黑暗召唤师在地下恋爱中}",
+    )
+    expect(tv11).toMatchObject({
+      titleEn: "I'm Dating a Dark Summoner",
+      titleZh: '与暗黑召唤师秘密恋爱中 黑暗召唤师在地下恋爱中',
+      titleJa: 'ダークサモナーとデキている',
+      group: null,
+      episode: 11,
+      episodeEnd: null,
+      mediaType: 'episode',
+      releaseKind: 'single',
+      resolution: '1080p',
+      subtitle: '简繁',
+    })
+
+    const complete12 = parse(
+      "[完全无修版] 与暗黑召唤师秘密恋爱中 - 12 END [简／繁] (1080p H.264 AAC2.0+DDP2.0 PGSx2) {ダークサモナーとデキている | I'm Dating a Dark Summoner | 黑暗召唤师在地下恋爱中}",
+    )
+    expect(complete12).toMatchObject({
+      titleEn: "I'm Dating a Dark Summoner",
+      titleZh: '与暗黑召唤师秘密恋爱中 黑暗召唤师在地下恋爱中',
+      titleJa: 'ダークサモナーとデキている',
+      group: null,
+      episode: 12,
+      episodeEnd: null,
+      mediaType: 'episode',
+      releaseKind: 'single',
+      resolution: '1080p',
+      subtitle: '简繁',
+      audio: ['AAC', 'DDP2.0'],
+    })
+
+    expect(
+      parse(
+        "[TV版&完全无修版] 与暗黑召唤师秘密恋爱中 - 12 END [简／繁] (1080p H.264 AAC SRTx2) {ダークサモナーとデキている | I'm Dating a Dark Summoner | 黑暗召唤师在地下恋爱中}",
+      ),
+    ).toMatchObject({
+      episode: 12,
+      mediaType: 'episode',
+      subtitle: '简繁',
+    })
+  })
+
+  it('parses a dash episode before a trailing episode title and protects years', () => {
+    expect(parse('[Group] Title - 01 - Episode Name [1080p]')).toMatchObject({
+      episode: 1,
+      episodeEnd: null,
+      mediaType: 'episode',
+      resolution: '1080p',
+    })
+    expect(parse('[Group] Title - 2023 [1080p]')).toMatchObject({
+      episode: null,
+      mediaType: 'unknown',
+      year: 2023,
+    })
+    expect(parse('[Group] 86 - 01 [简／繁] [1080p]')).toMatchObject({
+      titleEn: '86',
+      episode: 1,
+      subtitle: '简繁',
+    })
+  })
+
+  it('does not let dash episodes mask media markers or technical tags', () => {
+    expect(parse('[Group] Title OVA - 01 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      mediaType: 'ova',
+    })
+    expect(parse('[Group] Title SP - 01 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 1,
+      mediaType: 'special',
+    })
+    expect(parse('[Group] Title NCOP - 01 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: null,
+      mediaType: 'opening',
+    })
+    expect(parse('[Group] Title 特别篇 - 2 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 2,
+      mediaType: 'special',
+    })
+    expect(parse('[Group] Title - 8 bit [1080p]')).toMatchObject({ episode: null })
+    expect(parse('[Group] Title [简/繁字幕] [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      subtitle: '简繁',
+    })
+  })
+
   it('parses compound episode brackets such as [12(60)]', () => {
     expect(parse('[Group] Title [02(57)] [1080p]')).toMatchObject({
       titleEn: 'Title',
@@ -479,6 +571,29 @@ describe('parseRelease', () => {
       group: 'SweetSub',
       episode: 24,
       subtitle: '繁日双语',
+    })
+  })
+
+  it('does not treat edition labels as fansub groups', () => {
+    expect(parse('[TV版&完全无修版] Title - 01 [1080p]')).toMatchObject({
+      group: null,
+      titleEn: 'Title',
+      episode: 1,
+    })
+    expect(parse('[完全无修版] Title - 01 [1080p]')).toMatchObject({
+      group: null,
+      titleEn: 'Title',
+      episode: 1,
+    })
+    expect(parse('[TV版] Title - 01 [1080p]')).toMatchObject({
+      group: null,
+      titleEn: 'Title',
+      episode: 1,
+    })
+    expect(parse('[TV版&完全无修版][SubGroup] Title - 01 [1080p]')).toMatchObject({
+      group: 'SubGroup',
+      titleEn: 'Title',
+      episode: 1,
     })
   })
 

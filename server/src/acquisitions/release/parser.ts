@@ -30,6 +30,8 @@ const RANGE_PATTERN =
 const CHINESE_EPISODE_PATTERN = /第\s*(\d{1,4}(?:\.\d+)?)\s*[话話集](?:\s*v(\d{1,3}))?/i
 const EPISODE_TOKEN_PATTERN =
   /(?<![A-Za-z0-9])(?:EP|Episode)\s*[._ -]?\s*(\d{1,4}(?:\.\d+)?)(?:\s*v(\d{1,3}))?(?![A-Za-z0-9])/i
+const DASH_EPISODE_PATTERN =
+  /[-–—~]\s*(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?(?![A-Za-z0-9.]|\s*(?:bit|bits|GB|GiB|MB|MiB|KB|KiB|TB|fps|kbps|Mbps)\b)/i
 const STAR_NUMBER_PATTERN = /^(\d{1,4}(?:\.\d+)?)(?:v(\d{1,3}))?$/i
 const STAR_GROUP_PATTERN = /^\s*([^[\]()★]{1,60}字幕[组組])\s*★/
 const BRACKET_EPISODE_PATTERN =
@@ -63,7 +65,7 @@ const MEDIA_COMPACT_EXACT_PATTERN =
   /^(?:(?:OVA|OAD|SP|PV|CM|NCOP|NCED|OP|ED)\d{1,4}(?:v\d{1,3})?|Special\d{1,4})$/i
 const BATCH_EXACT_PATTERN = /^(?:complete|complete\s+batch|batch|collection|合集|全集|全话|全話)$/i
 const SUBTITLE_EXACT_PATTERN =
-  /^(?:简繁内封|简繁内嵌|简繁字幕|简繁|繁體中文|繁体中文|简体中文|繁中|简中|内封|内嵌|多语字幕|multiple\s*subtitle|multi-?sub|chs|cht|gb|big5|sc|tc|tcsc|scjp|chs\s*[&+|]\s*cht)$/i
+  /^(?:简繁内封|简繁内嵌|简繁字幕|简\s*[/／|&+]\s*繁|简繁|繁體中文|繁体中文|简体中文|繁中|简中|内封|内嵌|多语字幕|multiple\s*subtitle|multi-?sub|chs|cht|gb|big5|sc|tc|tcsc|scjp|chs\s*[&+|]\s*cht)$/i
 const CJK_SUBTITLE_TAG_PATTERN = /^[简簡繁日英中字幕体體双雙语語内內封嵌外挂掛多国國]+$/
 const HASH_EXACT_PATTERN = /^[0-9A-Fa-f]{8,}$/
 const SIZE_EXACT_PATTERN = /^\d+(?:\.\d+)?\s*(?:GB|GiB|MB|MiB|TB)$/i
@@ -214,6 +216,7 @@ const CODEC_RULES: ValueRule[] = [
 
 const AUDIO_RULES: ValueRule[] = [
   { pattern: /(?<![A-Za-z0-9])DDP\s*5\.1(?![A-Za-z0-9])/i, value: 'DDP5.1' },
+  { pattern: /(?<![A-Za-z0-9])DDP\s*2\.0(?![A-Za-z0-9])/i, value: 'DDP2.0' },
   { pattern: /(?<![A-Za-z0-9])DD\+\s*5\.1(?![A-Za-z0-9])/i, value: 'DDP5.1' },
   {
     pattern: /(?<![A-Za-z0-9])Dual[\s._-]+Audio(?![A-Za-z0-9])/i,
@@ -223,7 +226,7 @@ const AUDIO_RULES: ValueRule[] = [
   { pattern: /(?<![A-Za-z0-9])TrueHD(?![A-Za-z0-9])/i, value: 'TrueHD' },
   { pattern: /(?<![A-Za-z0-9])FLAC(?![A-Za-z0-9])/i, value: 'FLAC' },
   { pattern: /(?<![A-Za-z0-9])Opus(?![A-Za-z0-9])/i, value: 'Opus' },
-  { pattern: /(?<![A-Za-z0-9])AAC(?![A-Za-z0-9])/i, value: 'AAC' },
+  { pattern: /(?<![A-Za-z0-9])AAC(?:\s*2\.0)?(?![A-Za-z0-9])/i, value: 'AAC' },
   { pattern: /(?<![A-Za-z0-9])DTS(?![A-Za-z0-9])/i, value: 'DTS' },
   { pattern: /(?<![A-Za-z0-9])AC3(?![A-Za-z0-9])/i, value: 'AC3' },
   { pattern: /(?<![A-Za-z0-9])MP3(?![A-Za-z0-9])/i, value: 'MP3' },
@@ -300,6 +303,17 @@ function isGroupHint(value: string): boolean {
   )
 }
 
+function isEditionLabel(value: string): boolean {
+  const parts = value.split(/[&＆×+＋|/、,，\s]+/).filter(Boolean)
+  if (parts.length === 0) return false
+  return parts.every((part) => {
+    if (/^(?:tv|web|bd|dvd|uhd|hd|fhd|4k)版?$/i.test(part)) return true
+    return /^(?:完全无修|完全無修|无修|無修|未删减|未刪減|未修正|重制|重置|修复|修復|高码|高碼|收藏|典藏|独播|獨播|完整|完全)版?$/i.test(
+      part,
+    )
+  })
+}
+
 function isIgnorableMetadataChunk(value: string): boolean {
   const trimmed = value.trim()
   if (NUMERIC_TITLE_PATTERN.test(trimmed)) return false
@@ -309,6 +323,7 @@ function isIgnorableMetadataChunk(value: string): boolean {
 function isMetadataSegment(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed) return true
+  if (isEditionLabel(trimmed)) return true
   if (/^(?:18|19|20)\d{2}$/.test(trimmed)) return true
   if (YEAR_MONTH_EXACT_PATTERN.test(trimmed)) return true
   if (HASH_EXACT_PATTERN.test(trimmed)) return true
@@ -620,6 +635,7 @@ class ReleaseParser {
       this.consumeOtherTags()
       this.consumeYear()
       this.detectBatch()
+      this.detectDashEpisode()
       this.consumeTrailingEpisode()
     }
 
@@ -1186,6 +1202,10 @@ class ReleaseParser {
       chs = true
       cht = true
     })
+    scan(/简\s*[/／|&+]\s*繁(?:字幕)?/i, () => {
+      chs = true
+      cht = true
+    })
     scan(/简繁/i, () => {
       chs = true
       cht = true
@@ -1275,6 +1295,14 @@ class ReleaseParser {
       this.tagEntries.push({ value: match[0], start: match.index })
       this.evidence.push('tag:recruit')
     })
+
+    this.forEachAvailable(
+      /(?<![A-Za-z0-9])(?:SRT|ASS|PGS|VTT)\s*[x×]\s*\d{1,2}(?![A-Za-z0-9])/gi,
+      (match) => {
+        this.consume(match.index, match.index + match[0].length)
+        this.evidence.push('subtitle-format')
+      },
+    )
   }
 
   private consumeYear(): void {
@@ -1381,6 +1409,24 @@ class ReleaseParser {
     return match != null && isValidEpisode(Number(match[1]))
   }
 
+  private detectDashEpisode(): void {
+    this.forEachAvailable(DASH_EPISODE_PATTERN, (match) => {
+      // Ranges/dates (`01-12`, `2023-10-01`) keep attached digits protected.
+      if (match.index > 0 && /\d/.test(this.text[match.index - 1] ?? '')) return
+      const episode = Number(match[1])
+      if (!isValidEpisode(episode)) return
+      this.consume(match.index, match.index + match[0].length)
+      this.setEpisode(episode, 'dash-episode', match[2] != null ? Number(match[2]) : undefined)
+    })
+
+    if (this.episode != null) {
+      this.forEachAvailable(/(?<![A-Za-z0-9])END(?![A-Za-z0-9])/g, (match) => {
+        this.consume(match.index, match.index + match[0].length)
+        this.evidence.push('marker:end')
+      })
+    }
+  }
+
   private consumeTrailingEpisode(): void {
     if (this.mediaType === 'movie' || this.episode != null) return
 
@@ -1422,7 +1468,10 @@ class ReleaseParser {
     if (!titleText) return null
 
     const fields: Record<'en' | 'zh' | 'ja', string[]> = { en: [], zh: [], ja: [] }
-    const parts = titleText.split(/\s+(?:\/|\||｜)\s+/).flatMap(splitBareSlashTitle)
+    const parts = titleText
+      .replace(/[{}]/g, ' | ')
+      .split(/\s+(?:\/|\||｜)\s+/)
+      .flatMap(splitBareSlashTitle)
 
     for (const part of parts) {
       for (const piece of splitScriptRuns(part)) {

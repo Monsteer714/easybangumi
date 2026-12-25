@@ -24,6 +24,24 @@ enum LibraryStatus {
   DONE
 }
 
+enum BangumiAccountStatus {
+  ACTIVE
+  NEEDS_REAUTH
+}
+
+enum BangumiOutboxKind {
+  COLLECTION_STATUS
+  EPISODE_WATCHED
+}
+
+enum BangumiOutboxState {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+  CANCELLED
+}
+
 enum MediaState {
   PENDING
   PROCESSING
@@ -75,22 +93,24 @@ enum RoomRole {
 }
 
 model User {
-  id             String          @id @default(cuid())
-  username       String          @unique
+  id             String              @id @default(cuid())
+  username       String              @unique
   name           String
   passwordHash   String
-  role           Role            @default(MEMBER)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  role           Role                @default(MEMBER)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
   lastLoginAt    DateTime?
   sessions       Session[]
-  invitesCreated Invite[]        @relation("InviteCreatedBy")
-  invitesUsed    Invite[]        @relation("InviteUsedBy")
+  invitesCreated Invite[]            @relation("InviteCreatedBy")
+  invitesUsed    Invite[]            @relation("InviteUsedBy")
   library        LibraryEntry[]
   progress       WatchProgress[]
-  hostedRooms    Room[]          @relation("RoomHost")
+  hostedRooms    Room[]              @relation("RoomHost")
   roomMembers    RoomMember[]
   messages       RoomMessage[]
+  bangumiAccount BangumiAccount?
+  oauthStates    BangumiOAuthState[]
 }
 
 model Session {
@@ -123,10 +143,10 @@ model Invite {
 }
 
 model Anime {
-  id              String         @id @default(cuid())
-  bangumiId       Int?           @unique
+  id              String              @id @default(cuid())
+  bangumiId       Int?                @unique
   anilistId       Int?
-  slug            String         @unique
+  slug            String              @unique
   titleCn         String
   titleJa         String
   titleRomaji     String?
@@ -135,26 +155,27 @@ model Anime {
   bannerCoverPath String?
   year            Int?
   season          String?
-  status          AnimeStatus    @default(AIRING)
+  status          AnimeStatus         @default(AIRING)
   weekday         Int?
   airTime         String?
   totalEpisodes   Int?
-  airedEpisodes   Int            @default(0)
-  episodeOffset   Float          @default(0)
+  airedEpisodes   Int                 @default(0)
+  episodeOffset   Float               @default(0)
   studio          String?
   source          String?
   rating          Float?
   rank            Int?
   votes           Int?
   tags            Json?
-  genres          String[]       @default([])
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  genres          String[]            @default([])
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
   episodes        Episode[]
   libraryEntries  LibraryEntry[]
   downloadTasks   DownloadTask[]
   aliases         AnimeAlias[]
   rssFeeds        RssFeed[]
+  bangumiOutbox   BangumiSyncOutbox[]
 
   @@index([status, weekday])
   @@index([year, season])
@@ -174,22 +195,24 @@ model AnimeAlias {
 }
 
 model Episode {
-  id            String          @id @default(cuid())
-  animeId       String
-  number        Float
-  sort          Int?
-  title         String?
-  titleJa       String?
-  airDate       DateTime?
-  durationSec   Int?
-  provisional   Boolean         @default(false)
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  anime         Anime           @relation(fields: [animeId], references: [id], onDelete: Cascade)
-  mediaSource   MediaSource?
-  progress      WatchProgress[]
-  downloadTasks DownloadTask[]
-  rooms         Room[]
+  id               String              @id @default(cuid())
+  animeId          String
+  bangumiEpisodeId Int?                @unique
+  number           Float
+  sort             Int?
+  title            String?
+  titleJa          String?
+  airDate          DateTime?
+  durationSec      Int?
+  provisional      Boolean             @default(false)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  anime            Anime               @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  mediaSource      MediaSource?
+  progress         WatchProgress[]
+  downloadTasks    DownloadTask[]
+  rooms            Room[]
+  bangumiOutbox    BangumiSyncOutbox[]
 
   @@unique([animeId, number])
   @@index([airDate])
@@ -241,6 +264,61 @@ model WatchProgress {
 
   @@id([userId, episodeId])
   @@index([userId, updatedAt])
+}
+
+model BangumiAccount {
+  id                     String               @id @default(cuid())
+  userId                 String               @unique
+  bangumiUserId          Int                  @unique
+  username               String
+  nickname               String?
+  accessTokenCiphertext  String
+  refreshTokenCiphertext String?
+  tokenExpiresAt         DateTime?
+  status                 BangumiAccountStatus @default(ACTIVE)
+  lastSyncAt             DateTime?
+  lastError              String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+  user                   User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outbox                 BangumiSyncOutbox[]
+
+  @@index([status])
+}
+
+model BangumiOAuthState {
+  stateHash  String    @id
+  userId     String
+  returnTo   String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model BangumiSyncOutbox {
+  seq           Int                @id @default(autoincrement())
+  accountId     String
+  kind          BangumiOutboxKind
+  animeId       String
+  episodeId     String?
+  status        LibraryStatus?
+  state         BangumiOutboxState @default(PENDING)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  lastError     String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  account       BangumiAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  anime         Anime              @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  episode       Episode?           @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, kind, episodeId])
+  @@index([accountId, state, seq])
+  @@index([state, nextAttemptAt, seq])
+  @@index([state, updatedAt])
 }
 
 model DownloadTask {

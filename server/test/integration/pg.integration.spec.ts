@@ -102,6 +102,69 @@ describe('PostgreSQL integration', () => {
     })
   })
 
+  it('enforces Bangumi schema uniqueness, outbox shape checks, and cascades', async () => {
+    const user = await createUser(prisma)
+    const anime = await createAnime(prisma)
+    const episode = await createEpisode(prisma, { animeId: anime.id, bangumiEpisodeId: 9001 })
+    const account = await prisma.bangumiAccount.create({
+      data: {
+        userId: user.id,
+        bangumiUserId: 501,
+        username: 'bangumi-user',
+        accessTokenCiphertext: 'v1:token',
+      },
+    })
+    const oauthState = await prisma.bangumiOAuthState.create({
+      data: {
+        stateHash: 'state-hash',
+        userId: user.id,
+        returnTo: '/',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    expect(oauthState.stateHash).toBe('state-hash')
+
+    const watched = await prisma.bangumiSyncOutbox.create({
+      data: {
+        accountId: account.id,
+        kind: 'EPISODE_WATCHED',
+        animeId: anime.id,
+        episodeId: episode.id,
+      },
+    })
+    expect(watched.seq).toBeGreaterThan(0)
+    await expect(
+      prisma.bangumiSyncOutbox.create({
+        data: {
+          accountId: account.id,
+          kind: 'EPISODE_WATCHED',
+          animeId: anime.id,
+          episodeId: episode.id,
+        },
+      }),
+    ).rejects.toThrow()
+    await expect(
+      prisma.bangumiSyncOutbox.create({
+        data: {
+          accountId: account.id,
+          kind: 'COLLECTION_STATUS',
+          animeId: anime.id,
+        },
+      }),
+    ).rejects.toThrow()
+    await expect(
+      prisma.bangumiSyncOutbox.update({ where: { seq: watched.seq }, data: { attempts: -1 } }),
+    ).rejects.toThrow()
+    await expect(
+      createEpisode(prisma, { animeId: anime.id, number: 2, bangumiEpisodeId: 9001 }),
+    ).rejects.toThrow()
+
+    await prisma.bangumiAccount.delete({ where: { id: account.id } })
+    await expect(
+      prisma.bangumiSyncOutbox.findUnique({ where: { seq: watched.seq } }),
+    ).resolves.toBeNull()
+  })
+
   it('keeps one task when the same infohash is created concurrently', async () => {
     const infohash = 'a'.repeat(40)
     const magnet = `magnet:?xt=urn:btih:${infohash}`

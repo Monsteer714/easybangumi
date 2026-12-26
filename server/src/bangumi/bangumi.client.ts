@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common'
 import { env } from '../common/env'
+import { normalizeBangumiEndpointUrl, normalizeBangumiRedirectUri } from './bangumi.config'
 import {
   LocalBangumiRateLimiter,
   MAX_BANGUMI_COOLDOWN_MS,
@@ -153,6 +154,55 @@ export interface BangumiRequestSpec {
   expect?: 'json' | 'empty'
 }
 
+export type BangumiCollectionType = 1 | 2 | 3
+
+export interface BangumiAuthorizeUrlInput {
+  clientId: string
+  redirectUri: string
+  authorizeUrl: string
+  state: string
+}
+
+export interface BangumiAuthorizationCodeInput {
+  code: string
+  clientId: string
+  clientSecret: string
+  redirectUri: string
+  tokenUrl: string
+}
+
+export interface BangumiRefreshTokenInput {
+  refreshToken: string
+  clientId: string
+  clientSecret: string
+  tokenUrl: string
+}
+
+export interface BangumiTokenResponse {
+  accessToken: string
+  refreshToken?: string
+  expiresInSec?: number
+  tokenType?: string
+}
+
+export interface BangumiCurrentUser {
+  id: number
+  username: string
+  nickname?: string
+}
+
+export interface BangumiUpsertCollectionInput {
+  subjectId: number
+  type: BangumiCollectionType
+  accessToken: string
+}
+
+export interface BangumiEpisodeWatchedInput {
+  subjectId: number
+  episodeId: number
+  accessToken: string
+}
+
 interface CacheEntry {
   expiresAt: number
   value: unknown
@@ -199,10 +249,81 @@ function parseRetryAfterMs(response: Response, now: () => number): number | null
   return Math.min(MAX_BANGUMI_COOLDOWN_MS, Math.max(0, timestamp - now()))
 }
 
-function assertSubjectId(id: number): void {
+function assertPositiveId(id: number, label: string): void {
   if (!Number.isInteger(id) || id <= 0 || id > 2_147_483_647) {
-    throw new BangumiError('INVALID_ID', 'Bangumi subject id must be a positive integer')
+    throw new BangumiError('INVALID_ID', `${label} must be a positive integer`)
   }
+}
+
+function assertSubjectId(id: number): void {
+  assertPositiveId(id, 'Bangumi subject id')
+}
+
+function assertCollectionType(type: number): asserts type is BangumiCollectionType {
+  if (type !== 1 && type !== 2 && type !== 3) {
+    throw new BangumiError('CONFIG', 'Bangumi collection type must be 1, 2, or 3')
+  }
+}
+
+function requireText(value: string, message: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length === 0) throw new BangumiError('CONFIG', message)
+  return trimmed
+}
+
+function requireAccessToken(accessToken: string): string {
+  return requireText(accessToken, 'Bangumi access token is required')
+}
+
+function toConfigError(error: unknown, fallback: string): BangumiError {
+  return new BangumiError('CONFIG', error instanceof Error ? error.message : fallback, {
+    cause: error,
+  })
+}
+
+function resolveTokenEndpoint(tokenUrl: string): { baseUrl: string; path: string } {
+  let normalized: string
+  try {
+    normalized = normalizeBangumiEndpointUrl(tokenUrl, 'Bangumi OAuth token URL')
+  } catch (error) {
+    throw toConfigError(error, 'Invalid Bangumi OAuth token URL')
+  }
+  const url = new URL(normalized)
+  return { baseUrl: url.origin, path: url.pathname || '/' }
+}
+
+function normalizeTokenResponse(raw: unknown): BangumiTokenResponse {
+  if (!isRecord(raw)) {
+    throw new BangumiError('PARSE', 'Unexpected Bangumi OAuth token response')
+  }
+  const accessToken = raw.access_token
+  if (typeof accessToken !== 'string' || accessToken.trim().length === 0) {
+    throw new BangumiError('PARSE', 'Bangumi OAuth token response is missing access_token')
+  }
+  const result: BangumiTokenResponse = { accessToken: accessToken.trim() }
+  if (raw.refresh_token !== undefined && raw.refresh_token !== null) {
+    if (typeof raw.refresh_token !== 'string' || raw.refresh_token.trim().length === 0) {
+      throw new BangumiError('PARSE', 'Bangumi OAuth token response has an invalid refresh_token')
+    }
+    result.refreshToken = raw.refresh_token.trim()
+  }
+  if (raw.expires_in !== undefined && raw.expires_in !== null) {
+    if (
+      typeof raw.expires_in !== 'number' ||
+      !Number.isFinite(raw.expires_in) ||
+      raw.expires_in <= 0
+    ) {
+      throw new BangumiError('PARSE', 'Bangumi OAuth token response has an invalid expires_in')
+    }
+    result.expiresInSec = Math.trunc(raw.expires_in)
+  }
+  if (raw.token_type !== undefined && raw.token_type !== null) {
+    if (typeof raw.token_type !== 'string' || raw.token_type.trim().length === 0) {
+      throw new BangumiError('PARSE', 'Bangumi OAuth token response has an invalid token_type')
+    }
+    result.tokenType = raw.token_type.trim()
+  }
+  return result
 }
 
 function normalizeEpisode(raw: Record<string, unknown>): BangumiEpisode | null {
@@ -349,6 +470,139 @@ export class BangumiClient {
       if (result) results.push(result)
     }
     return results.slice(0, safeLimit)
+  }
+
+  buildAuthorizeUrl(input: BangumiAuthorizeUrlInput): string {
+    const clientId = requireText(input.clientId, 'Bangumi OAuth client id is required')
+    const state = requireText(input.state, 'Bangumi OAuth state is required')
+    let authorizeUrl: string
+    let redirectUri: string
+    try {
+      authorizeUrl = normalizeBangumiEndpointUrl(input.authorizeUrl, 'Bangumi OAuth authorize URL')
+      redirectUri = normalizeBangumiRedirectUri(input.redirectUri)
+    } catch (error) {
+      throw toConfigError(error, 'Invalid Bangumi OAuth configuration')
+    }
+    const url = new URL(authorizeUrl)
+    url.searchParams.set('client_id', clientId)
+    url.searchParams.set('response_type', 'code')
+    url.searchParams.set('redirect_uri', redirectUri)
+    url.searchParams.set('state', state)
+    return url.toString()
+  }
+
+  async exchangeAuthorizationCode(
+    input: BangumiAuthorizationCodeInput,
+  ): Promise<BangumiTokenResponse> {
+    const clientId = requireText(input.clientId, 'Bangumi OAuth client id is required')
+    const clientSecret = requireText(input.clientSecret, 'Bangumi OAuth client secret is required')
+    const code = requireText(input.code, 'Bangumi OAuth authorization code is required')
+    let redirectUri: string
+    try {
+      redirectUri = normalizeBangumiRedirectUri(input.redirectUri)
+    } catch (error) {
+      throw toConfigError(error, 'Invalid Bangumi OAuth redirect URI')
+    }
+    const endpoint = resolveTokenEndpoint(input.tokenUrl)
+    const payload = await this.request<unknown>({
+      method: 'POST',
+      baseUrl: endpoint.baseUrl,
+      path: endpoint.path,
+      body: {
+        form: new URLSearchParams({
+          grant_type: 'authorization_code',
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          redirect_uri: redirectUri,
+        }),
+      },
+      cacheKey: false,
+      retries: 0,
+    })
+    return normalizeTokenResponse(payload)
+  }
+
+  async refreshAccessToken(input: BangumiRefreshTokenInput): Promise<BangumiTokenResponse> {
+    const clientId = requireText(input.clientId, 'Bangumi OAuth client id is required')
+    const clientSecret = requireText(input.clientSecret, 'Bangumi OAuth client secret is required')
+    const refreshToken = requireText(input.refreshToken, 'Bangumi refresh token is required')
+    const endpoint = resolveTokenEndpoint(input.tokenUrl)
+    const payload = await this.request<unknown>({
+      method: 'POST',
+      baseUrl: endpoint.baseUrl,
+      path: endpoint.path,
+      body: {
+        form: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+        }),
+      },
+      cacheKey: false,
+      retries: 0,
+    })
+    return normalizeTokenResponse(payload)
+  }
+
+  async getCurrentUser(accessToken: string): Promise<BangumiCurrentUser> {
+    const token = requireAccessToken(accessToken)
+    const payload = await this.request<unknown>({
+      method: 'GET',
+      path: '/v0/me',
+      accessToken: token,
+      cacheKey: false,
+      retries: 0,
+    })
+    if (
+      !isRecord(payload) ||
+      typeof payload.id !== 'number' ||
+      !Number.isInteger(payload.id) ||
+      payload.id <= 0 ||
+      typeof payload.username !== 'string' ||
+      payload.username.trim().length === 0
+    ) {
+      throw new BangumiError('PARSE', 'Unexpected Bangumi current-user payload')
+    }
+    const user: BangumiCurrentUser = {
+      id: payload.id,
+      username: payload.username.trim(),
+    }
+    if (typeof payload.nickname === 'string' && payload.nickname.trim().length > 0) {
+      user.nickname = payload.nickname.trim()
+    }
+    return user
+  }
+
+  async upsertCollection(input: BangumiUpsertCollectionInput): Promise<void> {
+    assertSubjectId(input.subjectId)
+    assertCollectionType(input.type)
+    const accessToken = requireAccessToken(input.accessToken)
+    await this.request<void>({
+      method: 'POST',
+      path: `/v0/users/-/collections/${input.subjectId}`,
+      accessToken,
+      body: { json: { type: input.type } },
+      expect: 'empty',
+      cacheKey: false,
+      retries: 0,
+    })
+  }
+
+  async markEpisodeWatched(input: BangumiEpisodeWatchedInput): Promise<void> {
+    assertSubjectId(input.subjectId)
+    assertPositiveId(input.episodeId, 'Bangumi episode id')
+    const accessToken = requireAccessToken(input.accessToken)
+    await this.request<void>({
+      method: 'PATCH',
+      path: `/v0/users/-/collections/${input.subjectId}/episodes`,
+      accessToken,
+      body: { json: { episode_id: [input.episodeId], type: 2 } },
+      expect: 'empty',
+      cacheKey: false,
+      retries: 0,
+    })
   }
 
   clearCache(): void {

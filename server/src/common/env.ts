@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import { isIP } from 'node:net'
 import { z } from 'zod'
+import { bangumiOAuthEnvShape, parseBangumiOAuthConfig } from '../bangumi/bangumi.config'
 
 const TRUST_PROXY_NAMES = new Set(['loopback', 'linklocal', 'uniquelocal'])
 
@@ -96,6 +97,7 @@ const EnvSchema = z
     MEDIA_ROOT: z.string().default('./storage'),
     BANGUMI_USER_AGENT: z.string().default('EasyBangumi/0.1 (private project)'),
     BANGUMI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(120_000),
+    ...bangumiOAuthEnvShape,
     QBITTORRENT_URL: z.string().default('http://127.0.0.1:8080'),
     QBITTORRENT_USERNAME: z.string().default('admin'),
     QBITTORRENT_PASSWORD: z.string().default(''),
@@ -151,6 +153,15 @@ const EnvSchema = z
         path: ['COOKIE_SECURE'],
         message:
           'COOKIE_SECURE must be true when NODE_ENV=production; session cookies must not be sent over plain HTTP',
+      })
+    }
+    try {
+      parseBangumiOAuthConfig(value)
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BANGUMI_OAUTH'],
+        message: error instanceof Error ? error.message : 'Invalid Bangumi OAuth configuration',
       })
     }
   })

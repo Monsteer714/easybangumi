@@ -6,6 +6,7 @@ import {
   type BangumiRateLimiter,
 } from '../bangumi/bangumi-rate-limiter'
 import { BangumiClient } from '../bangumi/bangumi.client'
+import { parseBangumiOAuthConfig, type BangumiOAuthConfig } from '../bangumi/bangumi.config'
 import { env } from '../common/env'
 import { PrismaModule } from '../prisma/prisma.module'
 import { BangumiService } from './bangumi.service'
@@ -20,8 +21,14 @@ export function createBangumiRateLimiter(): BangumiRateLimiter {
   })
 }
 
-export function createBangumiClient(rateLimiter: BangumiRateLimiter): BangumiClient {
-  return new BangumiClient({ rateLimiter })
+export function createBangumiClient(
+  rateLimiter: BangumiRateLimiter,
+  bangumiConfig: BangumiOAuthConfig = parseBangumiOAuthConfig(env),
+): BangumiClient {
+  return new BangumiClient({
+    rateLimiter,
+    ...(bangumiConfig.enabled ? { baseUrl: bangumiConfig.apiBaseUrl } : {}),
+  })
 }
 
 @Module({

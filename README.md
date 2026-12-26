@@ -81,8 +81,7 @@ npm run dev
 
 > The home Banner uses `bannerCoverPath` returned by the API (native resolution). If the Banner suddenly looks blurry, port 3000 is usually still running an old backend build: rebuild with `npm run build` in `server/` and restart the API, then run `npm run check:banner-api` from the repository root to verify `/api/anime` includes `bannerCoverPath`; if the demo seed catalog is missing covers, run `npm run covers:backfill-banner` in `server/`.
 
-Open the address printed in the terminal, defaulting to `http://localhost:5173`.
-To preview on a phone or LAN device, use `npm run dev -- --host`.
+The Vite dev server binds `http://127.0.0.1:8080` with `strictPort: true` (failing rather than moving ports) so local OAuth callback configuration stays stable. Use `--host` only for non-OAuth LAN preview.
 
 ```bash
 npm run build       # typecheck + production build
@@ -102,9 +101,17 @@ npm run prisma:generate
 npm run prisma:deploy
 npm run prisma:seed
 npm run build              # build dist; the worker starts from here
-npm run dev                # API, default http://localhost:3000/api
+npm run dev                # API, default http://127.0.0.1:3000/api
 npm run start:worker       # separate process: BullMQ Worker
 ```
+
+Once `server/.env` is configured and migrations are applied, run both the API and web dev server from the repository root:
+
+```bash
+npm run dev   # API :3000 + web http://127.0.0.1:8080; Ctrl+C stops both
+```
+
+The worker remains a separate process.
 
 See [server/README.md](server/README.md) and [docs/engineering/docker.md](docs/engineering/docker.md) for more complete local/Docker instructions.
 

@@ -56,12 +56,13 @@ npm run lint          # eslint . --max-warnings=0
 npm run lint:fix
 npm run format        # prettier . --write --cache
 npm run format:check  # prettier . --check
+npm run dev           # API + web dev servers (after server env/DB setup)
 ```
 
 Run frontend commands from `web/`:
 
 ```sh
-npm run dev          # local development
+npm run dev          # Vite on 127.0.0.1:8080 with strictPort
 npm run typecheck    # TypeScript only
 npm run build        # typecheck + production build
 npm run preview      # preview the built app

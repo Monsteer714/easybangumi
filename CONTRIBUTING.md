@@ -21,9 +21,11 @@ Requires Node.js **22.22+** (Node 22 LTS or 24 LTS recommended) and npm.
 ```sh
 npm ci          # install workspace dependencies from the repository root
 cd web
-npm run dev
+npm run dev    # http://127.0.0.1:8080 (strictPort)
 ```
 
+From the repository root, `npm run dev` runs the API and web dev servers together once
+`server/.env` and migrations are ready; the worker stays a separate process.
 Common checks:
 
 ```sh
@@ -47,6 +49,9 @@ npm run prisma:deploy
 npm run prisma:seed
 npm run dev
 ```
+
+From the repository root, `npm run dev` runs the API and web dev servers together;
+the worker remains `cd server && npm run start:worker`.
 
 Common checks:
 

@@ -15,6 +15,7 @@
 - `APP_MODE=local` 必须同时满足 `NODE_ENV !== production` 且 `COOKIE_SECURE=false`；无效组合在环境校验/启动时失败，进程拒绝启动。
 - `APP_MODE=production` 保留现有生产 cookie 规则：`NODE_ENV=production` 时必须显式 `COOKIE_SECURE=true`，否则拒绝启动。
 - 主机 `npm run dev` 默认仍是 `APP_MODE=production`（普通邀请/管理员语义），`NODE_ENV=development` 仅影响开发 cookie 默认值；需要本地认证语义时须显式设置 `APP_MODE=local`、`COOKIE_SECURE=false` 且 `NODE_ENV!=production`。
+- 主机前端 Vite 固定监听 `127.0.0.1:8080`（`strictPort`），与本地 Compose web 入口一致；根目录 `npm run dev` 通过 `concurrently` 同时启动 API 与 web，Worker 仍独立运行。
 - 本地 Compose 默认服务显式设置 `APP_MODE=local`、`NODE_ENV=development`、`COOKIE_SECURE=false`；生产 overlay 显式覆盖为 `APP_MODE=production`、`NODE_ENV=production`、`COOKIE_SECURE=true`。
 
 ## 3. 本地认证与能力开关

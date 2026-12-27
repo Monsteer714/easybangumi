@@ -17,9 +17,9 @@ describe('LibraryStatusToggle', () => {
 
       fireEvent.keyDown(free, { key: 'ArrowRight', code: 'ArrowRight' })
       expect(onSelect).toHaveBeenLastCalledWith('watching')
-      expect(document.activeElement).toBe(within(group).getByRole('radio', { name: '已追番' }))
+      expect(document.activeElement).toBe(within(group).getByRole('radio', { name: '追番中' }))
 
-      fireEvent.keyDown(within(group).getByRole('radio', { name: '已追番' }), {
+      fireEvent.keyDown(within(group).getByRole('radio', { name: '追番中' }), {
         key: 'ArrowLeft',
         code: 'ArrowLeft',
       })

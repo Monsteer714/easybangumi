@@ -5,7 +5,7 @@ export type LibraryToggleStatus = 'free' | 'watching' | 'done'
 
 const OPTIONS: ReadonlyArray<{ value: LibraryToggleStatus; label: string }> = [
   { value: 'free', label: '未追番' },
-  { value: 'watching', label: '已追番' },
+  { value: 'watching', label: '追番中' },
   { value: 'done', label: '已看完' },
 ]
 

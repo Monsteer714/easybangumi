@@ -205,10 +205,10 @@ Implemented:
   the “我的收藏” heading. An unfollowed card stays in the current tab until a tab
   switch, navigation away, or page reload; a local/server source change clears it.
 - The `/watch` anime card replaces the follow button with a three-position
-  library status slider (`未追番 / 已追番 / 已看完`): missing entry → 未追番,
-  `WATCHING`/`WISH` → 已追番, `DONE` → 已看完. Selecting a position calls the
+  library status slider (`未追番 / 追番中 / 已看完`): missing entry → 未追番,
+  `WATCHING`/`WISH` → 追番中, `DONE` → 已看完. Selecting a position calls the
   existing `toggleFollow` (remove) or `setStatus` (`watching`/`done`) path with a
-  toast; `WISH` is normalized to `WATCHING` only when 已追番 is explicitly
+  toast; `WISH` is normalized to `WATCHING` only when 追番中 is explicitly
   selected, and clicking the active position is otherwise a no-op. The control
   is always available and reversible, changes only `LibraryEntry.status` (never
   per-episode progress), works with authenticated and Demo/anonymous local

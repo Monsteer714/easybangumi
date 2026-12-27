@@ -421,13 +421,13 @@ describe('WatchPage playback source', () => {
       within(group)
         .getAllByRole('radio')
         .map((radio) => radio.textContent),
-    ).toEqual(['未追番', '已追番', '已看完'])
+    ).toEqual(['未追番', '追番中', '已看完'])
     expect(within(group).getByRole('radio', { name: '未追番' })).toHaveAttribute(
       'aria-checked',
       'true',
     )
     expect(within(group).getByRole('radio', { name: '未追番' })).toHaveAttribute('tabindex', '0')
-    expect(within(group).getByRole('radio', { name: '已追番' })).toHaveAttribute('tabindex', '-1')
+    expect(within(group).getByRole('radio', { name: '追番中' })).toHaveAttribute('tabindex', '-1')
     expect(document.querySelector('.watch-head__actions')?.textContent).not.toContain('追番')
   })
 
@@ -435,7 +435,7 @@ describe('WatchPage playback source', () => {
     renderWatch()
     await screen.findByTestId('player')
 
-    await userEvent.click(screen.getByRole('radio', { name: '已追番' }))
+    await userEvent.click(screen.getByRole('radio', { name: '追番中' }))
     expect(library.setStatus).toHaveBeenLastCalledWith('frieren', 'watching')
     expect(toast).toHaveBeenLastCalledWith('已将《葬送的芙莉莲》加入追番')
 
@@ -451,7 +451,7 @@ describe('WatchPage playback source', () => {
     renderWatch()
     await screen.findByTestId('player')
 
-    const watching = screen.getByRole('radio', { name: '已追番' })
+    const watching = screen.getByRole('radio', { name: '追番中' })
     expect(watching).toHaveAttribute('aria-checked', 'true')
     expect(watching).toHaveAttribute('tabindex', '0')
 
@@ -466,7 +466,7 @@ describe('WatchPage playback source', () => {
     renderWatch()
     await screen.findByTestId('player')
 
-    const watching = screen.getByRole('radio', { name: '已追番' })
+    const watching = screen.getByRole('radio', { name: '追番中' })
     expect(watching).toHaveAttribute('aria-checked', 'true')
     expect(library.setStatus).not.toHaveBeenCalled()
 
@@ -481,7 +481,7 @@ describe('WatchPage playback source', () => {
     await screen.findByTestId('player')
 
     expect(screen.getByRole('radio', { name: '已看完' })).toHaveAttribute('aria-checked', 'true')
-    await userEvent.click(screen.getByRole('radio', { name: '已追番' }))
+    await userEvent.click(screen.getByRole('radio', { name: '追番中' }))
     expect(library.setStatus).toHaveBeenCalledWith('frieren', 'watching')
     expect(toast).toHaveBeenLastCalledWith('已将《葬送的芙莉莲》加入追番')
 
@@ -503,7 +503,7 @@ describe('WatchPage playback source', () => {
     free.focus()
 
     await userEvent.keyboard('{ArrowRight}')
-    expect(document.activeElement).toBe(within(group).getByRole('radio', { name: '已追番' }))
+    expect(document.activeElement).toBe(within(group).getByRole('radio', { name: '追番中' }))
     expect(library.setStatus).toHaveBeenLastCalledWith('frieren', 'watching')
 
     await userEvent.keyboard('{End}')

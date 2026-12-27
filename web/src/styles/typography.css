@@ -213,7 +213,7 @@ body {
   font-size: var(--type-watch-card-title);
 }
 
-.watch-anime-card__follow {
+.library-status-toggle__option {
   font-size: var(--type-small);
 }
 

@@ -204,6 +204,16 @@ Implemented:
 - `/library` keeps the 在看/想看/已看完 list and its tabs, but no longer renders
   the “我的收藏” heading. An unfollowed card stays in the current tab until a tab
   switch, navigation away, or page reload; a local/server source change clears it.
+- The `/watch` anime card replaces the follow button with a three-position
+  library status slider (`未追番 / 已追番 / 已看完`): missing entry → 未追番,
+  `WATCHING`/`WISH` → 已追番, `DONE` → 已看完. Selecting a position calls the
+  existing `toggleFollow` (remove) or `setStatus` (`watching`/`done`) path with a
+  toast; `WISH` is normalized to `WATCHING` only when 已追番 is explicitly
+  selected, and clicking the active position is otherwise a no-op. The control
+  is always available and reversible, changes only `LibraryEntry.status` (never
+  per-episode progress), works with authenticated and Demo/anonymous local
+  state, and uses an ARIA radiogroup with roving tabindex and arrow/Home/End
+  keys.
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured

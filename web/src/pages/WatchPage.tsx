@@ -7,7 +7,6 @@ import {
   Lock,
   MessageCircle,
   Play,
-  Plus,
   Radio,
   Send,
   Share2,
@@ -26,6 +25,7 @@ import { useLibrary } from '../context/LibraryContext'
 import { useToast } from '../context/ToastContext'
 import { usePlaybackSource, type PlaybackSourceState } from '../hooks/usePlaybackSource'
 import { VideoPlayer, type VideoPlayerHandle } from '../components/player/VideoPlayer'
+import { LibraryStatusToggle, type LibraryToggleStatus } from '../components/LibraryStatusToggle'
 import { Avatar } from '../components/Avatar'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
@@ -135,7 +135,8 @@ function WatchContent({
   onToggleWide: () => void
 }) {
   const navigate = useNavigate()
-  const { isFollowed, toggleFollow, saveProgress, progressFor, isEpisodeWatched } = useLibrary()
+  const { entryFor, toggleFollow, setStatus, saveProgress, progressFor, isEpisodeWatched } =
+    useLibrary()
   const { user, status, refresh } = useAuth()
   const { toast } = useToast()
   const playerRef = useRef<VideoPlayerHandle>(null)
@@ -281,7 +282,9 @@ function WatchContent({
       .finally(() => window.clearTimeout(timer))
   }
 
-  const followed = isFollowed(anime.slug)
+  const libraryEntry = entryFor(anime.slug)
+  const libraryStatus: LibraryToggleStatus =
+    libraryEntry?.status === 'done' ? 'done' : libraryEntry ? 'watching' : 'free'
   const scoreText =
     Number.isFinite(anime.rating) && anime.rating > 0
       ? `${ratingLabel(anime.rating)} 分`
@@ -291,6 +294,24 @@ function WatchContent({
     (item) => item.number === episode.number + 1 && item.number <= anime.airedEpisodes,
   )
   const danmaku = DEMO_MODE ? [...mockDanmaku, ...extraDanmaku] : []
+
+  const handleLibraryStatus = (next: LibraryToggleStatus) => {
+    if (next === 'free') {
+      if (!libraryEntry) return
+      toggleFollow(anime.slug)
+      toast(`已取消追番《${anime.title}》`)
+      return
+    }
+    if (next === 'watching') {
+      if (libraryEntry?.status === 'watching') return
+      setStatus(anime.slug, 'watching')
+      toast(`已将《${anime.title}》加入追番`)
+      return
+    }
+    if (libraryEntry?.status === 'done') return
+    setStatus(anime.slug, 'done')
+    toast(`已将《${anime.title}》标记为已看完`)
+  }
 
   const copyLink = async () => {
     try {
@@ -453,22 +474,12 @@ function WatchContent({
               <h2 className="watch-anime-card__title" id="watch-anime-card-title">
                 {anime.title}
               </h2>
-              <button
-                type="button"
-                className={cx(
-                  'btn',
-                  followed ? 'btn--soft' : 'btn--primary',
-                  'btn--sm',
-                  'watch-anime-card__follow',
-                )}
-                onClick={() => {
-                  const next = toggleFollow(anime.slug)
-                  toast(next ? `已将《${anime.title}》加入追番` : `已取消追番《${anime.title}》`)
-                }}
-              >
-                {followed ? <Check size={13} /> : <Plus size={13} />}
-                {followed ? '已追番' : '追番'}
-              </button>
+              <LibraryStatusToggle
+                className="watch-anime-card__status"
+                value={libraryStatus}
+                animeTitle={anime.title}
+                onSelect={handleLibraryStatus}
+              />
             </div>
             <p className="watch-anime-card__synopsis">{anime.synopsis || '暂无简介'}</p>
             <div className="watch-anime-card__meta">

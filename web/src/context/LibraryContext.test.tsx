@@ -256,34 +256,16 @@ describe('LibraryContext', () => {
     expect(api.setLibraryStatus).not.toHaveBeenCalled()
   })
 
-  it('saves progress locally without a status request when anonymous', () => {
+  it('saves progress locally without creating an entry or status request when anonymous', () => {
     const { result } = renderHook(() => useLibrary(), { wrapper })
 
     act(() => {
       result.current.saveProgress('frieren', 2, 120, 1440)
     })
 
-    expect(result.current.entryFor('frieren')?.status).toBe('watching')
+    expect(result.current.entryFor('frieren')).toBeUndefined()
     expect(result.current.progress).toHaveLength(1)
     expect(api.setLibraryStatus).not.toHaveBeenCalled()
-  })
-
-  it('auto-follows when progress is saved for an unfollowed anime', async () => {
-    auth.status = 'authenticated'
-    api.listLibrary.mockResolvedValue([])
-    catalog.apiIdFor.mockReturnValue('anime-1')
-
-    const { result } = renderHook(() => useLibrary(), { wrapper })
-    await waitFor(() => expect(result.current.entriesSource).toBe('server'))
-
-    act(() => {
-      result.current.saveProgress('frieren', 2, 120, 1440)
-    })
-
-    expect(result.current.entryFor('frieren')?.status).toBe('watching')
-    await waitFor(() =>
-      expect(api.setLibraryStatus).toHaveBeenCalledWith('anime-1', 'WATCHING', expect.anything()),
-    )
   })
 
   it('saves progress and promotes a wish entry to watching', async () => {
@@ -307,9 +289,31 @@ describe('LibraryContext', () => {
       },
     ])
     expect(result.current.entryFor('frieren')?.status).toBe('watching')
-    await waitFor(() =>
-      expect(api.setLibraryStatus).toHaveBeenCalledWith('anime-1', 'WATCHING', expect.anything()),
-    )
+    expect(api.setLibraryStatus).not.toHaveBeenCalled()
+  })
+
+  it('saves progress without creating an entry or syncing status for unfollowed anime', async () => {
+    auth.status = 'authenticated'
+    api.listLibrary.mockResolvedValue([])
+
+    const { result } = renderHook(() => useLibrary(), { wrapper })
+    await waitFor(() => expect(result.current.entriesSource).toBe('server'))
+
+    act(() => {
+      result.current.saveProgress('frieren', 2, 120, 1440)
+    })
+
+    expect(result.current.progress).toEqual([
+      {
+        slug: 'frieren',
+        episode: 2,
+        seconds: 120,
+        duration: 1440,
+        updatedAt: expect.any(Number),
+      },
+    ])
+    expect(result.current.entryFor('frieren')).toBeUndefined()
+    expect(api.setLibraryStatus).not.toHaveBeenCalled()
   })
 
   it('treats 95% progress or a later episode as watched', () => {

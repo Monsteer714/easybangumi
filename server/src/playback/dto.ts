@@ -67,6 +67,13 @@ export interface PlaybackMediaSourceView {
   posterUrl: string | null
 }
 
+export interface PlaybackProgressView {
+  positionSec: number
+  durationSec: number
+  completed: boolean
+  updatedAt: Date
+}
+
 export interface PlaybackReadyResponse {
   ready: true
   episode: PlaybackEpisodeView
@@ -79,6 +86,7 @@ export interface PlaybackReadyResponse {
   durationSec: number | null
   width: number | null
   height: number | null
+  progress: PlaybackProgressView | null
 }
 
 export interface PlaybackProcessingResponse {

@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import {
   type PlaybackAnimeView,
   type PlaybackEpisodeView,
+  type PlaybackProgressView,
   type PlaybackResponse,
   type SubtitleTrackView,
 } from './dto'
@@ -148,25 +149,25 @@ export function normalizeSubtitleTracks(value: unknown): SubtitleTrackView[] {
 export class PlaybackService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async byEpisodeId(episodeId: string): Promise<PlaybackResponse> {
+  async byEpisodeId(userId: string, episodeId: string): Promise<PlaybackResponse> {
     const episode: EpisodeRow | null = await this.prisma.episode.findUnique({
       where: { id: episodeId },
       include: { anime: true, mediaSource: true },
     })
     if (!episode) throw new NotFoundException('Episode not found')
-    return this.toResponse(episode)
+    return this.toResponse(userId, episode)
   }
 
-  async byAnimeEpisode(slug: string, number: number): Promise<PlaybackResponse> {
+  async byAnimeEpisode(userId: string, slug: string, number: number): Promise<PlaybackResponse> {
     const episode: EpisodeRow | null = await this.prisma.episode.findFirst({
       where: { number, anime: { slug } },
       include: { anime: true, mediaSource: true },
     })
     if (!episode) throw new NotFoundException('Episode not found')
-    return this.toResponse(episode)
+    return this.toResponse(userId, episode)
   }
 
-  private toResponse(episode: EpisodeRow): PlaybackResponse {
+  private async toResponse(userId: string, episode: EpisodeRow): Promise<PlaybackResponse> {
     const source = episode.mediaSource
     if (!source) return { ready: false, reason: 'processing' }
 
@@ -191,6 +192,11 @@ export class PlaybackService {
       }
     }
 
+    const progress: PlaybackProgressView | null = await this.prisma.watchProgress.findUnique({
+      where: { userId_episodeId: { userId, episodeId: episode.id } },
+      select: { positionSec: true, durationSec: true, completed: true, updatedAt: true },
+    })
+
     return {
       ready: true,
       episode: this.toEpisodeView(episode),
@@ -210,6 +216,7 @@ export class PlaybackService {
       durationSec: episode.durationSec,
       width: source.width,
       height: source.height,
+      progress: progress ?? null,
     }
   }
 

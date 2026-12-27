@@ -341,6 +341,24 @@ describe('WatchPage playback source', () => {
     expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '0')
   })
 
+  it('resumes unfollowed progress returned by the playback API', async () => {
+    library.progress = null
+    playbackApi.getPlaybackByAnimeEpisode.mockResolvedValue(
+      makePlaybackReady({
+        progress: {
+          positionSec: 300,
+          durationSec: 1440,
+          completed: false,
+          updatedAt: '2026-01-02T00:00:00.000Z',
+        },
+      }),
+    )
+
+    renderWatch()
+
+    await waitFor(() => expect(screen.getByTestId('player')).toHaveAttribute('data-start', '300'))
+  })
+
   it('omits the episode eyebrow and metadata lines from the watch header', async () => {
     library.watched = true
     renderWatch()

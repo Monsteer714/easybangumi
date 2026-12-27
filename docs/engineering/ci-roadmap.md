@@ -12,8 +12,8 @@
 
 | Job                                         | Contents                                                                                                                                                                                                                     |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Server / contract, typecheck, test, build` | `openapi:check`, `prisma generate`, typecheck, 685 unit tests, 20 PostgreSQL/Redis integration tests, unit/integration coverage, Codecov uploads, build                                                                      |
-| `Web / generated types, typecheck, build`   | `api:check`, typecheck, 101 Vitest tests, coverage, Codecov upload, build                                                                                                                                                    |
+| `Server / contract, typecheck, test, build` | `openapi:check`, `prisma generate`, typecheck, 699 unit tests, 26 PostgreSQL/Redis integration tests, unit/integration coverage, Codecov uploads, build                                                                      |
+| `Web / generated types, typecheck, build`   | `api:check`, typecheck, 188 Vitest tests, coverage, Codecov upload, build                                                                                                                                                    |
 | `Quality / lint, format`                    | root `npm ci --workspaces=false`, `eslint . --max-warnings=0`, `prettier . --check`                                                                                                                                          |
 | `Docker / build, compose, smoke`            | Buildx builds `server` runtime/tools + `web` `:ci` images with GHA cache (`push: false`), validates local/no-`.env` and production overlay Compose config, runs minimal local smoke, uploads redacted diagnostics on failure |
 

@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common'
-import { LibraryStatus } from '@prisma/client'
+import { BangumiOutboxKind, BangumiOutboxState, LibraryStatus } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../prisma/prisma.service'
 import {
@@ -45,22 +45,38 @@ const episode = (
 })
 
 function createPrismaMock() {
-  return {
+  const prisma = {
     anime: { findUnique: vi.fn() },
     episode: { findUnique: vi.fn() },
     libraryEntry: {
       findMany: vi.fn(),
-      upsert: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
       deleteMany: vi.fn(),
       groupBy: vi.fn(),
     },
     watchProgress: {
       createMany: vi.fn(),
       updateMany: vi.fn(),
+      findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       findMany: vi.fn(),
     },
+    bangumiAccount: { findUnique: vi.fn() },
+    bangumiSyncOutbox: {
+      create: vi.fn(),
+      createMany: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    $transaction: vi.fn(),
   }
+  prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) =>
+    callback(prisma),
+  )
+  return prisma
 }
 
 describe('LibraryService', () => {
@@ -69,6 +85,21 @@ describe('LibraryService', () => {
 
   beforeEach(() => {
     prisma = createPrismaMock()
+    prisma.anime.findUnique.mockResolvedValue({ id: 'a1' })
+    prisma.episode.findUnique.mockResolvedValue({ id: 'ep1', animeId: 'a1' })
+    prisma.libraryEntry.findUnique.mockResolvedValue(null)
+    prisma.libraryEntry.create.mockResolvedValue({
+      animeId: 'a1',
+      status: LibraryStatus.WATCHING,
+      addedAt: date('2026-01-01T00:00:00Z'),
+      updatedAt: date('2026-01-01T00:00:00Z'),
+    })
+    prisma.libraryEntry.updateMany.mockResolvedValue({ count: 0 })
+    prisma.bangumiAccount.findUnique.mockResolvedValue(null)
+    prisma.bangumiSyncOutbox.create.mockResolvedValue({})
+    prisma.bangumiSyncOutbox.createMany.mockResolvedValue({ count: 1 })
+    prisma.bangumiSyncOutbox.findUnique.mockResolvedValue(null)
+    prisma.bangumiSyncOutbox.updateMany.mockResolvedValue({ count: 0 })
     service = new LibraryService(prisma as unknown as PrismaService)
   })
 
@@ -99,13 +130,15 @@ describe('LibraryService', () => {
       let stored: StoredProgress | null = initial ? { ...initial } : null
       const writeAt = date('2026-01-03T00:00:00Z')
 
+      prisma.watchProgress.findUnique.mockImplementation(async () =>
+        stored ? { completed: stored.completed } : null,
+      )
       prisma.watchProgress.createMany.mockImplementation(async (args: unknown) => {
         const { data } = args as { data: ProgressCreateData[] }
         if (stored) return { count: 0 }
         stored = { ...data[0], updatedAt: writeAt }
         return { count: 1 }
       })
-
       prisma.watchProgress.updateMany.mockImplementation(async (args: unknown) => {
         const { where, data } = args as ProgressUpdateArgs
         if (!stored) return { count: 0 }
@@ -116,7 +149,6 @@ describe('LibraryService', () => {
         stored = { ...stored, ...data, updatedAt: writeAt }
         return { count: 1 }
       })
-
       prisma.watchProgress.findUniqueOrThrow.mockImplementation(async () => {
         if (!stored) throw new Error('progress row missing')
         return {
@@ -135,12 +167,11 @@ describe('LibraryService', () => {
       }
     }
 
-    beforeEach(() => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep1', animeId: 'a1' })
-      prisma.libraryEntry.upsert.mockResolvedValue({})
-    })
+    function mockLinkedAccount(accountId = 'acct-1') {
+      prisma.bangumiAccount.findUnique.mockResolvedValue({ id: accountId })
+    }
 
-    it('clamps position into the episode duration and auto-completes past 95%', async () => {
+    it('clamps position into the episode duration and completes past 95%', async () => {
       mockProgressStore()
 
       const saved = await service.updateProgress('u1', 'ep1', {
@@ -187,16 +218,20 @@ describe('LibraryService', () => {
       )
     })
 
-    it('auto-creates a WATCHING library entry without changing an existing status', async () => {
+    it('saves progress only when no library entry exists and creates no outbox', async () => {
       mockProgressStore()
+      mockLinkedAccount()
 
-      await service.updateProgress('u1', 'ep1', { positionSec: 100, durationSec: 1000 })
-
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WATCHING },
-        update: {},
+      await service.updateProgress('u1', 'ep1', {
+        positionSec: 1440,
+        durationSec: 1440,
+        completed: true,
       })
+
+      expect(prisma.libraryEntry.create).not.toHaveBeenCalled()
+      expect(prisma.libraryEntry.update).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.create).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
     })
 
     it('completes explicitly or at exactly 95%', async () => {
@@ -238,6 +273,99 @@ describe('LibraryService', () => {
       )
     })
 
+    it('promotes WISH to WATCHING and queues collection before episode events', async () => {
+      mockProgressStore({
+        episodeId: 'ep1',
+        positionSec: 100,
+        durationSec: 1440,
+        completed: false,
+        clientUpdatedAt: date('2026-01-01T00:00:00Z'),
+        updatedAt: date('2026-01-01T00:00:00Z'),
+      })
+      mockLinkedAccount()
+      prisma.libraryEntry.findUnique.mockResolvedValue({ status: LibraryStatus.WISH })
+      prisma.libraryEntry.updateMany.mockResolvedValue({ count: 1 })
+
+      await service.updateProgress('u1', 'ep1', {
+        positionSec: 1440,
+        durationSec: 1440,
+        clientUpdatedAt: date('2026-01-02T00:00:00Z'),
+      })
+
+      expect(prisma.libraryEntry.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WISH },
+        data: { status: LibraryStatus.WATCHING },
+      })
+      expect(prisma.bangumiSyncOutbox.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          accountId: 'acct-1',
+          kind: BangumiOutboxKind.COLLECTION_STATUS,
+          animeId: 'a1',
+          status: LibraryStatus.WATCHING,
+          nextAttemptAt: expect.any(Date),
+        }),
+      })
+      expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            accountId: 'acct-1',
+            kind: BangumiOutboxKind.EPISODE_WATCHED,
+            animeId: 'a1',
+            episodeId: 'ep1',
+            nextAttemptAt: expect.any(Date),
+          }),
+        ],
+        skipDuplicates: true,
+      })
+      expect(prisma.bangumiSyncOutbox.create.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.bangumiSyncOutbox.createMany.mock.invocationCallOrder[0] ?? 0,
+      )
+    })
+
+    it('promotes WISH locally without outbox when no Bangumi account is linked', async () => {
+      mockProgressStore()
+      prisma.libraryEntry.findUnique.mockResolvedValue({ status: LibraryStatus.WISH })
+      prisma.libraryEntry.updateMany.mockResolvedValue({ count: 1 })
+
+      await service.updateProgress('u1', 'ep1', { positionSec: 100, durationSec: 1440 })
+
+      expect(prisma.libraryEntry.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WISH },
+        data: { status: LibraryStatus.WATCHING },
+      })
+      expect(prisma.bangumiSyncOutbox.create).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
+    })
+
+    it('queues one episode event only on the completed transition for an existing entry', async () => {
+      mockProgressStore({
+        episodeId: 'ep1',
+        positionSec: 100,
+        durationSec: 1440,
+        completed: false,
+        clientUpdatedAt: date('2026-01-01T00:00:00Z'),
+        updatedAt: date('2026-01-01T00:00:00Z'),
+      })
+      mockLinkedAccount()
+      prisma.libraryEntry.findUnique.mockResolvedValue({ status: LibraryStatus.WATCHING })
+
+      await service.updateProgress('u1', 'ep1', {
+        positionSec: 1440,
+        durationSec: 1440,
+        clientUpdatedAt: date('2026-01-02T00:00:00Z'),
+      })
+      await service.updateProgress('u1', 'ep1', {
+        positionSec: 1300,
+        durationSec: 1440,
+        completed: true,
+        clientUpdatedAt: date('2026-01-03T00:00:00Z'),
+      })
+
+      expect(prisma.libraryEntry.updateMany).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.create).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenCalledTimes(1)
+    })
+
     it('rejects unknown episodes', async () => {
       prisma.episode.findUnique.mockResolvedValue(null)
 
@@ -246,10 +374,10 @@ describe('LibraryService', () => {
       ).rejects.toBeInstanceOf(NotFoundException)
       expect(prisma.watchProgress.createMany).not.toHaveBeenCalled()
       expect(prisma.watchProgress.updateMany).not.toHaveBeenCalled()
-      expect(prisma.libraryEntry.upsert).not.toHaveBeenCalled()
+      expect(prisma.libraryEntry.findUnique).not.toHaveBeenCalled()
     })
 
-    it('does not let an older client write overwrite newer progress', async () => {
+    it('does not let an older client write overwrite newer progress or create events', async () => {
       const store = mockProgressStore({
         episodeId: 'ep1',
         positionSec: 600,
@@ -258,6 +386,7 @@ describe('LibraryService', () => {
         clientUpdatedAt: date('2026-01-02T00:00:00Z'),
         updatedAt: date('2026-01-02T00:00:00Z'),
       })
+      mockLinkedAccount()
 
       const saved = await service.updateProgress('u1', 'ep1', {
         positionSec: 100,
@@ -286,15 +415,9 @@ describe('LibraryService', () => {
         completed: false,
         updatedAt: date('2026-01-02T00:00:00Z'),
       })
-      expect(store.stored).toEqual({
-        episodeId: 'ep1',
-        positionSec: 600,
-        durationSec: 1440,
-        completed: false,
-        clientUpdatedAt: date('2026-01-02T00:00:00Z'),
-        updatedAt: date('2026-01-02T00:00:00Z'),
-      })
-      expect(prisma.libraryEntry.upsert).not.toHaveBeenCalled()
+      expect(store.stored?.positionSec).toBe(600)
+      expect(prisma.libraryEntry.updateMany).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
     })
 
     it('accepts a newer client write and stores its timestamp', async () => {
@@ -322,12 +445,16 @@ describe('LibraryService', () => {
       })
       expect(store.stored?.positionSec).toBe(600)
       expect(store.stored?.clientUpdatedAt).toEqual(date('2026-01-02T00:00:00Z'))
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalled()
+      expect(prisma.libraryEntry.findUnique).toHaveBeenCalledWith({
+        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
+        select: { status: true },
+      })
+      expect(prisma.libraryEntry.updateMany).not.toHaveBeenCalled()
     })
 
     it('treats an equal client timestamp as an idempotent repeated write', async () => {
       const timestamp = date('2026-01-02T00:00:00Z')
-      const store = mockProgressStore({
+      mockProgressStore({
         episodeId: 'ep1',
         positionSec: 600,
         durationSec: 1440,
@@ -335,17 +462,18 @@ describe('LibraryService', () => {
         clientUpdatedAt: timestamp,
         updatedAt: date('2026-01-02T00:00:00Z'),
       })
+      mockLinkedAccount()
 
       const saved = await service.updateProgress('u1', 'ep1', {
         positionSec: 600,
         durationSec: 1440,
-        completed: false,
+        completed: true,
         clientUpdatedAt: timestamp,
       })
 
       expect(saved.updatedAt).toEqual(date('2026-01-02T00:00:00Z'))
-      expect(store.stored?.updatedAt).toEqual(date('2026-01-02T00:00:00Z'))
-      expect(prisma.libraryEntry.upsert).not.toHaveBeenCalled()
+      expect(prisma.libraryEntry.updateMany).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
     })
   })
 
@@ -552,23 +680,119 @@ describe('LibraryService', () => {
   })
 
   describe('setStatus and remove', () => {
-    it('validates the anime before upserting the library entry', async () => {
-      prisma.anime.findUnique.mockResolvedValue({ id: 'a1' })
-      prisma.libraryEntry.upsert.mockResolvedValue({
-        animeId: 'a1',
-        status: LibraryStatus.WISH,
-        addedAt: date('2026-01-01T00:00:00Z'),
-        updatedAt: date('2026-01-01T00:00:00Z'),
-      })
+    function mockLinkedAccount(accountId = 'acct-1') {
+      prisma.bangumiAccount.findUnique.mockResolvedValue({ id: accountId })
+    }
+
+    const savedEntry = (status: LibraryStatus) => ({
+      animeId: 'a1',
+      status,
+      addedAt: date('2026-01-01T00:00:00Z'),
+      updatedAt: date('2026-01-01T00:00:00Z'),
+    })
+
+    it('creates a new entry and emits no outbox without a linked account', async () => {
+      prisma.libraryEntry.create.mockResolvedValue(savedEntry(LibraryStatus.WISH))
 
       const result = await service.setStatus('u1', 'a1', LibraryStatus.WISH)
 
       expect(result).toMatchObject({ animeId: 'a1', status: LibraryStatus.WISH })
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WISH },
-        update: { status: LibraryStatus.WISH },
+      expect(prisma.anime.findUnique).toHaveBeenCalledWith({
+        where: { id: 'a1' },
+        select: { id: true },
       })
+      expect(prisma.libraryEntry.create).toHaveBeenCalledWith({
+        data: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WISH },
+      })
+      expect(prisma.libraryEntry.findUnique).toHaveBeenCalledWith({
+        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
+      })
+      expect(prisma.bangumiSyncOutbox.create).not.toHaveBeenCalled()
+      expect(prisma.watchProgress.findMany).not.toHaveBeenCalled()
+    })
+
+    it('backfills completed episodes after the collection event for a new entry', async () => {
+      mockLinkedAccount()
+      prisma.libraryEntry.create.mockResolvedValue(savedEntry(LibraryStatus.WATCHING))
+      prisma.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }, { episodeId: 'ep2' }])
+
+      await service.setStatus('u1', 'a1', LibraryStatus.WATCHING)
+
+      expect(prisma.watchProgress.findMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', completed: true, episode: { animeId: 'a1' } },
+        select: { episodeId: true },
+        orderBy: { episode: { number: 'asc' } },
+      })
+      expect(prisma.bangumiSyncOutbox.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          accountId: 'acct-1',
+          kind: BangumiOutboxKind.COLLECTION_STATUS,
+          animeId: 'a1',
+          status: LibraryStatus.WATCHING,
+        }),
+      })
+      expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenCalledTimes(2)
+      expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenNthCalledWith(1, {
+        data: [
+          expect.objectContaining({
+            accountId: 'acct-1',
+            kind: BangumiOutboxKind.EPISODE_WATCHED,
+            animeId: 'a1',
+            episodeId: 'ep1',
+          }),
+        ],
+        skipDuplicates: true,
+      })
+      expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenNthCalledWith(2, {
+        data: [
+          expect.objectContaining({
+            accountId: 'acct-1',
+            kind: BangumiOutboxKind.EPISODE_WATCHED,
+            animeId: 'a1',
+            episodeId: 'ep2',
+          }),
+        ],
+        skipDuplicates: true,
+      })
+      expect(prisma.bangumiSyncOutbox.create.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.bangumiSyncOutbox.createMany.mock.invocationCallOrder[0] ?? 0,
+      )
+    })
+
+    it('emits only COLLECTION_STATUS when an existing entry status changes', async () => {
+      mockLinkedAccount()
+      const existing = savedEntry(LibraryStatus.WISH)
+      prisma.libraryEntry.findUnique.mockResolvedValue(existing)
+      prisma.libraryEntry.update.mockResolvedValue({ ...existing, status: LibraryStatus.DONE })
+
+      const result = await service.setStatus('u1', 'a1', LibraryStatus.DONE)
+
+      expect(result.status).toBe(LibraryStatus.DONE)
+      expect(prisma.libraryEntry.update).toHaveBeenCalledWith({
+        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
+        data: { status: LibraryStatus.DONE },
+      })
+      expect(prisma.bangumiSyncOutbox.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          kind: BangumiOutboxKind.COLLECTION_STATUS,
+          status: LibraryStatus.DONE,
+        }),
+      })
+      expect(prisma.watchProgress.findMany).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
+    })
+
+    it('is a no-op when the requested status is unchanged', async () => {
+      const existing = savedEntry(LibraryStatus.WISH)
+      prisma.libraryEntry.findUnique.mockResolvedValue(existing)
+
+      const result = await service.setStatus('u1', 'a1', LibraryStatus.WISH)
+
+      expect(result).toEqual(existing)
+      expect(prisma.libraryEntry.update).not.toHaveBeenCalled()
+      expect(prisma.libraryEntry.create).not.toHaveBeenCalled()
+      expect(prisma.bangumiAccount.findUnique).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.create).not.toHaveBeenCalled()
     })
 
     it('rejects a missing anime', async () => {
@@ -577,15 +801,37 @@ describe('LibraryService', () => {
       await expect(service.setStatus('u1', 'missing', LibraryStatus.DONE)).rejects.toBeInstanceOf(
         NotFoundException,
       )
-      expect(prisma.libraryEntry.upsert).not.toHaveBeenCalled()
+      expect(prisma.libraryEntry.create).not.toHaveBeenCalled()
+      expect(prisma.libraryEntry.update).not.toHaveBeenCalled()
     })
 
-    it('deletes idempotently', async () => {
+    it('deletes and cancels only PENDING outbox rows for the linked account', async () => {
+      mockLinkedAccount()
+      prisma.libraryEntry.deleteMany.mockResolvedValueOnce({ count: 1 })
+      prisma.bangumiSyncOutbox.updateMany.mockResolvedValueOnce({ count: 2 })
+
+      await expect(service.remove('u1', 'a1')).resolves.toEqual({ deleted: true })
+
+      expect(prisma.libraryEntry.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'u1', animeId: 'a1' },
+      })
+      expect(prisma.bangumiSyncOutbox.updateMany).toHaveBeenCalledWith({
+        where: {
+          accountId: 'acct-1',
+          animeId: 'a1',
+          state: BangumiOutboxState.PENDING,
+        },
+        data: { state: BangumiOutboxState.CANCELLED },
+      })
+    })
+
+    it('deletes idempotently without outbox work when no account is linked', async () => {
       prisma.libraryEntry.deleteMany.mockResolvedValueOnce({ count: 1 })
       await expect(service.remove('u1', 'a1')).resolves.toEqual({ deleted: true })
 
       prisma.libraryEntry.deleteMany.mockResolvedValueOnce({ count: 0 })
       await expect(service.remove('u1', 'a1')).resolves.toEqual({ deleted: false })
+      expect(prisma.bangumiSyncOutbox.updateMany).not.toHaveBeenCalled()
     })
   })
 })

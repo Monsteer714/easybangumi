@@ -1,5 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import { LibraryStatus, type Prisma } from '@prisma/client'
+import {
+  backfillCompletedEpisodeEvents,
+  cancelPendingOutboxForAnime,
+  enqueueCollectionStatusEvent,
+  enqueueEpisodeWatchedEvent,
+  findLinkedBangumiAccountId,
+} from '../bangumi/bangumi-outbox'
 import { PrismaService } from '../prisma/prisma.service'
 import {
   type AnimeSummary,
@@ -139,31 +146,50 @@ export class LibraryService {
     animeId: string,
     status: LibraryStatus,
   ): Promise<SavedLibraryEntry> {
-    const anime = await this.prisma.anime.findUnique({
-      where: { id: animeId },
-      select: { id: true },
-    })
-    if (!anime) throw new NotFoundException('Anime not found')
+    return this.prisma.$transaction(async (tx) => {
+      const anime = await tx.anime.findUnique({
+        where: { id: animeId },
+        select: { id: true },
+      })
+      if (!anime) throw new NotFoundException('Anime not found')
 
-    const entry = await this.prisma.libraryEntry.upsert({
-      where: { userId_animeId: { userId, animeId } },
-      create: { userId, animeId, status },
-      update: { status },
-    })
+      const now = new Date()
+      const key = { userId_animeId: { userId, animeId } }
+      const existing = await tx.libraryEntry.findUnique({ where: key })
+      let entry = existing
+      if (!existing) {
+        entry = await tx.libraryEntry.create({ data: { userId, animeId, status } })
+        const accountId = await findLinkedBangumiAccountId(tx, userId)
+        if (accountId) {
+          await enqueueCollectionStatusEvent(tx, accountId, animeId, status, now)
+          await backfillCompletedEpisodeEvents(tx, accountId, userId, animeId, now)
+        }
+      } else if (existing.status !== status) {
+        entry = await tx.libraryEntry.update({ where: key, data: { status } })
+        const accountId = await findLinkedBangumiAccountId(tx, userId)
+        if (accountId) {
+          await enqueueCollectionStatusEvent(tx, accountId, animeId, status, now)
+        }
+      }
+      if (!entry) throw new NotFoundException('Library entry not found')
 
-    return {
-      animeId: entry.animeId,
-      status: entry.status,
-      addedAt: entry.addedAt,
-      updatedAt: entry.updatedAt,
-    }
+      return {
+        animeId: entry.animeId,
+        status: entry.status,
+        addedAt: entry.addedAt,
+        updatedAt: entry.updatedAt,
+      }
+    })
   }
 
   async remove(userId: string, animeId: string): Promise<DeleteLibraryEntryResult> {
-    const result = await this.prisma.libraryEntry.deleteMany({
-      where: { userId, animeId },
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.libraryEntry.deleteMany({
+        where: { userId, animeId },
+      })
+      await cancelPendingOutboxForAnime(tx, userId, animeId)
+      return { deleted: result.count > 0 }
     })
-    return { deleted: result.count > 0 }
   }
 
   async continueWatching(userId: string): Promise<ContinueWatchingItem[]> {
@@ -242,73 +268,107 @@ export class LibraryService {
     episodeId: string,
     input: UpdateProgressInput,
   ): Promise<SavedProgress> {
-    const episode = await this.prisma.episode.findUnique({
-      where: { id: episodeId },
-      select: { id: true, animeId: true },
-    })
-    if (!episode) throw new NotFoundException('Episode not found')
-
-    const durationSec = Math.max(1, Math.round(input.durationSec))
-    const positionSec = Math.min(durationSec, Math.max(0, Math.round(input.positionSec)))
-    const completed = input.completed === true || positionSec / durationSec >= WATCHED_RATIO
-    // Requests without a client timestamp keep last-write-wins semantics; only
-    // timestamped writes are ordered against the stored client timestamp.
-    const clientUpdatedAt = input.clientUpdatedAt ?? new Date()
-
-    // Create only when the row is absent; never overwrite existing progress here.
-    const created = await this.prisma.watchProgress.createMany({
-      data: [
-        {
-          userId,
-          episodeId,
-          positionSec,
-          durationSec,
-          completed,
-          clientUpdatedAt,
-          updatedAt: new Date(),
-        },
-      ],
-      skipDuplicates: true,
-    })
-
-    // The condition is evaluated atomically by the database, so a delayed
-    // request cannot overwrite a newer stored write. Equal timestamps are
-    // treated as a repeated write and are idempotent.
-    const updated = await this.prisma.watchProgress.updateMany({
-      where: {
-        userId,
-        episodeId,
-        clientUpdatedAt: { lt: clientUpdatedAt },
-      },
-      data: { positionSec, durationSec, completed, clientUpdatedAt },
-    })
-
-    const progress = await this.prisma.watchProgress.findUniqueOrThrow({
-      where: { userId_episodeId: { userId, episodeId } },
-      select: {
-        episodeId: true,
-        positionSec: true,
-        durationSec: true,
-        completed: true,
-        updatedAt: true,
-      },
-    })
-
-    // Only a new row or an accepted write may auto-follow the anime. A stale
-    // write must not resurrect an entry removed by DELETE /library/:animeId.
-    if (created.count > 0 || updated.count > 0) {
-      await this.prisma.libraryEntry.upsert({
-        where: { userId_animeId: { userId, animeId: episode.animeId } },
-        create: {
-          userId,
-          animeId: episode.animeId,
-          status: LibraryStatus.WATCHING,
-        },
-        update: {},
+    return this.prisma.$transaction(async (tx) => {
+      const episode = await tx.episode.findUnique({
+        where: { id: episodeId },
+        select: { id: true, animeId: true },
       })
-    }
+      if (!episode) throw new NotFoundException('Episode not found')
 
-    return progress
+      const durationSec = Math.max(1, Math.round(input.durationSec))
+      const positionSec = Math.min(durationSec, Math.max(0, Math.round(input.positionSec)))
+      const completed = input.completed === true || positionSec / durationSec >= WATCHED_RATIO
+      // Requests without a client timestamp keep last-write-wins semantics; only
+      // timestamped writes are ordered against the stored client timestamp.
+      const clientUpdatedAt = input.clientUpdatedAt ?? new Date()
+      const now = new Date()
+
+      const existing = await tx.watchProgress.findUnique({
+        where: { userId_episodeId: { userId, episodeId } },
+        select: { completed: true },
+      })
+      let accepted: boolean
+      let previousCompleted = false
+
+      if (!existing) {
+        // Create only when the row is absent; never overwrite existing progress here.
+        const created = await tx.watchProgress.createMany({
+          data: [
+            {
+              userId,
+              episodeId,
+              positionSec,
+              durationSec,
+              completed,
+              clientUpdatedAt,
+              updatedAt: now,
+            },
+          ],
+          skipDuplicates: true,
+        })
+        accepted = created.count > 0
+      } else {
+        previousCompleted = existing.completed
+        // The condition is evaluated atomically by the database, so a delayed
+        // request cannot overwrite a newer stored write. Equal timestamps are
+        // treated as a repeated write and are idempotent.
+        const updated = await tx.watchProgress.updateMany({
+          where: {
+            userId,
+            episodeId,
+            clientUpdatedAt: { lt: clientUpdatedAt },
+          },
+          data: { positionSec, durationSec, completed, clientUpdatedAt },
+        })
+        accepted = updated.count > 0
+      }
+
+      const progress = await tx.watchProgress.findUniqueOrThrow({
+        where: { userId_episodeId: { userId, episodeId } },
+        select: {
+          episodeId: true,
+          positionSec: true,
+          durationSec: true,
+          completed: true,
+          updatedAt: true,
+        },
+      })
+
+      if (!accepted) return progress
+
+      const entry = await tx.libraryEntry.findUnique({
+        where: { userId_animeId: { userId, animeId: episode.animeId } },
+        select: { status: true },
+      })
+      if (!entry) return progress
+
+      const promotion =
+        entry.status === LibraryStatus.WISH
+          ? await tx.libraryEntry.updateMany({
+              where: { userId, animeId: episode.animeId, status: LibraryStatus.WISH },
+              data: { status: LibraryStatus.WATCHING },
+            })
+          : { count: 0 }
+      const promoted = promotion.count > 0
+      const completedTransition = completed && !previousCompleted
+      if (!promoted && !completedTransition) return progress
+
+      const accountId = await findLinkedBangumiAccountId(tx, userId)
+      if (!accountId) return progress
+      if (promoted) {
+        await enqueueCollectionStatusEvent(
+          tx,
+          accountId,
+          episode.animeId,
+          LibraryStatus.WATCHING,
+          now,
+        )
+      }
+      if (completedTransition) {
+        await enqueueEpisodeWatchedEvent(tx, accountId, episode.animeId, episodeId, now)
+      }
+      return progress
+    })
   }
 
   private isWatched(row: Pick<ProgressRow, 'positionSec' | 'durationSec' | 'completed'>): boolean {

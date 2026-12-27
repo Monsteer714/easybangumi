@@ -221,6 +221,12 @@ describe('OpenAPI contract', () => {
       durationSec: 1440,
       width: 1920,
       height: 1080,
+      progress: {
+        positionSec: 300,
+        durationSec: 1440,
+        completed: false,
+        updatedAt: '2026-12-09T00:00:00.000Z',
+      },
     }
     expect(PlaybackReadySchema.parse(playback)).toEqual(playback)
 

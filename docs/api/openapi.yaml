@@ -1719,6 +1719,23 @@ components:
         - height
         - bitrateKbps
         - posterUrl
+    PlaybackProgress:
+      type: object
+      properties:
+        positionSec:
+          type: integer
+        durationSec:
+          type: integer
+        completed:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - positionSec
+        - durationSec
+        - completed
+        - updatedAt
     PlaybackReady:
       type: object
       properties:
@@ -1876,6 +1893,24 @@ components:
         height:
           type: integer
           nullable: true
+        progress:
+          type: object
+          nullable: true
+          properties:
+            positionSec:
+              type: integer
+            durationSec:
+              type: integer
+            completed:
+              type: boolean
+            updatedAt:
+              type: string
+              format: date-time
+          required:
+            - positionSec
+            - durationSec
+            - completed
+            - updatedAt
       required:
         - ready
         - episode
@@ -1888,6 +1923,7 @@ components:
         - durationSec
         - width
         - height
+        - progress
     PlaybackProcessing:
       type: object
       properties:
@@ -2078,6 +2114,24 @@ components:
             height:
               type: integer
               nullable: true
+            progress:
+              type: object
+              nullable: true
+              properties:
+                positionSec:
+                  type: integer
+                durationSec:
+                  type: integer
+                completed:
+                  type: boolean
+                updatedAt:
+                  type: string
+                  format: date-time
+              required:
+                - positionSec
+                - durationSec
+                - completed
+                - updatedAt
           required:
             - ready
             - episode
@@ -2090,6 +2144,7 @@ components:
             - durationSec
             - width
             - height
+            - progress
         - type: object
           properties:
             ready:

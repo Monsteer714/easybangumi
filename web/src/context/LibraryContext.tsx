@@ -198,7 +198,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const libraryAbortRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
   const authStatusRef = useRef(authStatus)
-  const followAttemptAt = useRef(new Map<string, number>())
 
   useEffect(() => {
     authStatusRef.current = authStatus
@@ -433,7 +432,6 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     (slug: string, episode: number, seconds: number, duration: number) => {
       if (!Number.isFinite(seconds) || seconds < 3) return
       const stamp = Date.now()
-      const existing = entryMap.get(slug)
       setState((current) => {
         const index = current.progress.findIndex(
           (item) => item.slug === slug && item.episode === episode,
@@ -446,30 +444,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
                 i === index ? { ...nextItem, updatedAt: stamp } : item,
               )
         const currentEntry = current.entries.find((entry) => entry.slug === slug)
-        let entries = current.entries
-        if (!currentEntry) {
-          entries = [{ slug, status: 'watching', addedAt: stamp }, ...current.entries]
-        } else if (currentEntry.status === 'wish') {
-          entries = current.entries.map((entry) =>
-            entry.slug === slug ? { ...entry, status: 'watching' } : entry,
-          )
-        }
+        const entries =
+          currentEntry?.status === 'wish'
+            ? current.entries.map((entry) =>
+                entry.slug === slug ? { ...entry, status: 'watching' as const } : entry,
+              )
+            : current.entries
         return { ...current, progress, entries }
       })
-
-      // Watching an unfollowed/wish title follows it server-side too. Progress
-      // stays in memory while authenticated (the server is the source) and is
-      // never written to the local cache. A failed follow is retried at most
-      // once a minute, not every progress tick.
-      if (authStatus === 'authenticated' && (!existing || existing.status === 'wish')) {
-        const lastAttempt = followAttemptAt.current.get(slug) ?? 0
-        if (stamp - lastAttempt >= 60_000) {
-          followAttemptAt.current.set(slug, stamp)
-          void syncStatus(slug, 'WATCHING').catch(syncFailure)
-        }
-      }
     },
-    [authStatus, entryMap, syncStatus, syncFailure],
+    [],
   )
 
   const value = useMemo<LibraryContextValue>(

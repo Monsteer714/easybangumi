@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
-import { LibraryStatus, type Prisma } from '@prisma/client'
+import { AnimeStatus, LibraryStatus, type Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import {
   type AnimeSummary,
@@ -244,7 +244,7 @@ export class LibraryService {
   ): Promise<SavedProgress> {
     const episode = await this.prisma.episode.findUnique({
       where: { id: episodeId },
-      select: { id: true, animeId: true },
+      select: { id: true, animeId: true, number: true },
     })
     if (!episode) throw new NotFoundException('Episode not found')
 
@@ -297,18 +297,38 @@ export class LibraryService {
     // Only a new row or an accepted write may auto-follow the anime. A stale
     // write must not resurrect an entry removed by DELETE /library/:animeId.
     if (created.count > 0 || updated.count > 0) {
+      const autoDone =
+        completed && (await this.isFinalEpisodeCompleted(episode.animeId, episode.number))
       await this.prisma.libraryEntry.upsert({
         where: { userId_animeId: { userId, animeId: episode.animeId } },
         create: {
           userId,
           animeId: episode.animeId,
-          status: LibraryStatus.WATCHING,
+          status: autoDone ? LibraryStatus.DONE : LibraryStatus.WATCHING,
         },
-        update: {},
+        update: autoDone ? { status: LibraryStatus.DONE } : {},
       })
     }
 
     return progress
+  }
+
+  private async isFinalEpisodeCompleted(animeId: string, episodeNumber: number): Promise<boolean> {
+    const anime = await this.prisma.anime.findUnique({
+      where: { id: animeId },
+      select: { status: true, totalEpisodes: true },
+    })
+    if (!anime) return false
+    if (anime.totalEpisodes != null && anime.totalEpisodes > 0) {
+      return episodeNumber >= anime.totalEpisodes
+    }
+    if (anime.status !== AnimeStatus.FINISHED) return false
+    const lastEpisode = await this.prisma.episode.aggregate({
+      where: { animeId },
+      _max: { number: true },
+    })
+    const maxNumber = lastEpisode._max.number
+    return typeof maxNumber === 'number' && maxNumber > 0 && episodeNumber >= maxNumber
   }
 
   private isWatched(row: Pick<ProgressRow, 'positionSec' | 'durationSec' | 'completed'>): boolean {

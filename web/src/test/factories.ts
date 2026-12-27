@@ -194,6 +194,7 @@ export function makePlaybackReady(overrides: Partial<ApiPlaybackReady> = {}): Ap
     durationSec: 1440,
     width: 1920,
     height: 1080,
+    progress: null,
     ...overrides,
   }
 }

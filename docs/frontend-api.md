@@ -173,10 +173,12 @@ Remaining:
 
 Status: the login/register page, session-aware shell, library-status sync, and
 latest server progress mapping are implemented. `LibraryContext` maps
-`latestProgress` from `/api/library`; progress remains local-first with API
-write-through. There is no full progress read endpoint: the API exposes only the
-latest progress per anime through `/api/library` and `/api/library/continue`, so
-per-episode history and complete cross-device sync are still missing.
+`latestProgress` from `/api/library`; authenticated progress is written through
+to `/api/progress` and `GET /api/playback/*` ready responses include the current
+user's saved progress for the requested episode, which the watch page uses to
+resume followed or unfollowed episodes after reload/login. There is no
+per-anime progress history list endpoint; remaining progress reads are
+episode-scoped through playback.
 
 Implemented:
 
@@ -193,8 +195,12 @@ Implemented:
 - `LibraryContext` fetches `/api/library` when authenticated, maps server
   entries to the existing view model, maps each entry's `latestProgress`, and
   sends follow/unfollow/status changes through the API with optimistic updates
-  and a reload rollback. Logout restores the untouched pre-login local demo
-  cache; anonymous/offline sessions keep using it.
+  and a reload rollback. Watching an unfollowed anime saves progress only
+  (`WatchProgress`); it never creates a library entry, and accepted progress on
+  an existing `WISH` entry promotes it to `WATCHING` via server-side outbox
+  semantics. Playback ready responses carry the current user's episode progress
+  so `/watch` can resume unfollowed progress after reload. Logout restores the
+  untouched pre-login local demo cache; anonymous/offline sessions keep using it.
 - `/library` keeps the 在看/想看/已看完 list and its tabs, but no longer renders
   the “我的收藏” heading. An unfollowed card stays in the current tab until a tab
   switch, navigation away, or page reload; a local/server source change clears it.
@@ -205,9 +211,9 @@ Implemented:
 
 Remaining:
 
-1. Add a per-episode progress read contract (or per-anime history) beyond the
-   latest-per-anime `latestProgress` already mapped from `/api/library`, and
-   merge it into `LibraryContext`.
+1. Add a per-anime progress history read contract beyond the episode-scoped
+   playback `progress` field and the latest-per-anime `latestProgress` from
+   `/api/library` if a history UI is needed.
 2. Redirect protected pages to `/login?from=...` when the session is
    anonymous/unavailable, without blocking public catalog browsing.
 3. Handle session revocation from another tab by refreshing `GET /api/auth/me`
@@ -223,7 +229,9 @@ of a sample stream. Production rooms now join through `/api/rooms`, load the
 real playback source, and synchronize through `/socket.io` namespace `/rooms`;
 demo mode restores the BroadcastChannel/sample-stream fallback.
 Progress is still local-first but is written through to `/api/progress` with the
-episode ID and `clientUpdatedAt` when API playback is active. `/manage` reads
+episode ID and `clientUpdatedAt` when API playback is active. Playback ready
+responses include the current user's `progress` for the requested episode so
+the watch page can restore progress after reload/login. `/manage` reads
 admin tasks, feeds, and stats; create-magnet, retry, confirm, RSS sync, feed
 edit/delete, review bind/ignore, and Bangumi search/import are wired. Cover art
 under `/media/covers/*` is public; playback media remains session-guarded. The
@@ -241,7 +249,10 @@ Implemented:
 - Anonymous sessions see a login gate with a `from` redirect; processing,
   failed, and unavailable states show an explicit source gate with retry.
 - Progress writes are throttled to 15 seconds and forced on pause/seek/ended;
-  failures do not break local playback.
+  failures do not break local playback. `GET /api/playback/episodes/:id` and
+  `GET /api/playback/anime/:slug/episodes/:number` return `progress` (or null)
+  from the current user's `WatchProgress`; progress writes on unfollowed anime
+  never auto-create a library entry.
 - `/api/rooms` list/create/join/messages feed the rooms page and room page;
   the production room player uses `/api/playback/episodes/:id`. `useRoomSocketSync`
   joins `/socket.io` namespace `/rooms`, applies server snapshots, sends host

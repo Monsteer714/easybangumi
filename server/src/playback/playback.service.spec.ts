@@ -40,6 +40,7 @@ function createPrismaMock() {
       findUnique: vi.fn(),
       findFirst: vi.fn(),
     },
+    watchProgress: { findUnique: vi.fn() },
   }
 }
 
@@ -135,8 +136,15 @@ describe('PlaybackService', () => {
         error: null,
       }),
     )
+    const progress = {
+      positionSec: 300,
+      durationSec: 1440,
+      completed: false,
+      updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+    }
+    prisma.watchProgress.findUnique.mockResolvedValue(progress)
 
-    const result = await service.byEpisodeId('ep1')
+    const result = await service.byEpisodeId('u1', 'ep1')
 
     expect(result).toMatchObject({
       ready: true,
@@ -157,10 +165,15 @@ describe('PlaybackService', () => {
         height: 1080,
         bitrateKbps: 5000,
       },
+      progress,
     })
     expect(prisma.episode.findUnique).toHaveBeenCalledWith({
       where: { id: 'ep1' },
       include: { anime: true, mediaSource: true },
+    })
+    expect(prisma.watchProgress.findUnique).toHaveBeenCalledWith({
+      where: { userId_episodeId: { userId: 'u1', episodeId: 'ep1' } },
+      select: { positionSec: true, durationSec: true, completed: true, updatedAt: true },
     })
   })
 
@@ -169,7 +182,7 @@ describe('PlaybackService', () => {
     async (source) => {
       prisma.episode.findUnique.mockResolvedValue(episode(source))
 
-      await expect(service.byEpisodeId('ep1')).resolves.toEqual({
+      await expect(service.byEpisodeId('u1', 'ep1')).resolves.toEqual({
         ready: false,
         reason: 'processing',
       })
@@ -194,7 +207,7 @@ describe('PlaybackService', () => {
       }),
     )
 
-    const result = await service.byEpisodeId('ep1')
+    const result = await service.byEpisodeId('u1', 'ep1')
 
     expect(result).toEqual({
       ready: false,
@@ -221,7 +234,7 @@ describe('PlaybackService', () => {
       }),
     )
 
-    await expect(service.byEpisodeId('ep1')).resolves.toEqual({
+    await expect(service.byEpisodeId('u1', 'ep1')).resolves.toEqual({
       ready: false,
       reason: 'failed',
       error: 'Media source has no playable file.',
@@ -245,9 +258,13 @@ describe('PlaybackService', () => {
       }),
     )
 
-    const result = await service.byAnimeEpisode('frieren', 1)
+    const result = await service.byAnimeEpisode('u1', 'frieren', 1)
 
-    expect(result).toMatchObject({ ready: true, hlsUrl: '/media/hls/a1/ep1/master.m3u8' })
+    expect(result).toMatchObject({
+      ready: true,
+      hlsUrl: '/media/hls/a1/ep1/master.m3u8',
+      progress: null,
+    })
     expect(prisma.episode.findFirst).toHaveBeenCalledWith({
       where: { number: 1, anime: { slug: 'frieren' } },
       include: { anime: true, mediaSource: true },
@@ -258,7 +275,9 @@ describe('PlaybackService', () => {
     prisma.episode.findUnique.mockResolvedValue(null)
     prisma.episode.findFirst.mockResolvedValue(null)
 
-    await expect(service.byEpisodeId('missing')).rejects.toBeInstanceOf(NotFoundException)
-    await expect(service.byAnimeEpisode('missing', 1)).rejects.toBeInstanceOf(NotFoundException)
+    await expect(service.byEpisodeId('u1', 'missing')).rejects.toBeInstanceOf(NotFoundException)
+    await expect(service.byAnimeEpisode('u1', 'missing', 1)).rejects.toBeInstanceOf(
+      NotFoundException,
+    )
   })
 })

@@ -3821,6 +3821,13 @@ export interface components {
             bitrateKbps: number | null;
             posterUrl: string | null;
         };
+        PlaybackProgress: {
+            positionSec: number;
+            durationSec: number;
+            completed: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         PlaybackReady: {
             /** @enum {boolean} */
             ready: true;
@@ -3874,6 +3881,13 @@ export interface components {
             durationSec: number | null;
             width: number | null;
             height: number | null;
+            progress: {
+                positionSec: number;
+                durationSec: number;
+                completed: boolean;
+                /** Format: date-time */
+                updatedAt: string;
+            } | null;
         };
         PlaybackProcessing: {
             /** @enum {boolean} */
@@ -3941,6 +3955,13 @@ export interface components {
             durationSec: number | null;
             width: number | null;
             height: number | null;
+            progress: {
+                positionSec: number;
+                durationSec: number;
+                completed: boolean;
+                /** Format: date-time */
+                updatedAt: string;
+            } | null;
         } | {
             /** @enum {boolean} */
             ready: false;

@@ -49,6 +49,7 @@ function readyPlayback(overrides: Partial<ApiPlaybackReady> = {}): ApiPlaybackRe
     durationSec: 1440,
     width: 1920,
     height: 1080,
+    progress: null,
   }
   return { ...base, ...overrides }
 }

@@ -3,6 +3,7 @@ import type {
   PlaybackAnimeView,
   PlaybackEpisodeView,
   PlaybackMediaSourceView,
+  PlaybackProgressView,
   PlaybackReadyResponse,
   PlaybackResponse,
   SubtitleTrackView,
@@ -61,6 +62,15 @@ export const PlaybackMediaSourceSchema = responseSchema<PlaybackMediaSourceView>
   }),
 )
 
+export const PlaybackProgressSchema = responseSchema<PlaybackProgressView>()(
+  z.object({
+    positionSec: z.number().int(),
+    durationSec: z.number().int(),
+    completed: z.boolean(),
+    updatedAt: isoDate,
+  }),
+)
+
 export const PlaybackReadySchema = responseSchema<PlaybackReadyResponse>()(
   z.object({
     ready: z.literal(true),
@@ -74,6 +84,7 @@ export const PlaybackReadySchema = responseSchema<PlaybackReadyResponse>()(
     durationSec: z.number().nullable(),
     width: z.number().int().nullable(),
     height: z.number().int().nullable(),
+    progress: PlaybackProgressSchema.nullable(),
   }),
 )
 
@@ -97,6 +108,7 @@ export const playbackSchemas = {
   PlaybackAnime: PlaybackAnimeSchema,
   SubtitleTrack: SubtitleTrackSchema,
   PlaybackMediaSource: PlaybackMediaSourceSchema,
+  PlaybackProgress: PlaybackProgressSchema,
   PlaybackReady: PlaybackReadySchema,
   PlaybackProcessing: PlaybackProcessingSchema,
   PlaybackFailed: PlaybackFailedSchema,

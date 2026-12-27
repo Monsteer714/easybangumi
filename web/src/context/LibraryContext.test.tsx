@@ -488,6 +488,50 @@ describe('LibraryContext', () => {
     expect(api.setLibraryStatus).not.toHaveBeenCalled()
   })
 
+  it('treats incomplete metadata as unknown for completed progress', async () => {
+    auth.status = 'authenticated'
+    api.listLibrary.mockResolvedValue([makeLibraryEntry({ status: 'WISH' })])
+    catalog.apiIdFor.mockReturnValue('anime-1')
+    catalog.items = []
+
+    const { result } = renderHook(() => useLibrary(), { wrapper })
+    await waitFor(() => expect(result.current.entriesSource).toBe('server'))
+
+    act(() => {
+      result.current.saveProgress('frieren', 12, 1440, 1440, { totalEpisodes: 0 })
+      result.current.saveProgress('frieren', 12, 1440, 1440, {
+        totalEpisodes: 0,
+        status: 'finished',
+        episodes: [],
+      })
+      result.current.saveProgress('frieren', 12, 1440, 1440, {
+        totalEpisodes: 0,
+        status: 'finished',
+        episodes: [{ number: 0 }],
+      })
+    })
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(api.setLibraryStatus).not.toHaveBeenCalled()
+  })
+
+  it('creates a watching entry for non-final progress without an existing entry', () => {
+    catalog.items = [makeAnime({ status: 'airing', totalEpisodes: 28 })]
+
+    const { result } = renderHook(() => useLibrary(), { wrapper })
+
+    act(() => {
+      result.current.saveProgress('frieren', 2, 120, 1440)
+    })
+
+    expect(result.current.entryFor('frieren')).toMatchObject({
+      slug: 'frieren',
+      status: 'watching',
+    })
+  })
+
   it('does not auto-complete a final episode below 95%', () => {
     window.localStorage.setItem(LIB_KEY, JSON.stringify([makeLocalEntry()]))
     catalog.items = [

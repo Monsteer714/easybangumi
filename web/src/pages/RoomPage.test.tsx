@@ -325,13 +325,7 @@ describe('RoomPage demo episode switching', () => {
     expect(roomSync.notifyPlay).toHaveBeenCalled()
     expect(roomSync.notifySeek).toHaveBeenCalledWith(12)
     expect(roomSync.notifyPause).toHaveBeenCalled()
-    expect(library.saveProgress).toHaveBeenCalledWith(
-      'frieren',
-      12,
-      30,
-      1440,
-      expect.objectContaining({ slug: 'frieren' }),
-    )
+    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 12, 30, 1440)
   })
 
   it('auto-plays a remote episode switch even when the previous room was paused', () => {

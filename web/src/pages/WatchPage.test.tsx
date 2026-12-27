@@ -290,13 +290,7 @@ describe('WatchPage playback source', () => {
       playerState.props?.onProgress?.(20, 1440)
     })
 
-    expect(library.saveProgress).toHaveBeenCalledWith(
-      'frieren',
-      1,
-      20,
-      1440,
-      expect.objectContaining({ slug: 'frieren' }),
-    )
+    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 1, 20, 1440)
     expect(libraryApi.saveProgress).toHaveBeenCalledWith(
       'ep-1',
       {
@@ -315,15 +309,9 @@ describe('WatchPage playback source', () => {
     expect(libraryApi.saveProgress).toHaveBeenCalledTimes(1)
 
     act(() => {
-      playerState.props?.onSeeked?.(10)
+      playerState.props?.onSeeked?.(100)
     })
-    expect(library.saveProgress).toHaveBeenLastCalledWith(
-      'frieren',
-      1,
-      10,
-      1440,
-      expect.objectContaining({ slug: 'frieren' }),
-    )
+    expect(library.saveProgress).toHaveBeenLastCalledWith('frieren', 1, 100, 1440)
 
     act(() => {
       playerState.props?.onEnded?.()

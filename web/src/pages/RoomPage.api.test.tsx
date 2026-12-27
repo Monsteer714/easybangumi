@@ -254,7 +254,7 @@ beforeEach(() => {
   api.joinRoom.mockReset()
   api.fetchAnimeDetail.mockReset()
   api.getPlaybackByEpisode.mockReset()
-  api.saveProgress.mockReset().mockResolvedValue({})
+  api.saveProgress.mockReset()
   api.toast.mockReset()
   auth.user = { id: 'u1', username: 'admin', name: 'Admin', role: 'ADMIN' }
   auth.status = 'authenticated'
@@ -274,71 +274,6 @@ beforeEach(() => {
 })
 
 describe('ApiRoomPage episode switching', () => {
-  it('forwards loaded anime metadata with player progress', async () => {
-    renderApiRoom()
-
-    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
-    const onProgress = playerControl.props?.onProgress as (
-      seconds: number,
-      duration: number,
-    ) => void
-    act(() => onProgress(30, 1440))
-
-    expect(library.saveProgress).toHaveBeenCalledWith(
-      'frieren',
-      1,
-      30,
-      1440,
-      expect.objectContaining({ status: 'airing', totalEpisodes: 3 }),
-    )
-    expect(api.saveProgress).toHaveBeenCalledWith(
-      'ep-1',
-      expect.objectContaining({ positionSec: 30, durationSec: 1440 }),
-      expect.anything(),
-    )
-  })
-
-  it('maps finished and upcoming room detail statuses and falls back to room totals', async () => {
-    api.fetchAnimeDetail.mockResolvedValueOnce({ ...makeDetail(), status: 'FINISHED' })
-    const first = renderApiRoom()
-    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
-    let onProgress = playerControl.props?.onProgress as (seconds: number, duration: number) => void
-    act(() => onProgress(30, 1440))
-    expect(library.saveProgress).toHaveBeenLastCalledWith(
-      'frieren',
-      1,
-      30,
-      1440,
-      expect.objectContaining({ status: 'finished' }),
-    )
-    first.unmount()
-    library.saveProgress.mockReset()
-
-    api.fetchAnimeDetail.mockResolvedValueOnce({ ...makeDetail(), status: 'UPCOMING' })
-    const second = renderApiRoom()
-    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
-    onProgress = playerControl.props?.onProgress as (seconds: number, duration: number) => void
-    act(() => onProgress(30, 1440))
-    expect(library.saveProgress).toHaveBeenLastCalledWith(
-      'frieren',
-      1,
-      30,
-      1440,
-      expect.objectContaining({ status: 'upcoming' }),
-    )
-    second.unmount()
-    library.saveProgress.mockReset()
-
-    api.fetchAnimeDetail.mockRejectedValueOnce(new Error('detail unavailable'))
-    renderApiRoom()
-    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
-    onProgress = playerControl.props?.onProgress as (seconds: number, duration: number) => void
-    act(() => onProgress(30, 1440))
-    expect(library.saveProgress).toHaveBeenLastCalledWith('frieren', 1, 30, 1440, {
-      totalEpisodes: 3,
-    })
-  })
-
   it('refetches playback, resets to zero, and preserves playing for a host switch', async () => {
     renderApiRoom()
 
@@ -379,6 +314,34 @@ describe('ApiRoomPage episode switching', () => {
     expect(playerControl.props?.startTime).toBe(0)
     expect(playerControl.props?.autoPlay).toBe(true)
     expect(playerControl.props?.showPoster).toBe(false)
+  })
+
+  it('forwards playback progress from the API room player', async () => {
+    api.saveProgress.mockResolvedValue({})
+    renderApiRoom()
+
+    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(api.getPlaybackByEpisode).toHaveBeenCalledWith('ep-1', expect.anything()),
+    )
+    const onProgress = playerControl.props?.onProgress as
+      ((seconds: number, duration: number) => void) | undefined
+
+    act(() => {
+      onProgress?.(60, 1440)
+    })
+
+    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 1, 60, 1440)
+    expect(api.saveProgress).toHaveBeenCalledWith(
+      'ep-1',
+      {
+        positionSec: 60,
+        durationSec: 1440,
+        completed: false,
+        clientUpdatedAt: expect.any(String),
+      },
+      expect.anything(),
+    )
   })
 
   it('starts playback after switching episodes from a paused room', async () => {

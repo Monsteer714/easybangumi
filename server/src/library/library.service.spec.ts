@@ -47,7 +47,7 @@ const episode = (
 function createPrismaMock() {
   return {
     anime: { findUnique: vi.fn() },
-    episode: { findUnique: vi.fn(), aggregate: vi.fn() },
+    episode: { findUnique: vi.fn() },
     libraryEntry: {
       findMany: vi.fn(),
       upsert: vi.fn(),
@@ -136,9 +136,7 @@ describe('LibraryService', () => {
     }
 
     beforeEach(() => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep1', animeId: 'a1', number: 1 })
-      prisma.anime.findUnique.mockResolvedValue({ status: 'AIRING', totalEpisodes: 12 })
-      prisma.episode.aggregate.mockResolvedValue({ _max: { number: 12 } })
+      prisma.episode.findUnique.mockResolvedValue({ id: 'ep1', animeId: 'a1' })
       prisma.libraryEntry.upsert.mockResolvedValue({})
     })
 
@@ -238,196 +236,6 @@ describe('LibraryService', () => {
           data: expect.objectContaining({ completed: false }),
         }),
       )
-    })
-
-    it('auto-marks an anime DONE when its final episode completes', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep12', animeId: 'a1', number: 12 })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep12', {
-        positionSec: 950,
-        durationSec: 1000,
-        completed: false,
-      })
-
-      expect(prisma.anime.findUnique).toHaveBeenCalledWith({
-        where: { id: 'a1' },
-        select: { status: true, totalEpisodes: true },
-      })
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.DONE },
-        update: { status: LibraryStatus.DONE },
-      })
-    })
-
-    it('does not auto-mark DONE when the final episode is below 95%', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep12', animeId: 'a1', number: 12 })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep12', {
-        positionSec: 940,
-        durationSec: 1000,
-        completed: false,
-      })
-
-      expect(prisma.anime.findUnique).not.toHaveBeenCalled()
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WATCHING },
-        update: {},
-      })
-    })
-
-    it('honors explicit completed=true on the final episode even at low position', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep12', animeId: 'a1', number: 12 })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep12', {
-        positionSec: 10,
-        durationSec: 1000,
-        completed: true,
-      })
-
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.DONE },
-        update: { status: LibraryStatus.DONE },
-      })
-    })
-
-    it('auto-marks DONE even when a known total is reached while status is still AIRING', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep12', animeId: 'a1', number: 12 })
-      prisma.anime.findUnique.mockResolvedValue({ status: 'AIRING', totalEpisodes: 12 })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep12', {
-        positionSec: 100,
-        durationSec: 100,
-        completed: true,
-      })
-
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          create: expect.objectContaining({ status: LibraryStatus.DONE }),
-          update: { status: LibraryStatus.DONE },
-        }),
-      )
-    })
-
-    it('does not auto-complete an airing anime with unknown total at its latest episode', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep12', animeId: 'a1', number: 12 })
-      prisma.anime.findUnique.mockResolvedValue({ status: 'AIRING', totalEpisodes: null })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep12', {
-        positionSec: 1440,
-        durationSec: 1440,
-      })
-
-      expect(prisma.episode.aggregate).not.toHaveBeenCalled()
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WATCHING },
-        update: {},
-      })
-    })
-
-    it('uses the catalog maximum episode for a finished anime with unknown total', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep24', animeId: 'a1', number: 24 })
-      prisma.anime.findUnique.mockResolvedValue({ status: 'FINISHED', totalEpisodes: null })
-      prisma.episode.aggregate.mockResolvedValue({ _max: { number: 24 } })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep24', {
-        positionSec: 1440,
-        durationSec: 1440,
-      })
-
-      expect(prisma.episode.aggregate).toHaveBeenCalledWith({
-        where: { animeId: 'a1' },
-        _max: { number: true },
-      })
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          create: expect.objectContaining({ status: LibraryStatus.DONE }),
-          update: { status: LibraryStatus.DONE },
-        }),
-      )
-    })
-
-    it('does not auto-complete an earlier episode of a finished anime with unknown total', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep23', animeId: 'a1', number: 23 })
-      prisma.anime.findUnique.mockResolvedValue({ status: 'FINISHED', totalEpisodes: null })
-      prisma.episode.aggregate.mockResolvedValue({ _max: { number: 24 } })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep23', {
-        positionSec: 1440,
-        durationSec: 1440,
-      })
-
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WATCHING },
-        update: {},
-      })
-    })
-
-    it('auto-completes a single-episode title on episode 1', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep1', animeId: 'a1', number: 1 })
-      prisma.anime.findUnique.mockResolvedValue({ status: 'FINISHED', totalEpisodes: 1 })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep1', {
-        positionSec: 1440,
-        durationSec: 1440,
-      })
-
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          create: expect.objectContaining({ status: LibraryStatus.DONE }),
-          update: { status: LibraryStatus.DONE },
-        }),
-      )
-    })
-
-    it('keeps an existing status untouched on accepted non-final progress', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep2', animeId: 'a1', number: 2 })
-      mockProgressStore()
-
-      await service.updateProgress('u1', 'ep2', {
-        positionSec: 1440,
-        durationSec: 1440,
-      })
-
-      expect(prisma.libraryEntry.upsert).toHaveBeenCalledWith({
-        where: { userId_animeId: { userId: 'u1', animeId: 'a1' } },
-        create: { userId: 'u1', animeId: 'a1', status: LibraryStatus.WATCHING },
-        update: {},
-      })
-    })
-
-    it('does not auto-mark DONE for a stale completion write', async () => {
-      prisma.episode.findUnique.mockResolvedValue({ id: 'ep12', animeId: 'a1', number: 12 })
-      mockProgressStore({
-        episodeId: 'ep12',
-        positionSec: 600,
-        durationSec: 1440,
-        completed: false,
-        clientUpdatedAt: date('2026-01-02T00:00:00Z'),
-        updatedAt: date('2026-01-02T00:00:00Z'),
-      })
-
-      await service.updateProgress('u1', 'ep12', {
-        positionSec: 1440,
-        durationSec: 1440,
-        completed: true,
-        clientUpdatedAt: date('2026-01-01T00:00:00Z'),
-      })
-
-      expect(prisma.anime.findUnique).not.toHaveBeenCalled()
-      expect(prisma.libraryEntry.upsert).not.toHaveBeenCalled()
     })
 
     it('rejects unknown episodes', async () => {

@@ -317,9 +317,85 @@
   white-space: nowrap;
 }
 
-.watch-anime-card__follow {
+.watch-anime-card__status {
   flex: none;
-  min-width: 84px;
+  width: 205px;
+  max-width: 100%;
+}
+
+.library-status-toggle {
+  --status-index: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  height: 34px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), 0.05);
+  isolation: isolate;
+}
+
+.library-status-toggle__thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  z-index: 0;
+  width: calc((100% - 6px) / 3);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  border-radius: 7px;
+  background: rgba(var(--ink-rgb), 0.12);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.28);
+  transform: translateX(calc(var(--status-index) * 100%));
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.7, 0.2, 1),
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.library-status-toggle[data-status='watching'] .library-status-toggle__thumb,
+.library-status-toggle[data-status='done'] .library-status-toggle__thumb {
+  border-color: rgba(255, 107, 157, 0.24);
+  background: rgba(255, 107, 157, 0.16);
+}
+
+.library-status-toggle__option {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+  font-family: inherit;
+  font-weight: 650;
+  line-height: normal;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.18s ease;
+}
+
+.library-status-toggle__option:hover {
+  color: var(--text);
+}
+
+.library-status-toggle__option[aria-checked='true'] {
+  color: var(--text-strong);
+}
+
+.library-status-toggle[data-status='watching'] .library-status-toggle__option[aria-checked='true'],
+.library-status-toggle[data-status='done'] .library-status-toggle__option[aria-checked='true'] {
+  color: var(--pink-bright);
+}
+
+.library-status-toggle__option:focus-visible {
+  outline-offset: 1px;
 }
 
 .watch-anime-card__synopsis {
@@ -366,7 +442,9 @@
   }
 
   .watch-anime-card__heading {
+    flex-direction: column;
     align-items: flex-start;
+    gap: 8px;
   }
 
   .watch-anime-card__title {
@@ -376,8 +454,8 @@
     -webkit-line-clamp: 2;
   }
 
-  .watch-anime-card__follow {
-    min-width: 74px;
+  .watch-anime-card__status {
+    width: 100%;
   }
 }
 

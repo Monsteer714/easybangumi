@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,10 +47,11 @@ const auth = vi.hoisted(() => ({
 }))
 
 const library = vi.hoisted(() => ({
-  followed: false,
+  entry: null as { slug: string; status: 'watching' | 'wish' | 'done'; addedAt: number } | null,
   progress: null as ProgressEntry | null,
   watched: false,
   toggleFollow: vi.fn(() => true),
+  setStatus: vi.fn(),
   saveProgress: vi.fn(),
 }))
 
@@ -74,8 +75,9 @@ vi.mock('../context/AuthContext', () => ({
 
 vi.mock('../context/LibraryContext', () => ({
   useLibrary: () => ({
-    isFollowed: () => library.followed,
+    entryFor: () => library.entry,
     toggleFollow: library.toggleFollow,
+    setStatus: library.setStatus,
     saveProgress: library.saveProgress,
     progressFor: () => library.progress,
     isEpisodeWatched: () => library.watched,
@@ -135,10 +137,11 @@ beforeEach(() => {
   auth.status = 'authenticated'
   auth.user = { id: 'u1', username: 'admin', name: 'Admin', role: 'ADMIN' }
   auth.refresh.mockReset()
-  library.followed = false
+  library.entry = null
   library.progress = null
   library.watched = false
   library.toggleFollow.mockReset().mockReturnValue(true)
+  library.setStatus.mockReset()
   library.saveProgress.mockReset()
   playerState.props = null
   toast.mockReset()
@@ -409,18 +412,106 @@ describe('WatchPage playback source', () => {
     expect(card).toHaveTextContent('暂无简介')
   })
 
-  it('toggles follow from the anime card instead of the episode header', async () => {
+  it('replaces the follow button with a three-state status toggle in the anime card', async () => {
     renderWatch()
     await screen.findByTestId('player')
 
-    const card = document.querySelector('.watch-anime-card')
-    expect(card?.querySelector('button')).toHaveTextContent('追番')
-    expect(document.querySelector('.watch-head__actions button')).not.toHaveTextContent('追番')
+    const group = screen.getByRole('radiogroup', { name: '葬送的芙莉莲追番状态' })
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent),
+    ).toEqual(['未追番', '追番中', '已看完'])
+    expect(within(group).getByRole('radio', { name: '未追番' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(within(group).getByRole('radio', { name: '未追番' })).toHaveAttribute('tabindex', '0')
+    expect(within(group).getByRole('radio', { name: '追番中' })).toHaveAttribute('tabindex', '-1')
+    expect(document.querySelector('.watch-head__actions')?.textContent).not.toContain('追番')
+  })
 
-    await userEvent.click(screen.getByRole('button', { name: '追番' }))
+  it('switches from free to followed or completed and shows the matching toast', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
 
+    await userEvent.click(screen.getByRole('radio', { name: '追番中' }))
+    expect(library.setStatus).toHaveBeenLastCalledWith('frieren', 'watching')
+    expect(toast).toHaveBeenLastCalledWith('已将《葬送的芙莉莲》加入追番')
+
+    await userEvent.click(screen.getByRole('radio', { name: '已看完' }))
+    expect(library.setStatus).toHaveBeenLastCalledWith('frieren', 'done')
+    expect(toast).toHaveBeenLastCalledWith('已将《葬送的芙莉莲》标记为已看完')
+    expect(library.saveProgress).not.toHaveBeenCalled()
+    expect(library.toggleFollow).not.toHaveBeenCalled()
+  })
+
+  it('shows the current status and is a no-op when the active state is chosen again', async () => {
+    library.entry = { slug: 'frieren', status: 'watching', addedAt: 1 }
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const watching = screen.getByRole('radio', { name: '追番中' })
+    expect(watching).toHaveAttribute('aria-checked', 'true')
+    expect(watching).toHaveAttribute('tabindex', '0')
+
+    await userEvent.click(watching)
+    expect(library.setStatus).not.toHaveBeenCalled()
+    expect(library.toggleFollow).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('normalizes a WISH entry to WATCHING only when the followed position is clicked', async () => {
+    library.entry = { slug: 'frieren', status: 'wish', addedAt: 1 }
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const watching = screen.getByRole('radio', { name: '追番中' })
+    expect(watching).toHaveAttribute('aria-checked', 'true')
+    expect(library.setStatus).not.toHaveBeenCalled()
+
+    await userEvent.click(watching)
+    expect(library.setStatus).toHaveBeenCalledWith('frieren', 'watching')
+    expect(toast).toHaveBeenCalledWith('已将《葬送的芙莉莲》加入追番')
+  })
+
+  it('reverses completed and followed states back to free', async () => {
+    library.entry = { slug: 'frieren', status: 'done', addedAt: 1 }
+    renderWatch()
+    await screen.findByTestId('player')
+
+    expect(screen.getByRole('radio', { name: '已看完' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('radio', { name: '追番中' }))
+    expect(library.setStatus).toHaveBeenCalledWith('frieren', 'watching')
+    expect(toast).toHaveBeenLastCalledWith('已将《葬送的芙莉莲》加入追番')
+
+    library.setStatus.mockClear()
+    toast.mockClear()
+    await userEvent.click(screen.getByRole('radio', { name: '未追番' }))
     expect(library.toggleFollow).toHaveBeenCalledWith('frieren')
-    expect(toast).toHaveBeenCalledTimes(1)
+    expect(toast).toHaveBeenCalledWith('已取消追番《葬送的芙莉莲》')
+    expect(library.setStatus).not.toHaveBeenCalled()
+  })
+
+  it('supports arrow, Home, and End keys in the status radio group', async () => {
+    renderWatch()
+    await screen.findByTestId('player')
+
+    const group = screen.getByRole('radiogroup', { name: '葬送的芙莉莲追番状态' })
+    const free = within(group).getByRole('radio', { name: '未追番' })
+    const done = within(group).getByRole('radio', { name: '已看完' })
+    free.focus()
+
+    await userEvent.keyboard('{ArrowRight}')
+    expect(document.activeElement).toBe(within(group).getByRole('radio', { name: '追番中' }))
+    expect(library.setStatus).toHaveBeenLastCalledWith('frieren', 'watching')
+
+    await userEvent.keyboard('{End}')
+    expect(document.activeElement).toBe(done)
+    expect(library.setStatus).toHaveBeenLastCalledWith('frieren', 'done')
+
+    await userEvent.keyboard('{Home}')
+    expect(document.activeElement).toBe(free)
   })
 
   it('links back to the index instead of the removed detail page', async () => {

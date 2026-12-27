@@ -198,16 +198,6 @@ Implemented:
 - `/library` keeps the 在看/想看/已看完 list and its tabs, but no longer renders
   the “我的收藏” heading. An unfollowed card stays in the current tab until a tab
   switch, navigation away, or page reload; a local/server source change clears it.
-- `LibraryContext.saveProgress` mirrors the server's final-episode auto-`DONE`
-  rule for local/Demo state and authenticated optimistic state: completing the
-  final episode (95% or explicit completion; known `totalEpisodes`, or catalog
-  max for finished titles with unknown total; never on airing unknown-total
-  latest episode) moves the entry to 已看完. Watch and room pages pass the anime
-  metadata they loaded, so this does not depend on the first catalog page.
-  Manual status overrides stay until a new final-episode completion; no toast
-  is shown. Authenticated completion relies on the server progress write to
-  persist `DONE` and skips a racing `WATCHING` status sync (also when completed
-  progress lacks enough metadata to determine the final episode).
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured

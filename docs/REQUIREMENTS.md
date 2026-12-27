@@ -4,7 +4,6 @@
 > Scope: product requirements for the implemented local personal-site mode and the target public multi-tenant site.
 > Change control: changing a frozen requirement requires a new issue/PR that updates this document and records the reason; implementation must not silently diverge from it.
 > Amendment 2026-12-18: adds optional Bangumi account linking and one-way collection/progress export (`connect-into-bangumi`, §4.8); not implemented or live-verified yet.
-> Amendment 2026-12-27: adds local library auto-`DONE` when the final episode completes (`FR-LIBRARY-02`); Bangumi sync still only sends explicit status changes and never emits an implicit `DONE`.
 > Related frozen docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [engineering/ci-roadmap.md](./engineering/ci-roadmap.md), [engineering/gaps.md](./engineering/gaps.md).
 
 ## 1. 产品目标
@@ -94,7 +93,6 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - **FR-CATALOG-01 全局目录**：`Anime`、`Episode`、`MediaSource` 为平台全局共享；所有 workspace 成员可浏览全站番剧并播放可用媒体；不同 workspace 不复制番剧元数据。
 - **FR-CATALOG-02 入库控制**：public 模式只有 `platform_admin` 可通过 `/manage` 添加 RSS 订阅/磁力入库及维护平台目录；workspace owner/admin/member 均不能访问 `/manage`、不能提交磁力/RSS 请求、不能上传媒体或提交外链抓取；MVP 不提供成员目录/条目请求 UI。
 - **FR-LIBRARY-01 共享库与独立进度**：`LibraryEntry` 属于 workspace（成员共享维护）；`WatchProgress` 按 `workspace_id + user_id + episode_id` 保存，每个成员续播进度独立。
-- **FR-LIBRARY-02 自动标记已看完（已实现：当前单租户与本地/Demo）**：用户完成番剧最后一集时，追番条目自动变为 `DONE`（已看完）。完成语义沿用 `completed=true` 或进度 ≥95%；仅服务端接受的进度写入（或本地/Demo 对应进度保存）触发，过期/重复而未接受的写入不触发；不要求前面集数全部完成。已知 `totalEpisodes > 0` 时完成到该集即触发（即使状态暂时仍为 AIRING）；否则仅 FINISHED 番剧以目录最大集数为最后集；AIRING/UPCOMING 且总集数未知时，看完当前最新集不自动完成；单集作品完成第 1 集即触发。无条目、`WISH` 或 `WATCHING` 在最后一集完成时迁移为 `DONE`，已有 `DONE` 保持；手动改回 `WATCHING`/`WISH` 后不得因历史进度立即翻回，只有新的最后一集完成写入可再次置为 `DONE`；观看前面集数不得将 `DONE` 降级。已登录状态走服务端持久化（`/watch` 与放映室），Demo/未登录本地追番使用相同规则并持久化到本地存储；不额外显示 toast。自动 `DONE` 仅属于本地追番状态，不自动产生 Bangumi 收藏状态同步。
 - **FR-ROOM-01 放映室归属**：Room 归属 workspace；任意 workspace member 可创建房间并成为 host 控制播放；workspace owner/admin 可查看、关闭、删除本 workspace 内所有房间、管理 co-host；只有该 workspace 成员可加入（房间码/链接限本 workspace）；平台管理员可全局处置。
 - **FR-ROOM-02 权限隔离**：非 workspace 成员不能通过房间码/ID 加入或读取房间；跨 workspace 管理/访问必须返回拒绝并通过隔离测试。
 
@@ -121,7 +119,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - **FR-BGM-02 OAuth 授权流程**：采用 OAuth 2.0 authorization code 流程；authorize、token 与 API base URL 均可配置，默认使用官方 `https://bgm.tv/oauth/*` 与 `https://api.bgm.tv`；`redirect_uri` 必须与 Bangumi 应用后台完全一致；`write:collection` 权限在应用后台配置。服务端生成随机 `state`，数据库只存 hash（含 `userId`、同源相对 `returnTo`、TTL），回调原子消费并校验同一登录会话；成功/失败均 302 返回 `returnTo` 并带结果查询参数，token 不进入 URL、前端存储或日志。
 - **FR-BGM-03 路由与 UI 契约**：新增受会话保护的 `POST /api/auth/bangumi/start`（返回 `authorizeUrl`）、`GET /api/auth/bangumi/callback`（顶层回调，校验并消费 state）、`GET /api/auth/bangumi/status`（返回 `{ enabled, linked, bangumiUsername, lastSyncAt, lastError, pendingCount, failedCount, needsReauth }`）与 `POST /api/auth/bangumi/unbind`；不新增页面路由。前端在账号菜单中展示绑定/解绑、同步状态与错误、待同步/失败数量、手动“重试同步”及 `NEEDS_REAUTH` 重新授权入口；未配置 OAuth 时隐藏入口且不阻塞启动。
 - **FR-BGM-04 Token 存储与重绑**：`BangumiAccount` 以本地 `userId` 与 Bangumi 稳定数字 `bangumiUserId` 双向唯一；`access_token`/`refresh_token` 使用 `BANGUMI_TOKEN_ENCRYPTION_KEY` 做 AES-256-GCM 加密并以 `v1:` 版本前缀存储，刷新轮换后的 token 原子回写。全部 OAuth 配置缺失时禁用功能，部分配置或密钥非法时启动 fail-fast。单密钥轮换后旧密文失效的账号标记 `NEEDS_REAUTH` 并要求重新授权（v1 不做 keyring）。已绑定同账号重新授权更新 token 并保留未处理 outbox；绑定到其他 Bangumi 用户返回 409，必须先解绑；解绑删除本地绑定、token 和未处理 outbox，不回滚 Bangumi 已写入数据。
-- **FR-BGM-05 单向同步语义**：仅支持 EasyBangumi → Bangumi，单向导出追番收藏状态与已完成章节；不支持从 Bangumi 导入或双向同步、删除 Bangumi 收藏、取消已看章节、部分播放位置同步或自动补标 `1..N` 集。状态映射为 `LibraryEntry: WATCHING/WISH/DONE → Bangumi collection type 3/1/2`；已有 `WISH` 条目在观看进度被接受后提升为 `WATCHING` 并先同步 type 3。仅当服务端接受写入后 `WatchProgress.completed=true`（显式完成或 `position/duration >= 0.95`）才产生已看同步；同一集重复完成只同步一次，只标记当前完成的那一集章节为 type 2；Bangumi 同步不因本地自动标记或观看完成而自动发送 `DONE`（本地追番自动 `DONE` 见 FR-LIBRARY-02，不产生隐式同步事件），仅同步用户显式状态变更。
+- **FR-BGM-05 单向同步语义**：仅支持 EasyBangumi → Bangumi，单向导出追番收藏状态与已完成章节；不支持从 Bangumi 导入或双向同步、删除 Bangumi 收藏、取消已看章节、部分播放位置同步或自动补标 `1..N` 集。状态映射为 `LibraryEntry: WATCHING/WISH/DONE → Bangumi collection type 3/1/2`；已有 `WISH` 条目在观看进度被接受后提升为 `WATCHING` 并先同步 type 3。仅当服务端接受写入后 `WatchProgress.completed=true`（显式完成或 `position/duration >= 0.95`）才产生已看同步；同一集重复完成只同步一次，只标记当前完成的那一集章节为 type 2；不自动把全部看完改成 `DONE`，仅同步用户显式状态变更。
 - **FR-BGM-06 本地追番门控**：移除“观看自动追番”；没有 `LibraryEntry` 时观看只保存 `WatchProgress`，不创建 `LibraryEntry`、不产生同步事件；只有服务端存在 `LibraryEntry` 时才产生 Bangumi 同步事件（判断在服务端，不依赖前端）。取消本地追番删除本地 `LibraryEntry` 并把该番剧未处理 outbox 事件标记为 `CANCELLED`，不回滚 Bangumi 已写数据。用户后来才追番时，在创建 `LibraryEntry` 的同一事务里补生成该番剧所有已完成集数的同步事件，不补部分播放位置。
 - **FR-BGM-07 事务性 Outbox 与异步执行**：本地业务表变更与 `BangumiSyncOutbox`（`COLLECTION_STATUS`/`EPISODE_WATCHED`，状态 `PENDING/PROCESSING/DONE/FAILED/CANCELLED`，含顺序号、attempts、nextAttemptAt、lastError）在同一 PostgreSQL 事务提交；提交后 best-effort 入队 BullMQ，PostgreSQL outbox 是事实来源、Redis 只负责唤醒/调度。Worker 仅在 Bangumi 成功后标 `DONE`；启动与定时扫描重入队所有到期的 `PENDING` 行并恢复陈旧 `PROCESSING`。投递为至少一次，消费必须幂等；临时错误（429/5xx/网络）指数退避最多 5 次并尊重 `Retry-After`，永久错误（缺映射、scope 不足、refresh token 失效）标 `FAILED` 并展示；同一账号重新授权后自动恢复 pending 与可重试 failed 事件。
 - **FR-BGM-08 章节映射与回填**：`Episode` 新增可空 `bangumiEpisodeId` 并在 Bangumi 目录同步时持久化；提供显式、幂等、可重复执行的回填命令（如 `npm run bangumi:backfill-episodes`），为已有 `Anime.bangumiId` 的番剧按集数匹配回填；迁移/应用启动不得访问 Bangumi。缺少映射的同步事件置 `FAILED` 并展示原因，不静默跳过。
@@ -156,7 +154,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - 文本字幕转 WebVTT；ASS/SSA 效果简化为纯文本；不做 JASSUB/libass 渲染、不做 PGS/VobSub 位图 OCR/burn-in/转换。
 - 不做后端弹幕系统；生产不展示 danmaku 入口（仅保留历史 demo 本地层）。
 - public beta 不做普通用户上传媒体、外链抓取、租户磁力/RSS 请求、目录/条目请求 UI、公开匿名/guest 访问、开放自助注册（email/OAuth 后续阶段）、计费/支付。
-- Bangumi 集成（规划）仅限已登录用户绑定个人 Bangumi 账号并单向导出收藏状态/已完成章节；不做 Bangumi 登录/注册、从 Bangumi 导入或双向同步、部分播放位置同步、`1..N` 自动补标、Bangumi 同步中的自动 `DONE`/取消已看（本地追番自动 `DONE` 见 FR-LIBRARY-02）、删除 Bangumi 收藏或观看自动追番。
+- Bangumi 集成（规划）仅限已登录用户绑定个人 Bangumi 账号并单向导出收藏状态/已完成章节；不做 Bangumi 登录/注册、从 Bangumi 导入或双向同步、部分播放位置同步、`1..N` 自动补标、自动 `DONE`/取消已看、删除 Bangumi 收藏或观看自动追番。
 - 首版不做多区域/Kubernetes/多 API 副本 HA、CDN/多架构发布、RLS（作为后续加固）。
 - 不提供开发用 Compose；源码开发用 host `npm run dev`。
 

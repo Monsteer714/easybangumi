@@ -316,6 +316,34 @@ describe('ApiRoomPage episode switching', () => {
     expect(playerControl.props?.showPoster).toBe(false)
   })
 
+  it('forwards playback progress from the API room player', async () => {
+    api.saveProgress.mockResolvedValue({})
+    renderApiRoom()
+
+    expect(await screen.findByTestId('api-room-player')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(api.getPlaybackByEpisode).toHaveBeenCalledWith('ep-1', expect.anything()),
+    )
+    const onProgress = playerControl.props?.onProgress as
+      ((seconds: number, duration: number) => void) | undefined
+
+    act(() => {
+      onProgress?.(60, 1440)
+    })
+
+    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 1, 60, 1440)
+    expect(api.saveProgress).toHaveBeenCalledWith(
+      'ep-1',
+      {
+        positionSec: 60,
+        durationSec: 1440,
+        completed: false,
+        clientUpdatedAt: expect.any(String),
+      },
+      expect.anything(),
+    )
+  })
+
   it('starts playback after switching episodes from a paused room', async () => {
     const pausedSnapshot = makeRoomSnapshot({ playing: false })
     api.joinRoom.mockResolvedValue(pausedSnapshot)

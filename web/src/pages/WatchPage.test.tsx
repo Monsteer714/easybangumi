@@ -309,6 +309,11 @@ describe('WatchPage playback source', () => {
     expect(libraryApi.saveProgress).toHaveBeenCalledTimes(1)
 
     act(() => {
+      playerState.props?.onSeeked?.(100)
+    })
+    expect(library.saveProgress).toHaveBeenLastCalledWith('frieren', 1, 100, 1440)
+
+    act(() => {
       playerState.props?.onEnded?.()
     })
     expect(libraryApi.saveProgress).toHaveBeenLastCalledWith(

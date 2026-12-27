@@ -308,7 +308,7 @@ function RoomContent({ room }: { room: NonNullable<ReturnType<typeof getRoom>> }
                   if (!sync.isApplying()) sync.notifySeek(time)
                 }}
                 onProgress={(seconds, duration) =>
-                  saveProgress(anime.slug, episode.number, seconds, duration)
+                  saveProgress(anime.slug, episode.number, seconds, duration, anime)
                 }
               />
             ) : (
@@ -912,6 +912,18 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
     animeDetail?.totalEpisodes ?? anime.totalEpisodes ?? 0,
     airedEpisodes,
   )
+  const progressAnime = animeDetail
+    ? {
+        status:
+          animeDetail.status === 'FINISHED'
+            ? ('finished' as const)
+            : animeDetail.status === 'UPCOMING'
+              ? ('upcoming' as const)
+              : ('airing' as const),
+        totalEpisodes: animeDetail.totalEpisodes,
+        episodes: episodeList,
+      }
+    : { totalEpisodes: anime.totalEpisodes }
 
   const switchEpisode = (target: RoomEpisodeItem) => {
     if (target.number === episode.number) return
@@ -1033,7 +1045,7 @@ function ApiRoomPage({ roomId }: { roomId?: string }) {
                   syncProgress(playback.durationSec ?? 0, playback.durationSec ?? 0, true, true)
                 }
                 onProgress={(seconds, duration) => {
-                  saveProgress(anime.slug, episode.number, seconds, duration)
+                  saveProgress(anime.slug, episode.number, seconds, duration, progressAnime)
                   syncProgress(seconds, duration)
                 }}
               />

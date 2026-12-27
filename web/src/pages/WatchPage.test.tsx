@@ -290,7 +290,13 @@ describe('WatchPage playback source', () => {
       playerState.props?.onProgress?.(20, 1440)
     })
 
-    expect(library.saveProgress).toHaveBeenCalledWith('frieren', 1, 20, 1440)
+    expect(library.saveProgress).toHaveBeenCalledWith(
+      'frieren',
+      1,
+      20,
+      1440,
+      expect.objectContaining({ slug: 'frieren' }),
+    )
     expect(libraryApi.saveProgress).toHaveBeenCalledWith(
       'ep-1',
       {

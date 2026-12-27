@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { LibraryEntry, LibraryStatus, ProgressEntry } from '../types'
+import type { AnimeStatus, LibraryEntry, LibraryStatus, ProgressEntry } from '../types'
 import type { ApiLibraryEntry, ApiLibraryStatus } from '../api/types'
 import { listLibrary, removeLibraryEntry, setLibraryStatus } from '../api/library'
 import { getAnime as getApiAnime } from '../api/catalog'
@@ -56,6 +56,29 @@ function mapServerProgress(entry: ApiLibraryEntry): ProgressEntry | null {
     duration: latest.durationSec,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : Date.now(),
   }
+}
+
+export interface ProgressAnimeMeta {
+  status?: AnimeStatus
+  totalEpisodes?: number | null
+  episodes?: ReadonlyArray<{ number: number }>
+}
+
+function finalEpisodeStatus(
+  anime: ProgressAnimeMeta | undefined,
+  episodeNumber: number,
+): boolean | null {
+  if (!anime) return null
+  if (typeof anime.totalEpisodes === 'number' && anime.totalEpisodes > 0) {
+    return episodeNumber >= anime.totalEpisodes
+  }
+  if (!anime.status) return null
+  if (anime.status !== 'finished') return false
+  const episodes = anime.episodes ?? []
+  if (episodes.length === 0) return null
+  const lastEpisode = episodes.reduce((max, item) => Math.max(max, item.number), 0)
+  if (lastEpisode <= 0) return null
+  return episodeNumber >= lastEpisode
 }
 
 const DEFAULT_LIBRARY: LibraryEntry[] = [
@@ -128,7 +151,13 @@ interface LibraryContextValue {
   latestProgress: (slug: string) => ProgressEntry | undefined
   progressFor: (slug: string, episode: number) => ProgressEntry | undefined
   isEpisodeWatched: (slug: string, episode: number) => boolean
-  saveProgress: (slug: string, episode: number, seconds: number, duration: number) => void
+  saveProgress: (
+    slug: string,
+    episode: number,
+    seconds: number,
+    duration: number,
+    anime?: ProgressAnimeMeta,
+  ) => void
   libraryReady: boolean
 }
 
@@ -430,10 +459,24 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   )
 
   const saveProgress = useCallback(
-    (slug: string, episode: number, seconds: number, duration: number) => {
+    (
+      slug: string,
+      episode: number,
+      seconds: number,
+      duration: number,
+      anime?: ProgressAnimeMeta,
+    ) => {
       if (!Number.isFinite(seconds) || seconds < 3) return
       const stamp = Date.now()
       const existing = entryMap.get(slug)
+      const safeDuration =
+        Number.isFinite(duration) && duration > 0 ? Math.max(1, Math.round(duration)) : 0
+      const safeSeconds = safeDuration
+        ? Math.min(safeDuration, Math.max(0, Math.round(seconds)))
+        : 0
+      const completed = safeDuration > 0 && safeSeconds / safeDuration >= 0.95
+      const finalEpisode = finalEpisodeStatus(anime ?? animeBySlug.get(slug), episode)
+      const autoDone = completed && finalEpisode === true
       setState((current) => {
         const index = current.progress.findIndex(
           (item) => item.slug === slug && item.episode === episode,
@@ -447,7 +490,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
               )
         const currentEntry = current.entries.find((entry) => entry.slug === slug)
         let entries = current.entries
-        if (!currentEntry) {
+        if (autoDone) {
+          if (!currentEntry) {
+            entries = [{ slug, status: 'done', addedAt: stamp }, ...current.entries]
+          } else if (currentEntry.status !== 'done') {
+            entries = current.entries.map((entry) =>
+              entry.slug === slug ? { ...entry, status: 'done' } : entry,
+            )
+          }
+        } else if (!currentEntry) {
           entries = [{ slug, status: 'watching', addedAt: stamp }, ...current.entries]
         } else if (currentEntry.status === 'wish') {
           entries = current.entries.map((entry) =>
@@ -460,8 +511,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       // Watching an unfollowed/wish title follows it server-side too. Progress
       // stays in memory while authenticated (the server is the source) and is
       // never written to the local cache. A failed follow is retried at most
-      // once a minute, not every progress tick.
-      if (authStatus === 'authenticated' && (!existing || existing.status === 'wish')) {
+      // once a minute, not every progress tick. Final-episode completion lets
+      // the server's progress write mark DONE without racing a WATCHING sync;
+      // if completed metadata cannot decide whether this is the final episode,
+      // skip the WATCHING sync too rather than risk overwriting server DONE.
+      if (
+        authStatus === 'authenticated' &&
+        !autoDone &&
+        !(completed && finalEpisode === null) &&
+        (!existing || existing.status === 'wish')
+      ) {
         const lastAttempt = followAttemptAt.current.get(slug) ?? 0
         if (stamp - lastAttempt >= 60_000) {
           followAttemptAt.current.set(slug, stamp)
@@ -469,7 +528,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [authStatus, entryMap, syncStatus, syncFailure],
+    [animeBySlug, authStatus, entryMap, syncStatus, syncFailure],
   )
 
   const value = useMemo<LibraryContextValue>(

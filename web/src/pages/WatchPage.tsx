@@ -345,18 +345,18 @@ function WatchContent({
               onToggleDanmaku={DEMO_MODE ? () => setDanmakuEnabled((value) => !value) : undefined}
               subtitles={playback?.subtitles ?? []}
               onProgress={(seconds, duration) => {
-                saveProgress(anime.slug, episode.number, seconds, duration)
+                saveProgress(anime.slug, episode.number, seconds, duration, anime)
                 syncApiProgress(seconds, duration)
               }}
               onPause={() =>
                 syncApiProgress(playerRef.current?.getTime() ?? 0, apiDuration, false, true)
               }
               onSeeked={(time) => {
-                saveProgress(anime.slug, episode.number, time, apiDuration)
+                saveProgress(anime.slug, episode.number, time, apiDuration, anime)
                 syncApiProgress(time, apiDuration, false, true)
               }}
               onEnded={() => {
-                saveProgress(anime.slug, episode.number, apiDuration, apiDuration)
+                saveProgress(anime.slug, episode.number, apiDuration, apiDuration, anime)
                 syncApiProgress(apiDuration, apiDuration, true, true)
               }}
               onNext={

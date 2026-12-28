@@ -100,8 +100,9 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 
 - **FR-MEDIA-01 对象存储**：public 生产使用私有 S3-compatible 对象存储（首版单区域单 VPS Compose 内的 MinIO 服务，后续可切托管 S3/R2）；媒体对象按平台目录键存储，bucket 不公开；local 模式使用文件系统 adapter，业务经统一存储接口访问。
 - **FR-MEDIA-02 媒体交付**：public 媒体（HLS playlist/分片/字幕等）经同源 `/api/media/*` API 端点交付；端点校验 HttpOnly session cookie 与登录用户的 workspace 成员关系，支持 HTTP Range，HLS 相对路径自动携带 cookie；不额外要求 token query。Caddy 不得直接 `file_server /media/*` 暴露 public 媒体。
-- **FR-MEDIA-03 转码**：Worker 在临时本地盘下载/转码，成功后上传产物到私有对象存储，临时文件清理；保持现有单档 HLS、文本字幕转 WebVTT、ASS 简化为纯文本、忽略位图字幕的边界。
+- **FR-MEDIA-03 转码**：Worker 在临时本地盘下载/转码，成功后上传产物到私有对象存储，临时文件清理；保持现有单档 HLS、文本字幕转 WebVTT、ASS 简化为纯文本、内嵌 PGS 提取为 `.sup` 位图字幕的边界；其余位图字幕忽略。
 - **FR-MEDIA-04 媒体配额**：平台媒体总容量/全局并发下载转码受配置约束并记录用量；workspace 不拥有独立媒体容量配额，只限制成员/房间等租户行为。
+- **FR-MEDIA-05 内嵌 PGS 位图字幕（已实现：当前单租户/local）**：转码时从 `hdmv_pgs_subtitle` 流无损复制 `.sup`，并用 ffprobe 校验其为 PGS 流且 packet 数 > 0；通过 `format: 'pgs'` 字幕轨下发给前端，由 `libpgs` canvas overlay 渲染并跟随播放/暂停/seek/倍速同步，保留原始样式与语言轨道。支持的内嵌文本/PGS 字幕全部处理失败时该集标记 `FAILED`，至少一条成功则警告并 `READY`，源本身无字幕流保持 `READY`。不做 PGS OCR、文本转换、烧录或 VobSub/DVB-SUB 等其他位图格式；已知限制：PGS canvas 不进入原生 PiP，iPhone 原生视频全屏可能无法显示，位图字幕不可搜索/复制；已有已 `READY` 剧集需重新转码，不提供字幕 backfill 命令。
 
 ### 4.6 数据迁移（public beta 前置阶段目标）
 
@@ -151,7 +152,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 ## 6. 产品范围边界（不做）
 
 - 不做多码率/ABR/质量切换或按会话转码；播放保持单档 HLS。
-- 文本字幕转 WebVTT；ASS/SSA 效果简化为纯文本；不做 JASSUB/libass 渲染、不做 PGS/VobSub 位图 OCR/burn-in/转换。
+- 文本字幕转 WebVTT；ASS/SSA 效果简化为纯文本；不做 JASSUB/libass 渲染；内嵌 PGS 位图字幕仅无损提取为 `.sup` 并在前端 canvas 渲染，不做 PGS/VobSub OCR、烧录或文本转换；VobSub/DVB-SUB 等其他位图字幕仍忽略。
 - 不做后端弹幕系统；生产不展示 danmaku 入口（仅保留历史 demo 本地层）。
 - public beta 不做普通用户上传媒体、外链抓取、租户磁力/RSS 请求、目录/条目请求 UI、公开匿名/guest 访问、开放自助注册（email/OAuth 后续阶段）、计费/支付。
 - Bangumi 集成（规划）仅限已登录用户绑定个人 Bangumi 账号并单向导出收藏状态/已完成章节；不做 Bangumi 登录/注册、从 Bangumi 导入或双向同步、部分播放位置同步、`1..N` 自动补标、自动 `DONE`/取消已看、删除 Bangumi 收藏或观看自动追番。

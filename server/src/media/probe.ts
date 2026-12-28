@@ -17,6 +17,7 @@ export interface ProbeStream {
   title?: string | null
   default?: boolean
   forced?: boolean
+  packetCount?: number | null
 }
 
 export interface MediaProbe {
@@ -30,6 +31,7 @@ export interface MediaProbe {
 export interface ProbeOptions {
   ffprobePath?: string
   timeoutMs?: number
+  countPackets?: boolean
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 30_000
@@ -86,6 +88,7 @@ function parseStream(value: unknown): ProbeStream | null {
     disposition?.default === 1 || disposition?.default === '1' || disposition?.default === true
   const isForced =
     disposition?.forced === 1 || disposition?.forced === '1' || disposition?.forced === true
+  const packetCount = asNumber(value.nb_read_packets)
 
   return {
     index: asNumber(value.index) ?? -1,
@@ -101,6 +104,7 @@ function parseStream(value: unknown): ProbeStream | null {
     title: asString(tags?.title),
     default: isDefault,
     forced: isForced,
+    ...(packetCount !== null ? { packetCount } : {}),
   }
 }
 
@@ -131,7 +135,16 @@ export function parseProbeJson(raw: string): MediaProbe {
 export function probeMedia(filePath: string, options: ProbeOptions = {}): Promise<MediaProbe> {
   const command = options.ffprobePath ?? env.FFPROBE_PATH
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS
-  const args = ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', filePath]
+  const args = [
+    '-v',
+    'error',
+    '-print_format',
+    'json',
+    '-show_format',
+    '-show_streams',
+    ...(options.countPackets ? ['-count_packets'] : []),
+    filePath,
+  ]
 
   return new Promise<MediaProbe>((resolve, reject) => {
     const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] })

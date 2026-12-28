@@ -33,6 +33,7 @@ import type { ApiSubtitleTrack } from '../../api/types'
 import type { DanmakuItem } from '../../types'
 import { clamp, cx, formatTime } from '../../lib/format'
 import { DanmakuLayer } from './DanmakuLayer'
+import { PgsSubtitleLayer } from './PgsSubtitleLayer'
 
 export interface VideoPlayerHandle {
   play: () => void
@@ -167,6 +168,16 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       return null
     }
   }, [fallbackSrc])
+
+  const textSubtitles = useMemo(
+    () => subtitles.filter((track) => track.format !== 'pgs'),
+    [subtitles],
+  )
+  const pgsTrack = useMemo(
+    () =>
+      subtitles.find((track) => track.src === selectedSubtitle && track.format === 'pgs') ?? null,
+    [subtitles, selectedSubtitle],
+  )
 
   const handlers = useRef({ onProgress, onPlay, onPause, onSeeked, onEnded })
   handlers.current = { onProgress, onPlay, onPause, onSeeked, onEnded }
@@ -418,7 +429,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       for (let index = 0; index < textTracks.length; index += 1) {
         const track = textTracks[index]
         if (!track) continue
-        const source = subtitles[index]?.src
+        const source = textSubtitles[index]?.src
         track.mode = source && source === selectedSubtitle ? 'showing' : 'disabled'
       }
     }
@@ -430,7 +441,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
       window.clearTimeout(timer)
       video.removeEventListener('loadedmetadata', apply)
     }
-  }, [selectedSubtitle, subtitles, src])
+  }, [selectedSubtitle, textSubtitles, src])
 
   useEffect(() => {
     const onFullscreen = () => {
@@ -780,7 +791,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
         aria-label={title}
         onClick={togglePlay}
       >
-        {subtitles.map((track, index) => (
+        {textSubtitles.map((track, index) => (
           <track
             key={track.src}
             kind="subtitles"
@@ -791,6 +802,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(funct
           />
         ))}
       </video>
+
+      {pgsTrack && <PgsSubtitleLayer key={pgsTrack.src} videoRef={videoRef} track={pgsTrack} />}
 
       <DanmakuLayer
         items={danmaku}

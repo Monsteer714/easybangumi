@@ -34,12 +34,13 @@ import {
 } from './hls-audio'
 import { PrismaService } from '../prisma/prisma.service'
 import { MediaService } from './media.service'
-import { probeMedia, type MediaProbe, type ProbeStream } from './probe'
+import { probeMedia, type MediaProbe, type ProbeOptions, type ProbeStream } from './probe'
 import {
   applyDefaultSubtitle,
   externalSubtitleFiles,
   externalSubtitleLanguage,
   isBitmapSubtitleCodec,
+  isPgsSubtitleCodec,
   isTextSubtitleCodec,
   normalizeSubtitleLanguage,
   subtitleLabel,
@@ -71,7 +72,7 @@ export interface TranscodeResult {
 }
 
 export interface MediaProcessRunner {
-  probe(filePath: string): Promise<MediaProbe>
+  probe(filePath: string, options?: ProbeOptions): Promise<MediaProbe>
   runFfmpeg(args: string[], timeoutMs: number): Promise<void>
   runSubtitleExtraction(args: string[], timeoutMs: number): Promise<void>
 }
@@ -294,8 +295,11 @@ export function runProcess(command: string, args: string[], timeoutMs: number): 
 
 @Injectable()
 export class FfmpegRunner implements MediaProcessRunner {
-  probe(filePath: string): Promise<MediaProbe> {
-    return probeMedia(filePath, { ffprobePath: env.FFPROBE_PATH })
+  probe(filePath: string, options?: ProbeOptions): Promise<MediaProbe> {
+    return probeMedia(filePath, {
+      ffprobePath: env.FFPROBE_PATH,
+      countPackets: options?.countPackets,
+    })
   }
 
   runFfmpeg(args: string[], timeoutMs: number): Promise<void> {
@@ -432,15 +436,21 @@ export class TranscodeService {
   ): Promise<PreparedSubtitles> {
     const startedAt = Date.now()
     const streams = probe.streams.filter((stream) => stream.type === 'subtitle')
-    const internal = streams
+    const internalText = streams
       .filter((stream) => isTextSubtitleCodec(stream.codec))
       .slice(0, MAX_SUBTITLE_TRACKS)
-    const bitmap = streams.filter((stream) => isBitmapSubtitleCodec(stream.codec))
-    if (bitmap.length > 0) {
+    const internalPgs = streams
+      .filter((stream) => isPgsSubtitleCodec(stream.codec))
+      .slice(0, MAX_SUBTITLE_TRACKS)
+    const ignoredBitmap = streams.filter(
+      (stream) => isBitmapSubtitleCodec(stream.codec) && !isPgsSubtitleCodec(stream.codec),
+    )
+    if (ignoredBitmap.length > 0) {
       this.logger.warn(
-        `Ignoring ${bitmap.length} bitmap subtitle stream(s) for episode ${episodeId}`,
+        `Ignoring ${ignoredBitmap.length} unsupported bitmap subtitle stream(s) for episode ${episodeId}`,
       )
     }
+    const expectedInternal = internalText.length + internalPgs.length
 
     const sourceDir = dirname(sourcePath)
     const baseStem = basename(sourcePath, extname(sourcePath))
@@ -452,18 +462,20 @@ export class TranscodeService {
     }
     const external = externalSubtitleFiles(baseStem, files).slice(0, MAX_SUBTITLE_TRACKS)
 
-    if (internal.length === 0 && external.length === 0) return emptyPreparedSubtitles()
+    if (expectedInternal === 0 && external.length === 0) return emptyPreparedSubtitles()
 
     const subtitleRoot = join(roots.mediaRoot, 'subtitles', animeId)
     await mkdir(subtitleRoot, { recursive: true })
     const outputDir = await mkdtemp(join(subtitleRoot, `.${episodeId}-`))
     await chmod(outputDir, 0o755)
     const tracks: SubtitleTrack[] = []
+    const internalFailures: string[] = []
 
     try {
-      for (const stream of internal) {
+      for (const stream of internalText) {
         if (Date.now() - startedAt > SUBTITLE_BUDGET_MS) {
           this.logger.warn(`Subtitle extraction budget exhausted for episode ${episodeId}`)
+          internalFailures.push(`text stream ${stream.index}: budget exhausted`)
           break
         }
         const name = `internal-${stream.index}.vtt`
@@ -498,8 +510,44 @@ export class TranscodeService {
           })
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
+          internalFailures.push(`text stream ${stream.index}: ${message}`)
           this.logger.warn(
             `Subtitle stream ${stream.index} extraction failed for episode ${episodeId}: ${message}`,
+          )
+        }
+      }
+
+      for (const stream of internalPgs) {
+        if (Date.now() - startedAt > SUBTITLE_BUDGET_MS) {
+          this.logger.warn(`Subtitle extraction budget exhausted for episode ${episodeId}`)
+          internalFailures.push(`PGS stream ${stream.index}: budget exhausted`)
+          break
+        }
+        const name = `internal-${stream.index}.sup`
+        const output = join(outputDir, name)
+        try {
+          await this.runner.runSubtitleExtraction(
+            ['-y', '-i', sourcePath, '-map', `0:${stream.index}`, '-c:s', 'copy', output],
+            SUBTITLE_TIMEOUT_MS,
+          )
+          await access(output)
+          await this.validatePgsSubtitle(output)
+          const language = normalizeSubtitleLanguage(stream.language, stream.title)
+          tracks.push({
+            src: posix.join('subtitles', animeId, episodeId, name),
+            label: subtitleLabel(language, 'internal', stream.title),
+            language,
+            default: false,
+            forced: stream.forced === true,
+            kind: 'subtitles',
+            source: 'internal',
+            format: 'pgs',
+          })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          internalFailures.push(`PGS stream ${stream.index}: ${message}`)
+          this.logger.warn(
+            `PGS subtitle stream ${stream.index} extraction failed for episode ${episodeId}: ${message}`,
           )
         }
       }
@@ -553,6 +601,10 @@ export class TranscodeService {
       }
 
       if (tracks.length === 0) {
+        if (expectedInternal > 0) {
+          const detail = internalFailures.length > 0 ? `: ${internalFailures.join('; ')}` : ''
+          throw new Error(`All internal subtitle tracks failed for episode ${episodeId}${detail}`)
+        }
         await removeQuietly(outputDir)
         return emptyPreparedSubtitles()
       }
@@ -563,9 +615,22 @@ export class TranscodeService {
       }
     } catch (error) {
       await removeQuietly(outputDir)
-      const message = error instanceof Error ? error.message : String(error)
-      this.logger.warn(`Subtitle extraction failed for episode ${episodeId}: ${message}`)
-      return emptyPreparedSubtitles()
+      throw error
+    }
+  }
+
+  private async validatePgsSubtitle(filePath: string): Promise<void> {
+    const details = await stat(filePath)
+    if (!details.isFile() || details.size <= 0) {
+      throw new Error('PGS subtitle output is empty')
+    }
+    const probe = await this.runner.probe(filePath, { countPackets: true })
+    const stream = probe.streams.find(
+      (item) => item.type === 'subtitle' && isPgsSubtitleCodec(item.codec),
+    )
+    if (!stream) throw new Error('PGS subtitle output is not hdmv_pgs_subtitle')
+    if (typeof stream.packetCount !== 'number' || stream.packetCount <= 0) {
+      throw new Error('PGS subtitle output has no readable packets')
     }
   }
 

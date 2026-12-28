@@ -8,7 +8,7 @@ export interface SubtitleTrack {
   forced: boolean
   kind: 'subtitles'
   source: SubtitleSource
-  format: 'vtt'
+  format: 'vtt' | 'pgs'
 }
 
 const TEXT_SUBTITLE_CODECS = new Set([
@@ -71,6 +71,10 @@ const LANGUAGE_LABELS: Record<string, string> = {
 
 export function isTextSubtitleCodec(codec: string | null): boolean {
   return codec !== null && TEXT_SUBTITLE_CODECS.has(codec.toLowerCase())
+}
+
+export function isPgsSubtitleCodec(codec: string | null): boolean {
+  return codec?.toLowerCase() === 'hdmv_pgs_subtitle'
 }
 
 export function isBitmapSubtitleCodec(codec: string | null): boolean {

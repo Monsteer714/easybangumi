@@ -2,6 +2,17 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { VideoPlayer } from './VideoPlayer'
 
+vi.mock('./PgsSubtitleLayer', async () => {
+  const React = await import('react')
+  return {
+    PgsSubtitleLayer: ({ track }: { track: { src: string } }) =>
+      React.createElement('div', {
+        'data-testid': 'pgs-subtitle-layer',
+        'data-src': track.src,
+      }),
+  }
+})
+
 let playSpy: ReturnType<typeof vi.spyOn>
 
 beforeEach(() => {
@@ -228,6 +239,71 @@ describe('VideoPlayer pointer-driven controls', () => {
     act(() => vi.advanceTimersByTime(2000))
     expect(controls).toHaveClass('is-hidden')
     expect(container.querySelector('.player__resume-play')).not.toBeInTheDocument()
+  })
+})
+
+describe('VideoPlayer PGS subtitles', () => {
+  it('renders VTT tracks natively and mounts the PGS overlay only when a PGS track is selected', () => {
+    const subtitles = [
+      {
+        src: '/media/subtitles/anime/episode/internal-2.vtt',
+        label: '简体中文 · VTT',
+        language: 'zh-Hans',
+        format: 'vtt',
+        default: true,
+      },
+      {
+        src: '/media/subtitles/anime/episode/internal-3.sup',
+        label: '繁體中文 · PGS',
+        language: 'zh-Hant',
+        format: 'pgs',
+        default: false,
+      },
+    ]
+    const { container } = render(
+      <VideoPlayer src="/demo.mp4" poster="/cover.jpg" title="Demo" subtitles={subtitles} />,
+    )
+
+    const tracks = container.querySelectorAll('track')
+    expect(tracks).toHaveLength(1)
+    expect(tracks[0]).toHaveAttribute('src', subtitles[0]?.src)
+    expect(screen.queryByTestId('pgs-subtitle-layer')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '播放设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '繁體中文 · PGS' }))
+    expect(screen.getByTestId('pgs-subtitle-layer')).toHaveAttribute('data-src', subtitles[1]?.src)
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文 · VTT' }))
+    expect(screen.queryByTestId('pgs-subtitle-layer')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '繁體中文 · PGS' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(screen.queryByTestId('pgs-subtitle-layer')).not.toBeInTheDocument()
+  })
+
+  it('mounts the PGS overlay when the default subtitle track is PGS', () => {
+    const { container } = render(
+      <VideoPlayer
+        src="/demo.mp4"
+        poster="/cover.jpg"
+        title="Demo"
+        subtitles={[
+          {
+            src: '/media/subtitles/anime/episode/internal-3.sup',
+            label: '简体中文 · PGS',
+            language: 'zh-Hans',
+            format: 'pgs',
+            default: true,
+          },
+        ]}
+      />,
+    )
+
+    expect(container.querySelectorAll('track')).toHaveLength(0)
+    expect(screen.getByTestId('pgs-subtitle-layer')).toHaveAttribute(
+      'data-src',
+      '/media/subtitles/anime/episode/internal-3.sup',
+    )
   })
 })
 

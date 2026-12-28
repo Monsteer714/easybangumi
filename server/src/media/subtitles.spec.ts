@@ -4,6 +4,7 @@ import {
   externalSubtitleFiles,
   externalSubtitleLanguage,
   isBitmapSubtitleCodec,
+  isPgsSubtitleCodec,
   isTextSubtitleCodec,
   normalizeSubtitleLanguage,
   subtitleLabel,
@@ -45,6 +46,10 @@ describe('subtitle helpers', () => {
     expect(isBitmapSubtitleCodec('hdmv_pgs_subtitle')).toBe(true)
     expect(isBitmapSubtitleCodec('dvd_subtitle')).toBe(true)
     expect(isBitmapSubtitleCodec('ass')).toBe(false)
+    expect(isPgsSubtitleCodec('hdmv_pgs_subtitle')).toBe(true)
+    expect(isPgsSubtitleCodec('HDMV_PGS_SUBTITLE')).toBe(true)
+    expect(isPgsSubtitleCodec('dvd_subtitle')).toBe(false)
+    expect(isPgsSubtitleCodec(null)).toBe(false)
   })
 
   it('finds matching sidecar files and language tokens', () => {

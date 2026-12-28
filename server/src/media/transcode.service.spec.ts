@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { env } from '../common/env'
 import type { PrismaService } from '../prisma/prisma.service'
 import { MediaService } from './media.service'
-import type { MediaProbe, ProbeStream } from './probe'
+import type { MediaProbe, ProbeOptions, ProbeStream } from './probe'
 import { TranscodeService, type MediaProcessRunner } from './transcode.service'
 
 interface MediaWrite {
@@ -64,8 +64,26 @@ function buildService(runner: MediaProcessRunner) {
   return { prisma, service }
 }
 
-function createRunner(probe: MediaProbe) {
-  const probeMock = vi.fn<(filePath: string) => Promise<MediaProbe>>(async () => probe)
+function createRunner(probe: MediaProbe, options: { pgsProbe?: MediaProbe } = {}) {
+  const probeMock = vi.fn<(filePath: string, options?: ProbeOptions) => Promise<MediaProbe>>(
+    async (filePath) => {
+      if (filePath.endsWith('.sup')) {
+        return (
+          options.pgsProbe ??
+          makeProbe({
+            streams: [
+              subtitleStream({
+                index: 0,
+                codec: 'hdmv_pgs_subtitle',
+                packetCount: 8,
+              }),
+            ],
+          })
+        )
+      }
+      return probe
+    },
+  )
   const runMock = vi.fn<(args: string[], timeoutMs: number) => Promise<void>>(async (args) => {
     const output = args[args.length - 1]
     if (!output) throw new Error('missing HLS master path')
@@ -303,12 +321,202 @@ describe('TranscodeService', () => {
     ).resolves.toBeUndefined()
   })
 
-  it('ignores bitmap subtitle streams', async () => {
+  it('extracts embedded PGS streams as validated .sup tracks', async () => {
+    const probe = makeProbe({
+      formatName: 'matroska,webm',
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({
+          index: 3,
+          codec: 'hdmv_pgs_subtitle',
+          language: 'chi',
+          title: '中文（简体）',
+        }),
+        subtitleStream({
+          index: 4,
+          codec: 'hdmv_pgs_subtitle',
+          language: 'chi',
+          title: '中文（繁體）',
+        }),
+      ],
+    })
+    const { runner, subtitleMock, probeMock } = createRunner(probe)
+    subtitleMock.mockImplementation(async (args: string[]) => {
+      const output = args[args.length - 1]
+      if (!output || !output.endsWith('.sup')) throw new Error('missing pgs output path')
+      await writeFile(output, 'PG')
+    })
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mkv')
+    await writeFile(sourcePath, 'source')
+
+    const result = await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+
+    expect(result.state).toBe(MediaState.READY)
+    expect(subtitleMock).toHaveBeenCalledTimes(2)
+    for (const [args] of subtitleMock.mock.calls) {
+      expect(args).toEqual(expect.arrayContaining(['-map', expect.stringMatching(/^0:[34]$/)]))
+      expect(args).toEqual(expect.arrayContaining(['-c:s', 'copy']))
+    }
+    expect(probeMock).toHaveBeenCalledWith(expect.stringMatching(/internal-3\.sup$/), {
+      countPackets: true,
+    })
+    const tracks = lastUpsert(prisma).update.subtitleTracks as Array<Record<string, unknown>>
+    expect(tracks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          src: `subtitles/${ANIME_ID}/${EPISODE_ID}/internal-3.sup`,
+          label: '简体中文 · 内挂 · 中文（简体）',
+          language: 'zh-Hans',
+          source: 'internal',
+          format: 'pgs',
+          default: true,
+        }),
+        expect.objectContaining({
+          src: `subtitles/${ANIME_ID}/${EPISODE_ID}/internal-4.sup`,
+          label: '繁體中文 · 内挂 · 中文（繁體）',
+          language: 'zh-Hant',
+          source: 'internal',
+          format: 'pgs',
+          default: false,
+        }),
+      ]),
+    )
+    await expect(
+      access(join(mediaRoot, 'subtitles', ANIME_ID, EPISODE_ID, 'internal-3.sup')),
+    ).resolves.toBeUndefined()
+  })
+
+  it('marks the episode FAILED when PGS extraction fails and no usable subtitle remains', async () => {
+    const probe = makeProbe({
+      formatName: 'matroska,webm',
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({ index: 3, codec: 'hdmv_pgs_subtitle', language: 'chi' }),
+      ],
+    })
+    const { runner, subtitleMock, runMock } = createRunner(probe)
+    subtitleMock.mockRejectedValue(new Error('PGS extraction failed'))
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mkv')
+    await writeFile(sourcePath, 'source')
+
+    await expect(service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })).rejects.toThrow(
+      /All internal subtitle tracks failed/,
+    )
+
+    expect(runMock).not.toHaveBeenCalled()
+    expect(lastUpsert(prisma).update.state).toBe(MediaState.FAILED)
+    expect(lastUpsert(prisma).update.error).toContain('PGS extraction failed')
+  })
+
+  it('marks the episode FAILED when PGS output validation finds no readable packets', async () => {
+    const probe = makeProbe({
+      formatName: 'matroska,webm',
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({ index: 3, codec: 'hdmv_pgs_subtitle', language: 'chi' }),
+      ],
+    })
+    const pgsProbe = makeProbe({
+      streams: [
+        subtitleStream({
+          index: 0,
+          codec: 'hdmv_pgs_subtitle',
+          packetCount: 0,
+        }),
+      ],
+    })
+    const { runner, subtitleMock } = createRunner(probe, { pgsProbe })
+    subtitleMock.mockImplementation(async (args: string[]) => {
+      const output = args[args.length - 1]
+      if (output) await writeFile(output, 'PG')
+    })
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mkv')
+    await writeFile(sourcePath, 'source')
+
+    await expect(service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })).rejects.toThrow(
+      /no readable packets/,
+    )
+    expect(lastUpsert(prisma).update.state).toBe(MediaState.FAILED)
+  })
+
+  it('stays READY with a warning when one PGS track fails but another subtitle track succeeds', async () => {
+    const probe = makeProbe({
+      formatName: 'matroska,webm',
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({ index: 2, codec: 'ass', language: 'zh-Hans', title: '简体' }),
+        subtitleStream({
+          index: 3,
+          codec: 'hdmv_pgs_subtitle',
+          language: 'zh-Hant',
+          title: '繁體',
+        }),
+      ],
+    })
+    const pgsProbe = makeProbe({
+      streams: [
+        subtitleStream({
+          index: 0,
+          codec: 'hdmv_pgs_subtitle',
+          packetCount: 0,
+        }),
+      ],
+    })
+    const { runner } = createRunner(probe, { pgsProbe })
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mkv')
+    await writeFile(sourcePath, 'source')
+
+    const result = await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+
+    expect(result.state).toBe(MediaState.READY)
+    const tracks = lastUpsert(prisma).update.subtitleTracks as Array<Record<string, unknown>>
+    expect(tracks).toHaveLength(1)
+    expect(tracks[0]).toMatchObject({
+      src: `subtitles/${ANIME_ID}/${EPISODE_ID}/internal-2.vtt`,
+      format: 'vtt',
+    })
+  })
+
+  it('marks the episode FAILED when internal text subtitle extraction fails with no usable track', async () => {
+    const probe = makeProbe({
+      formatName: 'matroska,webm',
+      streams: [
+        videoStream(),
+        audioStream(),
+        subtitleStream({ index: 2, codec: 'ass', language: 'zh-Hans' }),
+      ],
+    })
+    const { runner, subtitleMock } = createRunner(probe)
+    subtitleMock.mockRejectedValue(new Error('text subtitle extraction failed'))
+    const { prisma, service } = buildService(runner)
+    prisma.episode.findUnique.mockResolvedValue({ id: EPISODE_ID, animeId: ANIME_ID })
+    const sourcePath = join(downloadRoot, 'episode.mkv')
+    await writeFile(sourcePath, 'source')
+
+    await expect(service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })).rejects.toThrow(
+      /All internal subtitle tracks failed/,
+    )
+    expect(lastUpsert(prisma).update.state).toBe(MediaState.FAILED)
+  })
+
+  it('ignores unsupported bitmap subtitle streams such as VobSub and stays READY without subtitles', async () => {
     const probe = makeProbe({
       streams: [
         videoStream(),
         audioStream(),
-        subtitleStream({ codec: 'hdmv_pgs_subtitle', language: 'zh-Hans' }),
+        subtitleStream({ codec: 'dvd_subtitle', language: 'zh-Hans' }),
       ],
     })
     const { runner, subtitleMock } = createRunner(probe)
@@ -317,8 +525,9 @@ describe('TranscodeService', () => {
     const sourcePath = join(downloadRoot, 'episode.mp4')
     await writeFile(sourcePath, 'source')
 
-    await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
+    const result = await service.transcodeEpisode({ episodeId: EPISODE_ID, sourcePath })
 
+    expect(result.state).toBe(MediaState.READY)
     expect(subtitleMock).not.toHaveBeenCalled()
     expect(lastUpsert(prisma).update.subtitleTracks).toEqual([])
   })

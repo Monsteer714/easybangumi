@@ -324,15 +324,24 @@ Implemented:
   prefixes and render dedicated badges. Paused tasks are marked from the
   qBittorrent stopped state and show a resume control.
 - Text subtitle streams and matching sidecar files are converted to WebVTT and
-  returned in the playback `subtitles` array. The player menu can turn subtitles
-  off or pick a track; the default order is simplified internal, simplified
-  external, traditional internal, traditional external. ASS effects are
-  simplified to plain WebVTT; bitmap subtitles are ignored.
+  returned in the playback `subtitles` array. Embedded PGS streams are extracted
+  losslessly as `.sup` sidecars and returned with `format: 'pgs'`; `VideoPlayer`
+  keeps WebVTT tracks on native `<track>` elements and renders a selected PGS
+  track through `PgsSubtitleLayer` (libpgs canvas overlay + worker) synchronized
+  with play/pause/seek/rate, including the temporary 2× boost. PGS load/decode
+  errors show an in-player `PGS 字幕加载失败` status; client failures do not
+  rewrite server state. The player menu can turn subtitles off or pick a track;
+  the default order is simplified internal, simplified external, traditional
+  internal, traditional external. ASS effects are simplified to plain WebVTT;
+  VobSub/DVB-SUB bitmap subtitles are ignored; no OCR or burn-in is performed.
+  PGS canvas overlays are not captured by native PiP and may be unavailable in
+  iPhone native video fullscreen.
 
 Remaining:
 
-1. Generate trickplay thumbnails; subtitle tracks and the player menu are
-   implemented, but ASS positioning/effects and bitmap subtitles are not.
+1. Generate trickplay thumbnails; text subtitle tracks, PGS client rendering,
+   and the player menu are implemented, but ASS positioning/effects, PGS OCR/
+   text search, and VobSub/DVB-SUB bitmap subtitles are not.
 2. Verify room sync and episode switching across real devices and API rooms, and
    add host transfer/co-host UI; multi-tab Chromium verification currently covers
    Demo play, pause, seek, episode switching, late join, chat, guest lock, and

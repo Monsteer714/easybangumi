@@ -137,6 +137,40 @@ describe('parseProbeJson', () => {
     expect(() => parseProbeJson('[]')).toThrow('ffprobe returned unexpected JSON')
   })
 
+  it('requests packet counts and reads nb_read_packets when countPackets is enabled', async () => {
+    spawnMock.mockReturnValue(
+      createFakeChild({
+        stdout: JSON.stringify({
+          format: { format_name: 'sup' },
+          streams: [
+            {
+              index: 0,
+              codec_type: 'subtitle',
+              codec_name: 'hdmv_pgs_subtitle',
+              nb_read_packets: '1416',
+            },
+          ],
+        }),
+      }) as unknown as ChildProcess,
+    )
+
+    const probe = await probeMedia('/media/episode.sup', {
+      ffprobePath: 'ffprobe-test',
+      countPackets: true,
+    })
+
+    expect(spawnMock).toHaveBeenCalledWith(
+      'ffprobe-test',
+      expect.arrayContaining(['-count_packets', '/media/episode.sup']),
+      expect.anything(),
+    )
+    expect(probe.streams[0]).toMatchObject({
+      type: 'subtitle',
+      codec: 'hdmv_pgs_subtitle',
+      packetCount: 1416,
+    })
+  })
+
   it('tolerates missing format and stream fields', () => {
     const probe = parseProbeJson('{}')
     expect(probe.formatName).toBe('')

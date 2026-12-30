@@ -378,30 +378,21 @@ body {
 
 /* ---------- Calendar / library ---------- */
 
-.week-day__name {
-  font-size: var(--type-meta);
-}
-
 .week-day__count {
-  font-size: var(--type-caption);
-}
-
-.calendar-detail__title small,
-.calendar-detail__title span {
-  font-size: var(--type-meta);
+  font-size: var(--type-small);
 }
 
 .calendar-item__body strong {
-  font-size: var(--type-small);
+  font-size: var(--type-body);
 }
 
 .calendar-item__body small,
 .calendar-item__progress {
-  font-size: var(--type-caption);
+  font-size: var(--type-small);
 }
 
 .calendar-empty {
-  font-size: var(--type-meta);
+  font-size: var(--type-body);
 }
 
 .library-tab span {

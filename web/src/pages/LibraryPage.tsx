@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CalendarDays, CheckCircle2, Compass, Heart, Play, Sparkles } from 'lucide-react'
+import { CheckCircle2, Heart, Play } from 'lucide-react'
 import { AnimeCard } from '../components/AnimeCard'
 import { Footer } from '../components/Footer'
 import { useCatalog } from '../context/CatalogContext'
@@ -122,9 +122,6 @@ export function LibraryPage() {
     <div className="page library-page">
       <header className="simple-head">
         <h1>我的追番</h1>
-        <Link to="/index" className="btn btn--ghost btn--sm">
-          <Compass size={14} /> 发现番剧
-        </Link>
       </header>
 
       <section className="library-calendar">
@@ -154,12 +151,12 @@ export function LibraryPage() {
                 )}
                 onClick={() => setDay(weekday)}
               >
-                <span className="week-day__name">
-                  {weekday === todayWeekday() ? '今天' : `周${label}`}
+                <span className="week-day__top">
+                  <span className="week-day__name">{weekdayLabel(weekday)}</span>
+                  <span className="week-day__date">{dates[index]}</span>
                 </span>
-                <span className="week-day__date">{dates[index]}</span>
                 <span className="week-day__count">
-                  {shows.length > 0 ? `${shows.length} 部` : '休息'}
+                  {shows.length > 0 ? `${shows.length} 部` : '无'}
                 </span>
                 <span className="week-day__dots">
                   {shows.slice(0, 4).map((anime) => (
@@ -172,13 +169,6 @@ export function LibraryPage() {
         </div>
 
         <div className="calendar-detail">
-          <div className="calendar-detail__title">
-            <CalendarDays size={15} />
-            <span>
-              {weekdayLabel(day)}的更新
-              <small>{todayShows.length ? `${todayShows.length} 部作品` : '今天没有番更新'}</small>
-            </span>
-          </div>
           <div className="calendar-detail__list">
             {todayShows.length > 0 ? (
               todayShows.map((anime) => {
@@ -208,11 +198,7 @@ export function LibraryPage() {
               })
             ) : (
               <div className="calendar-empty">
-                <Sparkles size={16} />
-                <span>今天没有更新</span>
-                <Link to="/index" className="btn btn--ghost btn--sm">
-                  浏览番剧索引
-                </Link>
+                <span>无更新</span>
               </div>
             )}
           </div>

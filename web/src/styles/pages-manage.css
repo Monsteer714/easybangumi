@@ -1774,10 +1774,6 @@
     width: 100%;
   }
 
-  .calendar-detail {
-    grid-template-columns: 1fr;
-  }
-
   .calendar-detail__list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1878,7 +1874,7 @@
   }
 
   .week-day {
-    flex: 0 0 82px;
+    flex: 0 0 104px;
   }
 
   .library-calendar {
@@ -2007,7 +2003,7 @@
   }
 
   .week-day {
-    flex: 0 0 76px;
+    flex: 0 0 104px;
   }
 
   .manage-stats {

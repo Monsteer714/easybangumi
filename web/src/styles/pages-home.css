@@ -409,9 +409,7 @@ body:has(.bh-home[data-theme='light']) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin-top: 6px;
-  padding: 8px 4px 4px;
-  border-top: 1px solid var(--bh-line);
+  padding: 0;
 }
 
 .bh-account-bangumi--muted {
@@ -424,7 +422,7 @@ body:has(.bh-home[data-theme='light']) {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px 6px 6px;
+  padding: 4px 10px 6px;
   color: var(--bh-text-2);
   font-size: 12px;
   line-height: 1.4;
@@ -448,12 +446,17 @@ body:has(.bh-home[data-theme='light']) {
   overflow-wrap: anywhere;
 }
 
+.bh-account-bangumi > .bh-account-bangumi__error {
+  margin: 0;
+  padding: 4px 10px 6px;
+}
+
 .bh-account-bangumi__warning {
   display: flex;
   align-items: center;
   gap: 6px;
   margin: 0;
-  padding: 6px 8px;
+  padding: 6px 10px;
   border: 1px solid var(--bh-notice-border);
   border-radius: 8px;
   background: var(--bh-notice-bg);

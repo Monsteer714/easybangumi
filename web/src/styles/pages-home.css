@@ -341,7 +341,9 @@ body:has(.bh-home[data-theme='light']) {
   top: calc(100% + 10px);
   right: 0;
   z-index: 60;
-  width: 210px;
+  width: min(252px, calc(100vw - 28px));
+  max-height: calc(100vh - 84px);
+  overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--bh-line-strong);
   border-radius: 12px;
@@ -391,6 +393,130 @@ body:has(.bh-home[data-theme='light']) {
 .bh-account-menu__item:hover {
   color: var(--bh-brand);
   background: var(--bh-surface);
+}
+
+.bh-account-menu__item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bh-account-menu__item:disabled:hover {
+  color: var(--bh-text-2);
+  background: transparent;
+}
+
+.bh-account-bangumi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px 4px 4px;
+  border-top: 1px solid var(--bh-line);
+}
+
+.bh-account-bangumi--muted {
+  padding: 8px 10px;
+  color: var(--bh-text-3);
+  font-size: 12px;
+}
+
+.bh-account-bangumi__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px 6px;
+  color: var(--bh-text-2);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bh-account-bangumi__info strong {
+  color: var(--bh-text);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bh-account-bangumi__info span {
+  overflow-wrap: anywhere;
+}
+
+.bh-account-bangumi__error {
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bh-account-bangumi__warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--bh-notice-border);
+  border-radius: 8px;
+  background: var(--bh-notice-bg);
+  color: var(--bh-notice-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bh-account-bangumi__confirm {
+  padding: 8px 10px;
+  border: 1px solid var(--bh-line);
+  border-radius: 8px;
+  background: var(--bh-surface);
+}
+
+.bh-account-bangumi__confirm p {
+  margin: 0 0 8px;
+  color: var(--bh-text-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.bh-account-bangumi__confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.bh-account-bangumi__danger,
+.bh-account-bangumi__secondary {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--bh-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
+}
+
+.bh-account-bangumi__danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
+.bh-account-bangumi__danger:hover {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.bh-account-bangumi__secondary {
+  color: var(--bh-text-2);
+}
+
+.bh-account-bangumi__secondary:hover {
+  color: var(--bh-text);
+  background: var(--bh-surface-strong);
+}
+
+.bh-account-bangumi__danger:disabled,
+.bh-account-bangumi__secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ---------- Hero / banner ---------- */

@@ -170,6 +170,35 @@ describe('JobsService', () => {
     expect(acquisition.jobs.get('acquire-task-1')).not.toBe(first)
   })
 
+  it('enqueues one stable bangumi sync job per outbox seq', async () => {
+    const bangumi = findQueue(QUEUE_NAMES.bangumi)
+
+    await service.enqueueBangumiSync(12)
+    await service.enqueueBangumiSync(12)
+
+    expect(bangumi.add).toHaveBeenCalledTimes(1)
+    expect(bangumi.add).toHaveBeenCalledWith(
+      JOB_NAMES.bangumiSync,
+      { outboxId: 12 },
+      expect.objectContaining({ jobId: 'bangumi-sync-12' }),
+    )
+  })
+
+  it('replaces a finished bangumi sync job so a retry creates fresh work', async () => {
+    const bangumi = findQueue(QUEUE_NAMES.bangumi)
+
+    await service.enqueueBangumiSync(7)
+    const first = bangumi.jobs.get('bangumi-sync-7')
+    if (!first) throw new Error('missing first job')
+    first.state = 'failed'
+
+    await service.enqueueBangumiSync(7)
+
+    expect(first.remove).toHaveBeenCalledTimes(1)
+    expect(bangumi.add).toHaveBeenCalledTimes(2)
+    expect(bangumi.jobs.get('bangumi-sync-7')).not.toBe(first)
+  })
+
   it('enqueues one stable RSS job per feed and limit', async () => {
     const maintenance = findQueue(QUEUE_NAMES.maintenance)
 

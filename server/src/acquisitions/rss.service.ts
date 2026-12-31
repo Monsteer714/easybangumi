@@ -21,6 +21,7 @@ import { matchReleaseWithFallback, releaseDisplayTitle } from './release/match'
 import { parseRelease } from './release/parser'
 import { admitRelease } from './release/policy'
 import { animeSeason, episodeRangeReviewReason, resolveEpisodeNumber } from './release/episode'
+import { DUPLICATE_BOUND_ERROR_PREFIX } from './duplicate-torrent'
 import { parseMagnet } from './magnet'
 import { proxyAuthorization, proxyResponse, proxyUrlFor } from './rss-proxy'
 
@@ -757,6 +758,14 @@ export class RssService {
       // instead of recreating the download and re-adding the torrent.
       return 'skipped'
     }
+    if (
+      rssItem?.state === 'NEEDS_REVIEW' &&
+      rssItem.error?.startsWith(DUPLICATE_BOUND_ERROR_PREFIX) === true
+    ) {
+      // A duplicate torrent bound to another anime/episode stays in review
+      // instead of being recreated and re-deduplicated on every RSS sync.
+      return 'review'
+    }
     if (rssItem?.state === 'TASK_CREATED') {
       const task = rssItem.taskId
         ? await this.prisma.downloadTask.findUnique({ where: { id: rssItem.taskId } })
@@ -1008,6 +1017,19 @@ export class RssService {
         task = raced
       }
 
+      await this.prisma.rssItem.update({
+        where: { id: rssItem.id },
+        data: {
+          ...baseData,
+          animeId,
+          episodeId: episode.id,
+          taskId: task.id,
+          state: 'TASK_CREATED',
+          matchConfidence: 1,
+          error: null,
+        },
+      })
+
       try {
         await this.jobs.enqueueAcquire(task.id)
       } catch (error) {
@@ -1033,18 +1055,6 @@ export class RssService {
         return 'failed'
       }
 
-      await this.prisma.rssItem.update({
-        where: { id: rssItem.id },
-        data: {
-          ...baseData,
-          animeId,
-          episodeId: episode.id,
-          taskId: task.id,
-          state: 'TASK_CREATED',
-          matchConfidence: 1,
-          error: null,
-        },
-      })
       return 'created'
     } catch (error) {
       const message = error instanceof Error ? error.message : 'RSS item processing failed'

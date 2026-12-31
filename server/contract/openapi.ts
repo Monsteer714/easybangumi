@@ -8,6 +8,7 @@ import { createContractContext } from './context'
 import { registerAcquisitionsRssRoutes } from './routes/acquisitions-rss'
 import { registerAcquisitionsTasksRoutes } from './routes/acquisitions-tasks'
 import { registerAuthRoutes } from './routes/auth'
+import { registerBangumiAuthRoutes } from './routes/bangumi-auth'
 import { registerCatalogAdminRoutes } from './routes/catalog-admin'
 import { registerCatalogRoutes } from './routes/catalog'
 import { registerHealthRoutes } from './routes/health'
@@ -18,6 +19,7 @@ import { registerRoomsRoutes } from './routes/rooms'
 import { acquisitionRssSchemas } from './schemas/acquisitions-rss'
 import { acquisitionTaskSchemas } from './schemas/acquisitions-tasks'
 import { authSchemas } from './schemas/auth'
+import { bangumiAuthSchemas } from './schemas/bangumi-auth'
 import { catalogAdminSchemas } from './schemas/catalog-admin'
 import { catalogSchemas } from './schemas/catalog'
 import { commonSchemas } from './schemas/common'
@@ -40,6 +42,7 @@ export function buildOpenApiDocument(options: OpenApiOptions = {}) {
   const ctx = createContractContext(registry, {
     ...commonSchemas,
     ...authSchemas,
+    ...bangumiAuthSchemas,
     ...catalogSchemas,
     ...catalogAdminSchemas,
     ...librarySchemas,
@@ -61,6 +64,7 @@ export function buildOpenApiDocument(options: OpenApiOptions = {}) {
 
   registerHealthRoutes(ctx)
   registerAuthRoutes(ctx)
+  registerBangumiAuthRoutes(ctx)
   registerCatalogRoutes(ctx)
   registerCatalogAdminRoutes(ctx)
   registerLibraryRoutes(ctx)

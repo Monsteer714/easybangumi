@@ -4,6 +4,7 @@ export const QUEUE_NAMES = {
   acquisition: 'acquisition',
   transcode: 'transcode',
   maintenance: 'maintenance',
+  bangumi: 'bangumi',
 } as const
 
 export const JOB_NAMES = {
@@ -11,6 +12,7 @@ export const JOB_NAMES = {
   processFile: 'process-file',
   transcode: 'transcode',
   rssSync: 'rss-sync',
+  bangumiSync: 'bangumi-sync',
   cleanup: 'cleanup',
 } as const
 
@@ -31,6 +33,10 @@ export interface RssSyncJobData {
   limit?: number
 }
 
+export interface BangumiSyncJobData {
+  outboxId: number
+}
+
 export interface RssSyncJobInfo {
   id: string
   state: string
@@ -42,6 +48,7 @@ export interface JobsPort {
   enqueueAcquire(taskId: string): Promise<void>
   enqueueTranscode(taskId: string, episodeId: string, sourcePath: string): Promise<void>
   enqueueRssSync(feedId?: string, limit?: number): Promise<string>
+  enqueueBangumiSync(outboxId: number): Promise<void>
   getRssSyncJob(jobId: string): Promise<RssSyncJobInfo | null>
   cancelTask(taskId: string): Promise<void>
   clearTaskCancellation(taskId: string): Promise<void>
@@ -51,6 +58,10 @@ export interface JobsPort {
 
 export function rssSyncJobId(feedId?: string, limit?: number): string {
   return `rss-sync-${feedId ?? 'all'}-${limit ?? 'all'}`
+}
+
+export function bangumiSyncJobId(outboxId: number): string {
+  return `bangumi-sync-${outboxId}`
 }
 
 export const JOBS_PORT = Symbol('JOBS_PORT')

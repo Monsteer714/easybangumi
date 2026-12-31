@@ -370,6 +370,59 @@ components:
           type: boolean
       required:
         - revoked
+    BangumiStartInput:
+      type: object
+      properties:
+        returnTo:
+          type: string
+      description: Optional same-origin relative return path after OAuth callback
+    BangumiStartResult:
+      type: object
+      properties:
+        authorizeUrl:
+          type: string
+          format: uri
+      required:
+        - authorizeUrl
+    BangumiStatus:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        linked:
+          type: boolean
+        bangumiUsername:
+          type: string
+          nullable: true
+        lastSyncAt:
+          type: string
+          nullable: true
+          format: date-time
+        lastError:
+          type: string
+          nullable: true
+        pendingCount:
+          type: integer
+        failedCount:
+          type: integer
+        needsReauth:
+          type: boolean
+      required:
+        - enabled
+        - linked
+        - bangumiUsername
+        - lastSyncAt
+        - lastError
+        - pendingCount
+        - failedCount
+        - needsReauth
+    BangumiRetryResult:
+      type: object
+      properties:
+        requeued:
+          type: integer
+      required:
+        - requeued
     CatalogEpisodeMedia:
       type: object
       properties:
@@ -4638,6 +4691,153 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: Password change is disabled in local mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/auth/bangumi/start:
+    post:
+      tags:
+        - auth
+      summary: Start Bangumi account linking or reauthorization
+      security:
+        - sessionCookie: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BangumiStartInput"
+      responses:
+        "200":
+          description: Bangumi OAuth authorize URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BangumiStartResult"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Request conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Bangumi OAuth is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/auth/bangumi/callback:
+    get:
+      tags:
+        - auth
+      summary: Bangumi OAuth callback redirect
+      security: []
+      parameters:
+        - schema:
+            type: string
+          required: false
+          name: state
+          in: query
+        - schema:
+            type: string
+          required: false
+          name: code
+          in: query
+        - schema:
+            type: string
+          required: false
+          name: error
+          in: query
+      responses:
+        "302":
+          description: Redirect to the validated return path with result query parameters
+  /api/auth/bangumi/status:
+    get:
+      tags:
+        - auth
+      summary: Current user Bangumi linking status
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Bangumi linking status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BangumiStatus"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/auth/bangumi/unbind:
+    post:
+      tags:
+        - auth
+      summary: Unbind the current user Bangumi account
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Bangumi account unbound
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/auth/bangumi/retry:
+    post:
+      tags:
+        - auth
+      summary: Retry failed Bangumi outbox events for the current active account
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Requeued event count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BangumiRetryResult"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Request conflicts with the current state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Bangumi OAuth is not configured
           content:
             application/json:
               schema:

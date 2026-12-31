@@ -1,8 +1,8 @@
 # Frontend API integration
 
 The `web/` app wires catalog list/detail/watch metadata, home and room anime
-reads, login/session, library status, playback sources, progress writes, and
-admin task/feed reads to the NestJS API. Demo data is opt-in with
+reads, login/session, Bangumi account linking, library status, playback sources,
+progress writes, and admin task/feed reads to the NestJS API. Demo data is opt-in with
 `VITE_DEMO_MODE=true` (`npm run dev:demo`); default dev and production builds
 never fall back to seed content, sample streams, or mock admin data. Playback
 progress stays local-first, merges the latest server progress from
@@ -397,6 +397,48 @@ Remaining:
   a job if the deployment's upstream latency stays high.
 - The review anime picker lists the first catalog page (48 items); add a
   paginated/full-library lookup for larger catalogs.
+
+## Bangumi account linking (Phase 3 feature)
+
+Status: the existing account menu integrates the Bangumi account-linking API
+without adding a page route; backend fake-client tests cover the contract, while
+real Bangumi OAuth credentials/authorization and worker delivery remain
+unverified.
+
+Implemented:
+
+- `web/src/api/bangumi.ts` calls `POST /api/auth/bangumi/start`,
+  `GET /api/auth/bangumi/status`, `POST /api/auth/bangumi/unbind`, and
+  `POST /api/auth/bangumi/retry` through `apiFetch`; generated types are
+  re-exported in `web/src/api/types.ts`.
+- `BangumiAccountSection` renders inside the authenticated account menu and
+  lazily fetches status when the menu opens (no polling; abort on close). It
+  hides the block when `enabled` is false, shows an inline status error with a
+  retry action, and uses full labels: `绑定 Bangumi 账号`,
+  `重新授权 Bangumi 账号`, `解绑 Bangumi 账号`, and `重试同步`.
+- Unlinked users see binding; `ACTIVE` users see username, last sync
+  (`未同步` when null), pending/failed counts, last error, retry (enabled only
+  when `failedCount > 0`), and unbind. `NEEDS_REAUTH` shows a warning,
+  reauthorize primary action, secondary unbind action, and no retry.
+- Binding/reauthorization calls `POST /start` with the current
+  `pathname + search + hash` as `returnTo`, validates that the returned URL is
+  HTTPS (or localhost HTTP), then navigates via `location.assign`. Unbind uses
+  an in-menu two-step confirmation that states unsynced events are deleted and
+  remote Bangumi data is not rolled back; retry toasts the `requeued` count and
+  refreshes status.
+- `BangumiCallbackNotice` runs at app level inside the router and toast provider:
+  it maps fixed callback query values (`bangumi=linked|reauth` and
+  `bangumi=error&bangumiError=state|session|disabled|denied|provider|conflict|exchange|save`)
+  to Chinese toasts, then removes only `bangumi`/`bangumiError` while preserving
+  other query parameters and hash via router replace.
+
+Limits:
+
+- Tokens and OAuth codes never enter frontend storage or URLs; the browser only
+  receives result query parameters.
+- Retry/reauthorization only reset DB state and best-effort enqueue the Phase 5
+  worker queue; no sync delivery runs in Phase 3, and real OAuth/browser flow
+  verification remains pending.
 
 ## Non-goals and limits
 

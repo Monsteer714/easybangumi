@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { CatalogAnimeSchema } from './schemas/catalog'
 import { DownloadTaskSchema } from './schemas/acquisitions-tasks'
 import { LibraryEntrySchema } from './schemas/library'
+import { BangumiStatusSchema } from './schemas/bangumi-auth'
 import { PlaybackReadySchema } from './schemas/playback'
 import { SystemStatusSchema } from './schemas/observability'
 import { buildOpenApiDocument } from './openapi'
@@ -128,6 +129,26 @@ describe('OpenAPI contract', () => {
     })
     expect(document.paths['/api/library']?.get?.security).toEqual([{ sessionCookie: [] }])
     expect(document.paths['/api/anime']?.get?.security).toEqual([])
+    expect(document.paths['/api/auth/bangumi/start']?.post?.security).toEqual([
+      { sessionCookie: [] },
+    ])
+    expect(document.paths['/api/auth/bangumi/callback']?.get?.security).toEqual([])
+    expect(document.paths['/api/auth/bangumi/status']?.get?.responses?.['200']).toBeDefined()
+    expect(document.paths['/api/auth/bangumi/retry']?.post?.responses?.['200']).toBeDefined()
+  })
+
+  it('parses the Bangumi status wire payload', () => {
+    const status = {
+      enabled: true,
+      linked: true,
+      bangumiUsername: 'alice',
+      lastSyncAt: '2026-12-01T00:00:00.000Z',
+      lastError: null,
+      pendingCount: 2,
+      failedCount: 1,
+      needsReauth: false,
+    }
+    expect(BangumiStatusSchema.parse(status)).toEqual(status)
   })
 
   it('parses representative wire payloads', () => {

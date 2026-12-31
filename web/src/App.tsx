@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AppShell } from './components/AppShell'
+import { BangumiCallbackNotice } from './components/BangumiCallbackNotice'
 import { AnimeRedirect, BrowseRedirect } from './components/LegacyRedirects'
 import { AuthProvider } from './context/AuthContext'
 import { CatalogProvider } from './context/CatalogContext'
@@ -34,6 +35,7 @@ export default function App() {
             <LibraryProvider>
               <ToastProvider>
                 <ScrollToTop />
+                <BangumiCallbackNotice />
                 <Routes>
                   <Route path="login" element={<LoginPage />} />
                   <Route path="/" element={<HomePage />} />

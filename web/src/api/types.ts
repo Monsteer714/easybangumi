@@ -25,6 +25,11 @@ export type ApiAuthConfig = Schemas['AuthConfig']
 export type ApiLoginInput = Schemas['LoginInput']
 export type ApiRegisterInput = Schemas['RegisterInput']
 
+export type ApiBangumiStartInput = Schemas['BangumiStartInput']
+export type ApiBangumiStartResult = Schemas['BangumiStartResult']
+export type ApiBangumiStatus = Schemas['BangumiStatus']
+export type ApiBangumiRetryResult = Schemas['BangumiRetryResult']
+
 export type ApiAnimeSummary = Schemas['CatalogAnime']
 export type ApiEpisodeMediaSummary = Schemas['CatalogEpisodeMedia']
 export type ApiEpisodeSummary = Schemas['CatalogEpisode']

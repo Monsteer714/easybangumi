@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BangumiClient } from '../bangumi/bangumi.client'
 import { parseBangumiOAuthConfig } from '../bangumi/bangumi.config'
 import { RedisBangumiRateLimiter, type BangumiRateLimiter } from '../bangumi/bangumi-rate-limiter'
+import { createBangumiOAuthConfig } from '../bangumi/bangumi.module'
 import { createBangumiClient, createBangumiRateLimiter } from './catalog.module'
 
 const noWaitLimiter: BangumiRateLimiter = {
@@ -20,6 +21,7 @@ describe('CatalogModule factories', () => {
 
     const client = createBangumiClient(limiter)
     expect(client).toBeInstanceOf(BangumiClient)
+    expect(typeof createBangumiOAuthConfig().enabled).toBe('boolean')
   })
 
   it('uses the configured API base URL when Bangumi OAuth is enabled', async () => {

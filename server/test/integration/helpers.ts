@@ -127,6 +127,7 @@ export function fakeJobs() {
     enqueueRssSync: vi.fn(
       async (_feedId?: string, _limit?: number): Promise<string> => 'rss-sync-test',
     ),
+    enqueueBangumiSync: vi.fn(async (_outboxId: number): Promise<void> => undefined),
     getRssSyncJob: vi.fn(async (_jobId: string): Promise<RssSyncJobInfo | null> => null),
     cancelTask: vi.fn(async (_taskId: string): Promise<void> => undefined),
     clearTaskCancellation: vi.fn(async (_taskId: string): Promise<void> => undefined),

@@ -7,8 +7,10 @@ import {
   JOB_NAMES,
   QUEUE_NAMES,
   RSS_SYNC_JOB_ID_PATTERN,
+  bangumiSyncJobId,
   rssSyncJobId,
   type AcquireJobData,
+  type BangumiSyncJobData,
   type JobsPort,
   type RssSyncJobData,
   type RssSyncJobInfo,
@@ -71,6 +73,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
   private readonly acquisition: Queue<AcquireJobData, void, 'acquire'>
   private readonly transcode: Queue<TranscodeJobData, void, 'transcode'>
   private readonly maintenance: Queue<RssSyncJobData, RssSyncSummary, 'rss-sync'>
+  private readonly bangumi: Queue<BangumiSyncJobData, void, 'bangumi-sync'>
 
   constructor() {
     this.connection = new IORedis(env.REDIS_URL, {
@@ -93,6 +96,9 @@ export class JobsService implements JobsPort, OnModuleDestroy {
         connection: this.connection,
       },
     )
+    this.bangumi = new Queue<BangumiSyncJobData, void, 'bangumi-sync'>(QUEUE_NAMES.bangumi, {
+      connection: this.connection,
+    })
   }
 
   get redis(): IORedis {
@@ -157,6 +163,20 @@ export class JobsService implements JobsPort, OnModuleDestroy {
       )
     } catch (error) {
       this.queueError('maintenance', error)
+    }
+  }
+
+  async enqueueBangumiSync(outboxId: number): Promise<void> {
+    const jobId = bangumiSyncJobId(outboxId)
+    try {
+      await this.addStableJob(
+        (id) => this.bangumi.getJob(id),
+        (id) =>
+          this.bangumi.add(JOB_NAMES.bangumiSync, { outboxId }, { ...JOB_OPTIONS, jobId: id }),
+        jobId,
+      )
+    } catch (error) {
+      this.queueError('bangumi', error)
     }
   }
 
@@ -267,6 +287,7 @@ export class JobsService implements JobsPort, OnModuleDestroy {
       this.acquisition.close(),
       this.transcode.close(),
       this.maintenance.close(),
+      this.bangumi.close(),
     ])
     await this.connection.quit().catch(() => undefined)
   }

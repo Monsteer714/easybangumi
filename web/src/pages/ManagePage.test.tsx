@@ -540,6 +540,173 @@ describe('ManagePage download task UI', () => {
   })
 })
 
+function makePageTasks(count: number, overrides: Partial<ApiDownloadTask> = {}): ApiDownloadTask[] {
+  return Array.from({ length: count }, (_, index) =>
+    task({
+      id: `page-${index + 1}`,
+      title: `Page Task ${index + 1}`,
+      ...overrides,
+    }),
+  )
+}
+
+describe('ManagePage task pagination', () => {
+  it('paginates tasks at 20 per page with numbered controls', async () => {
+    primeApi(makePageTasks(25))
+
+    renderPage()
+    await screen.findByText('Page Task 1')
+
+    expect(screen.getByText('Page Task 20')).toBeInTheDocument()
+    expect(screen.queryByText('Page Task 21')).not.toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: '下载任务分页' })
+    expect(within(nav).getByText('第 1 / 2 页 · 共 25 条')).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: /上一页/ })).toBeDisabled()
+
+    await userEvent.click(within(nav).getByRole('button', { name: '2' }))
+
+    expect(screen.getByText('Page Task 21')).toBeInTheDocument()
+    expect(screen.queryByText('Page Task 1')).not.toBeInTheDocument()
+    expect(within(nav).getByText('第 2 / 2 页 · 共 25 条')).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: /下一页/ })).toBeDisabled()
+
+    await userEvent.click(within(nav).getByRole('button', { name: /上一页/ }))
+
+    expect(screen.getByText('Page Task 1')).toBeInTheDocument()
+  })
+
+  it('keeps independent pages per tab and resets to page 1 on tab switch', async () => {
+    const pending = makePageTasks(21)
+    const ingested = Array.from({ length: 21 }, (_, index) =>
+      task({
+        id: `done-${index + 1}`,
+        title: `Done Task ${index + 1}`,
+        state: 'READY',
+        progress: 100,
+        downloadState: null,
+        downloadProgress: null,
+        downloadSpeedBps: null,
+        downloadEtaSec: null,
+        torrentState: null,
+      }),
+    )
+    primeApi([...pending, ...ingested])
+
+    renderPage()
+    await screen.findByText('Page Task 1')
+    let nav = screen.getByRole('navigation', { name: '下载任务分页' })
+    await userEvent.click(within(nav).getByRole('button', { name: '2' }))
+    expect(screen.getByText('Page Task 21')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /已入库/ }))
+
+    expect(await screen.findByText('Done Task 1')).toBeInTheDocument()
+    expect(screen.queryByText('Done Task 21')).not.toBeInTheDocument()
+    nav = screen.getByRole('navigation', { name: '下载任务分页' })
+    expect(within(nav).getByText('第 1 / 2 页 · 共 21 条')).toBeInTheDocument()
+
+    await userEvent.click(within(nav).getByRole('button', { name: '2' }))
+    expect(screen.getByText('Done Task 21')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /未完成/ }))
+
+    expect(screen.getByText('Page Task 1')).toBeInTheDocument()
+    nav = screen.getByRole('navigation', { name: '下载任务分页' })
+    expect(within(nav).getByText('第 1 / 2 页 · 共 21 条')).toBeInTheDocument()
+  })
+
+  it('keeps the current page on polling and clamps when total pages shrink', async () => {
+    const items = makePageTasks(45)
+    primeApi(items)
+    const pollHandlers: Array<() => void> = []
+    const intervalSpy = vi
+      .spyOn(window, 'setInterval')
+      .mockImplementation((handler: TimerHandler, timeout?: number) => {
+        if (timeout === 10_000 && typeof handler === 'function') {
+          pollHandlers.push(handler as () => void)
+        }
+        return 999_999 as unknown as ReturnType<typeof window.setInterval>
+      })
+    try {
+      renderPage()
+      await screen.findByText('Page Task 1')
+      const nav = screen.getByRole('navigation', { name: '下载任务分页' })
+      await userEvent.click(within(nav).getByRole('button', { name: '3' }))
+      expect(screen.getByText('Page Task 41')).toBeInTheDocument()
+
+      api.listTasks.mockResolvedValue(taskList(items))
+      await act(async () => {
+        pollHandlers[0]?.()
+      })
+      await waitFor(() => expect(screen.getByText('Page Task 41')).toBeInTheDocument())
+      expect(screen.queryByText('Page Task 1')).not.toBeInTheDocument()
+
+      api.listTasks.mockResolvedValue(taskList(items.slice(0, 25)))
+      await act(async () => {
+        pollHandlers[0]?.()
+      })
+
+      await waitFor(() => expect(screen.getByText('Page Task 21')).toBeInTheDocument())
+      expect(screen.queryByText('Page Task 1')).not.toBeInTheDocument()
+      const clampedNav = screen.getByRole('navigation', { name: '下载任务分页' })
+      expect(within(clampedNav).getByText('第 2 / 2 页 · 共 25 条')).toBeInTheDocument()
+    } finally {
+      intervalSpy.mockRestore()
+    }
+  })
+
+  it('scopes batch selection and select-all to the current page', async () => {
+    primeApi(makePageTasks(25))
+
+    renderPage()
+    await screen.findByText('Page Task 1')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    expect(screen.getByText('已选 0 / 共 20')).toBeInTheDocument()
+    const selectAll = screen.getByRole('checkbox', { name: '全选当前页' })
+    await userEvent.click(selectAll)
+    expect(screen.getByText('已选 20 / 共 20')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批量删除 20 个任务' })).toBeInTheDocument()
+
+    const nav = screen.getByRole('navigation', { name: '下载任务分页' })
+    await userEvent.click(within(nav).getByRole('button', { name: '2' }))
+
+    expect(screen.getByText('Page Task 21')).toBeInTheDocument()
+    expect(screen.getByText('已选 0 / 共 5')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '全选当前页' })).not.toBeChecked()
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
+    expect(screen.getByText('已选 5 / 共 5')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批量删除 5 个任务' })).toBeInTheDocument()
+
+    await userEvent.click(within(nav).getByRole('button', { name: '1' }))
+    expect(screen.getByText('Page Task 1')).toBeInTheDocument()
+    expect(screen.getByText('已选 0 / 共 20')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '全选当前页' })).not.toBeChecked()
+  })
+
+  it('submits only current-page task ids for batch actions with more than 20 tasks', async () => {
+    const items = makePageTasks(25)
+    primeApi(items)
+    api.batchTaskAction.mockImplementation(async ({ action, ids }: ApiBatchTasksInput) =>
+      batchResult(action, ids),
+    )
+
+    renderPage()
+    await screen.findByText('Page Task 1')
+    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
+    await userEvent.click(screen.getByRole('button', { name: '批量删除 20 个任务' }))
+    const dialog = await screen.findByRole('dialog', { name: '删除选中的下载任务' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '删除任务' }))
+
+    await waitFor(() => expect(api.batchTaskAction).toHaveBeenCalledTimes(1))
+    const payload = api.batchTaskAction.mock.calls[0][0] as ApiBatchTasksInput
+    expect(payload).toEqual({
+      action: 'delete',
+      ids: items.slice(0, 20).map((item) => item.id),
+    })
+  })
+})
+
 describe('ManagePage batch task actions', () => {
   it('enters and exits batch selection mode with per-row checkboxes', async () => {
     primeApi([
@@ -574,7 +741,7 @@ describe('ManagePage batch task actions', () => {
     await screen.findByText('Select Task A')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
 
-    const selectAll = screen.getByRole('checkbox', { name: '全选当前视图' })
+    const selectAll = screen.getByRole('checkbox', { name: '全选当前页' })
     expect(selectAll).not.toBeChecked()
 
     await userEvent.click(selectAll)
@@ -669,7 +836,7 @@ describe('ManagePage batch task actions', () => {
     renderPage()
     await screen.findByText('Running Torrent')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
 
     expect(screen.getByRole('button', { name: '批量暂停 1 个任务' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '批量继续 1 个任务' })).toBeEnabled()
@@ -677,7 +844,7 @@ describe('ManagePage batch task actions', () => {
     expect(screen.getByRole('button', { name: '批量重试 1 个任务' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '批量删除 4 个任务' })).toBeEnabled()
 
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
     await userEvent.click(screen.getByRole('checkbox', { name: '选择任务：Failed Task' }))
 
     expect(screen.queryByRole('button', { name: /批量暂停/ })).not.toBeInTheDocument()
@@ -696,7 +863,7 @@ describe('ManagePage batch task actions', () => {
     renderPage()
     await screen.findByText('Delete Task 0')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
     await userEvent.click(screen.getByRole('button', { name: '批量删除 6 个任务' }))
 
     const dialog = await screen.findByRole('dialog', {
@@ -738,38 +905,6 @@ describe('ManagePage batch task actions', () => {
     expect(await screen.findByText('暂无未完成任务')).toBeInTheDocument()
     expect(screen.getByText('已选 0 / 共 0')).toBeInTheDocument()
     expect(contexts.toast).toHaveBeenCalledWith('已删除 6 个任务')
-  })
-
-  it('chunks more than 100 ids into sequential batch requests', async () => {
-    const bulkTasks = Array.from({ length: 101 }, (_, index) =>
-      task({ id: `bulk-${index}`, title: `Bulk Task ${index}` }),
-    )
-    primeApi(bulkTasks)
-    const chunkSizes: number[] = []
-    api.batchTaskAction.mockImplementation(async ({ action, ids }: ApiBatchTasksInput) => {
-      chunkSizes.push(ids.length)
-      return batchResult(action, ids)
-    })
-
-    renderPage()
-    await screen.findByText('Bulk Task 0')
-    await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
-    await userEvent.click(screen.getByRole('button', { name: '批量删除 101 个任务' }))
-    const dialog = await screen.findByRole('dialog', {
-      name: '删除选中的下载任务',
-    })
-    await userEvent.click(within(dialog).getByRole('button', { name: '删除任务' }))
-
-    await waitFor(() => expect(api.batchTaskAction).toHaveBeenCalledTimes(2))
-
-    const firstCall = api.batchTaskAction.mock.calls[0][0] as ApiBatchTasksInput
-    const secondCall = api.batchTaskAction.mock.calls[1][0] as ApiBatchTasksInput
-    expect(firstCall.ids).toHaveLength(100)
-    expect(secondCall.ids).toHaveLength(1)
-    expect(firstCall.ids[0]).toBe('bulk-0')
-    expect(secondCall.ids[0]).toBe('bulk-100')
-    expect(chunkSizes).toEqual([100, 1])
   })
 
   it('shows partial failures in a result modal and keeps failed rows selected', async () => {
@@ -814,7 +949,7 @@ describe('ManagePage batch task actions', () => {
     renderPage()
     await screen.findByText('Retry OK Task')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
     await userEvent.click(screen.getByRole('button', { name: '批量重试 2 个任务' }))
 
     const dialog = await screen.findByRole('dialog', { name: '部分任务未完成' })
@@ -850,7 +985,7 @@ describe('ManagePage batch task actions', () => {
     renderPage()
     await screen.findByText('Polling Task A')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
     expect(screen.getByText('已选 2 / 共 2')).toBeInTheDocument()
 
     api.listTasks.mockResolvedValue(taskList([tasks[0]]))
@@ -885,12 +1020,12 @@ describe('ManagePage batch task actions', () => {
     renderPage()
     await screen.findByText('Busy Pause Task')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
     await userEvent.click(screen.getByRole('button', { name: '批量暂停 1 个任务' }))
 
     expect(await screen.findByText('处理中 0 / 1')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: '选择任务：Busy Pause Task' })).toBeDisabled()
-    expect(screen.getByRole('checkbox', { name: '全选当前视图' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '全选当前页' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '批量暂停 1 个任务' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '暂停任务' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '批量选择' })).toBeDisabled()
@@ -923,7 +1058,7 @@ describe('ManagePage batch task actions', () => {
     renderPage()
     await screen.findByText('Error Pause Task')
     await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
     await userEvent.click(screen.getByRole('button', { name: '批量暂停 1 个任务' }))
 
     await waitFor(() =>
@@ -952,7 +1087,7 @@ describe('ManagePage demo batch actions', () => {
       await userEvent.click(screen.getByRole('button', { name: '批量选择' }))
 
       expect(screen.getByText('演示模式：批量操作仅修改本地任务')).toBeInTheDocument()
-      await userEvent.click(screen.getByRole('checkbox', { name: '全选当前视图' }))
+      await userEvent.click(screen.getByRole('checkbox', { name: '全选当前页' }))
       expect(screen.getByText('已选 2 / 共 2')).toBeInTheDocument()
 
       await userEvent.click(screen.getByRole('button', { name: '批量删除 2 个任务' }))

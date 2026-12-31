@@ -308,14 +308,20 @@ Implemented:
   `NEEDS_REVIEW`, stays in the unfinished view. A segmented control shows both
   counts and defaults to the unfinished view so completed rows do not crowd the
   active queue.
+- Each task view is paginated on the frontend at 20 tasks per page over the
+  loaded window (refresh still reads at most 20 × 100 tasks). Page state is
+  component state, not URL state; switching tabs resets the page to 1; the
+  numbered controls match `/index` and hide when there is at most one page.
+  Polling keeps the current page and clamps to the last valid page when the
+  loaded view shrinks.
 - `/manage` also has an opt-in batch selection mode. Selection is scoped to the
-  current view: switching views clears it, and each poll prunes tasks that were
-  deleted, completed, or moved out of view. The toolbar exposes only applicable
-  actions from `pause` / `resume` / `start` / `retry` / `delete`; only delete
-  asks for confirmation. Selections above 100 are sent as sequential 100-id
-  chunks to `POST /api/admin/tasks/batch`; partial failures stay selected and
-  are listed in a result modal. The API returns HTTP 200 with per-task results,
-  not a single all-or-nothing status. See
+  current page: switching pages or views clears it, and each poll prunes tasks
+  that left the current page. The toolbar exposes only applicable actions from
+  `pause` / `resume` / `start` / `retry` / `delete`; only delete asks for
+  confirmation. `全选当前页` selects only the current page; a single request
+  (at most 20 ids) goes to `POST /api/admin/tasks/batch`; partial failures stay
+  selected and are listed in a result modal. The API returns HTTP 200 with
+  per-task results, not a single all-or-nothing status. See
   [architecture/task-batch-actions.md](./architecture/task-batch-actions.md).
 - `/manage` also polls `GET /api/admin/system/status` for worker heartbeat,
   queue counts, database/Redis latency, timed-out tasks, and downloads with no

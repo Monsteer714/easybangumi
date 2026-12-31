@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import { Footer } from '../components/Footer'
 import { Modal } from '../components/Modal'
+import { Pagination } from '../components/Pagination'
 import { ApiError } from '../api/client'
 import {
   batchTaskAction,
@@ -150,7 +151,7 @@ const TASK_CONTROL_OVERRIDE_MS = 30_000
 
 type TaskControlAction = 'pause' | 'resume' | 'start' | 'retry'
 
-const TASK_BATCH_CHUNK_SIZE = 100
+const TASK_PAGE_SIZE = 20
 
 const BATCH_ACTION_ORDER: ApiBatchTaskAction[] = ['pause', 'resume', 'start', 'retry', 'delete']
 
@@ -484,6 +485,7 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
   const [deleteTarget, setDeleteTarget] = useState<FeedView | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [taskQueueView, setTaskQueueView] = useState<TaskQueueView>('pending')
+  const [taskPage, setTaskPage] = useState(1)
   const [taskDeleteTarget, setTaskDeleteTarget] = useState<DownloadTask | null>(null)
   const [taskDeleteBusy, setTaskDeleteBusy] = useState(false)
   const [taskControlBusy, setTaskControlBusy] = useState<Record<string, boolean>>({})
@@ -677,6 +679,19 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
   const pendingTasks = tasks.filter((task) => !isIngestedTask(task))
   const ingestedTasks = tasks.filter(isIngestedTask)
   const visibleTasks = taskQueueView === 'ingested' ? ingestedTasks : pendingTasks
+  const taskTotalPages = Math.ceil(visibleTasks.length / TASK_PAGE_SIZE)
+  const currentTaskPage = taskTotalPages === 0 ? 1 : Math.min(taskPage, taskTotalPages)
+  const pagedTasks = visibleTasks.slice(
+    (currentTaskPage - 1) * TASK_PAGE_SIZE,
+    currentTaskPage * TASK_PAGE_SIZE,
+  )
+
+  if (taskTotalPages === 0) {
+    if (taskPage !== 1) setTaskPage(1)
+  } else if (taskPage > taskTotalPages) {
+    setTaskPage(taskTotalPages)
+  }
+
   const taskEmpty =
     source === 'loading'
       ? { title: '正在读取任务', detail: '正在从 API 获取下载队列。' }
@@ -685,8 +700,8 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
         : taskQueueView === 'ingested'
           ? { title: '暂无已入库任务', detail: '转码完成并入库后会出现在这里。' }
           : { title: '暂无未完成任务', detail: '所有任务都已完成入库。' }
-  const visibleTaskIds = visibleTasks.map((task) => task.id)
-  const visibleTaskIdsKey = visibleTaskIds.join('\n')
+  const visibleTaskIds = pagedTasks.map((task) => task.id)
+  const visibleTaskIdsKey = `${taskQueueView}\n${currentTaskPage}\n${visibleTaskIds.join('\n')}`
   const visibleIdSet = new Set(visibleTaskIds)
   if (selectedTaskIdsState.source !== source) {
     setSelectedTaskIdsState({ source, visibleKey: visibleTaskIdsKey, ids: new Set<string>() })
@@ -715,9 +730,9 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
   const setBatchDeleteOpen = (open: boolean) => {
     setBatchDeleteState({ source, open })
   }
-  const selectedVisibleTasks = visibleTasks.filter((task) => selectedTaskIds.has(task.id))
+  const selectedVisibleTasks = pagedTasks.filter((task) => selectedTaskIds.has(task.id))
   const selectedCount = selectedVisibleTasks.length
-  const allVisibleSelected = visibleTasks.length > 0 && selectedCount === visibleTasks.length
+  const allVisibleSelected = pagedTasks.length > 0 && selectedCount === pagedTasks.length
   const someVisibleSelected = selectedCount > 0 && !allVisibleSelected
   const batchActionOptions = BATCH_ACTION_ORDER.map((action) => ({
     action,
@@ -1249,6 +1264,17 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
   const changeTaskQueueView = (view: TaskQueueView) => {
     if (view === taskQueueView) return
     setTaskQueueView(view)
+    setTaskPage(1)
+    setSelectedTaskIds(new Set())
+    setBatchDeleteOpen(false)
+  }
+
+  const changeTaskPage = (nextPage: number) => {
+    if (batchBusyRef.current) return
+    const pageCount = Math.max(1, taskTotalPages)
+    const safePage = Math.min(pageCount, Math.max(1, nextPage))
+    if (safePage === currentTaskPage) return
+    setTaskPage(safePage)
     setSelectedTaskIds(new Set())
     setBatchDeleteOpen(false)
   }
@@ -1319,7 +1345,7 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
     const ids = Array.from(new Set(rawIds))
     if (ids.length === 0) return
     const requestedIdSet = new Set(ids)
-    const titles = new Map(visibleTasks.map((task) => [task.id, task.title] as const))
+    const titles = new Map(pagedTasks.map((task) => [task.id, task.title] as const))
 
     batchBusyRef.current = true
     setBatchFailureReport(null)
@@ -1353,33 +1379,22 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
     let requestFailed = false
 
     try {
-      for (let offset = 0; offset < ids.length; offset += TASK_BATCH_CHUNK_SIZE) {
-        const chunk = ids.slice(offset, offset + TASK_BATCH_CHUNK_SIZE)
-        const result: ApiBatchTaskResultSet = await batchTaskAction({
-          action,
-          ids: chunk,
-        })
-        if (!mountedRef.current) return
-        const succeededInChunk = new Set<string>()
-        for (const item of result.results) {
-          if (item.ok) {
-            succeededIds.add(item.id)
-            succeededInChunk.add(item.id)
-          } else {
-            failures.push({
-              id: item.id,
-              title: titles.get(item.id) ?? item.id,
-              code: item.code ?? null,
-              message: batchFailureMessage(item),
-            })
-          }
+      const result: ApiBatchTaskResultSet = await batchTaskAction({ action, ids })
+      if (!mountedRef.current) return
+      for (const item of result.results) {
+        if (item.ok) {
+          succeededIds.add(item.id)
+        } else {
+          failures.push({
+            id: item.id,
+            title: titles.get(item.id) ?? item.id,
+            code: item.code ?? null,
+            message: batchFailureMessage(item),
+          })
         }
-        applyBatchSuccesses(action, succeededInChunk)
-        setBatchProgress({
-          done: Math.min(offset + chunk.length, ids.length),
-          total: ids.length,
-        })
       }
+      applyBatchSuccesses(action, succeededIds)
+      setBatchProgress({ done: ids.length, total: ids.length })
     } catch (error) {
       requestFailed = true
       if (mountedRef.current) {
@@ -1908,12 +1923,12 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
                   type="checkbox"
                   checked={allVisibleSelected}
                   onChange={toggleSelectAllVisible}
-                  disabled={batchBusy || visibleTasks.length === 0}
+                  disabled={batchBusy || pagedTasks.length === 0}
                 />
-                全选当前视图
+                全选当前页
               </label>
               <span className="batch-bar__count" aria-live="polite">
-                已选 {selectedCount} / 共 {visibleTasks.length}
+                已选 {selectedCount} / 共 {pagedTasks.length}
               </span>
               {source !== 'api' && DEMO_MODE && (
                 <span className="batch-bar__demo">演示模式：批量操作仅修改本地任务</span>
@@ -1951,7 +1966,7 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
           </div>
         )}
         <div className="task-list">
-          {visibleTasks.map((task) => {
+          {pagedTasks.map((task) => {
             const anime = task.animeSlug
               ? items.find((item) => item.slug === task.animeSlug)
               : undefined
@@ -2123,6 +2138,15 @@ function ManagePageContent({ isAdmin }: { isAdmin: boolean }) {
             </div>
           )}
         </div>
+        <Pagination
+          page={currentTaskPage}
+          totalPages={taskTotalPages}
+          ariaLabel="下载任务分页"
+          info={`第 ${currentTaskPage} / ${Math.max(1, taskTotalPages)} 页 · 共 ${visibleTasks.length} 条`}
+          className="task-pagination"
+          disabled={batchBusy}
+          onPageChange={changeTaskPage}
+        />
       </section>
 
       <div className="manage-bottom">

@@ -10,6 +10,7 @@ import {
 import { env } from '../common/env'
 import { parseHttpSource, parseMagnet } from './magnet'
 import { fetchPublicHttpBuffer } from './rss.service'
+import { extractTorrentInfohash } from './torrent-infohash'
 
 const HASH_PATTERN = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i
 const LOGIN_TTL_MS = 25 * 60_000
@@ -72,6 +73,40 @@ export interface ListTorrentsFilter {
   hashes?: string[]
 }
 
+export type PreparedTorrentSource =
+  | { kind: 'magnet'; url: string; infohash: string }
+  | {
+      kind: 'file'
+      buffer: Buffer
+      name: string
+      infohash: string | null
+      infohashError?: string
+    }
+
+export interface AddTorrentResult {
+  infohash: string | null
+}
+
+export class QbittorrentRequestError extends BadGatewayException {
+  constructor(
+    message: string,
+    readonly responseStatus: number,
+  ) {
+    super(message)
+  }
+}
+
+export class DuplicateTorrentError extends BadGatewayException {
+  readonly qbStatus = 409
+
+  constructor(
+    readonly infohash: string,
+    message = `qBittorrent reports duplicate torrent (409 Conflict) for infohash ${infohash}`,
+  ) {
+    super(message)
+  }
+}
+
 @Injectable()
 export class QbittorrentService {
   private readonly baseUrl: string
@@ -104,14 +139,22 @@ export class QbittorrentService {
     savePath?: string,
     category?: string,
     tags?: string,
-  ): Promise<void> {
+  ): Promise<AddTorrentResult> {
+    const prepared = await this.prepareTorrentSource(source)
+    return this.addPreparedTorrent(prepared, savePath, category, tags)
+  }
+
+  /**
+   * Resolves a magnet or fetches an HTTP .torrent once, exposing its v1
+   * infohash to callers before they decide whether to submit it to qB.
+   */
+  async prepareTorrentSource(source: string): Promise<PreparedTorrentSource> {
     this.ensureEnabled()
 
     const value = source.trim()
     const magnet = parseMagnet(value)
     if (magnet) {
-      await this.addTorrentUrl(value, savePath, category, tags)
-      return
+      return { kind: 'magnet', url: value, infohash: magnet.infohash }
     }
 
     const httpSource = parseHttpSource(value)
@@ -125,7 +168,48 @@ export class QbittorrentService {
     // reach the feed's origin. This keeps the downloader isolated from RSS
     // sites and lets the API/worker use the configured HTTP proxy.
     const file = await this.fetchTorrentFile(httpSource)
-    await this.addTorrentFile(file.buffer, file.name, savePath, category, tags)
+    try {
+      return {
+        kind: 'file',
+        buffer: file.buffer,
+        name: file.name,
+        infohash: extractTorrentInfohash(file.buffer),
+      }
+    } catch (error) {
+      return {
+        kind: 'file',
+        buffer: file.buffer,
+        name: file.name,
+        infohash: null,
+        infohashError: error instanceof Error ? error.message : String(error),
+      }
+    }
+  }
+
+  async addPreparedTorrent(
+    prepared: PreparedTorrentSource,
+    savePath?: string,
+    category?: string,
+    tags?: string,
+  ): Promise<AddTorrentResult> {
+    this.ensureEnabled()
+    try {
+      if (prepared.kind === 'magnet') {
+        await this.addTorrentUrl(prepared.url, savePath, category, tags)
+      } else {
+        await this.addTorrentFile(prepared.buffer, prepared.name, savePath, category, tags)
+      }
+    } catch (error) {
+      if (
+        prepared.infohash &&
+        error instanceof QbittorrentRequestError &&
+        error.responseStatus === 409
+      ) {
+        throw new DuplicateTorrentError(prepared.infohash)
+      }
+      throw error
+    }
+    return { infohash: prepared.infohash }
   }
 
   private async addTorrentUrl(
@@ -440,8 +524,9 @@ export class QbittorrentService {
 
     if (!response.ok && !tolerateStatus.includes(response.status)) {
       const detail = (await response.text().catch(() => '')).trim().slice(0, 200)
-      throw new BadGatewayException(
+      throw new QbittorrentRequestError(
         `qBittorrent request failed with status ${response.status}${detail ? `: ${detail}` : ''}`,
+        response.status,
       )
     }
 

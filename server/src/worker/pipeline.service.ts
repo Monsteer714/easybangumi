@@ -4,11 +4,13 @@ import { Injectable, Logger } from '@nestjs/common'
 import { TaskState, type DownloadTask } from '@prisma/client'
 import { QbSnapshotService } from '../acquisitions/qb-snapshot.service'
 import {
+  DuplicateTorrentError,
   QbittorrentService,
   isTorrentStoppedState,
   type QbittorrentFile,
   type QbittorrentTorrent,
 } from '../acquisitions/qbittorrent.client'
+import { duplicateBoundErrorMessage } from '../acquisitions/duplicate-torrent'
 import { IdentifyService } from '../acquisitions/identify.service'
 import { matchReleaseWithFallback } from '../acquisitions/release/match'
 import { parseRelease } from '../acquisitions/release/parser'
@@ -162,6 +164,15 @@ function truncate(value: string, max = 1_000): string {
   return value.length > max ? `${value.slice(0, max)}…` : value
 }
 
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  )
+}
+
 function errorMessage(error: unknown): string {
   return truncate(error instanceof Error ? error.message : String(error))
 }
@@ -217,34 +228,159 @@ export class PipelineService {
     if (claimed.count === 0) return
 
     try {
-      // A retry/reconciliation may run after the torrent was already added.
-      // qBittorrent rejects a duplicate add with "Fails.", so look it up first
-      // and treat a duplicate rejection as success only when the torrent is
-      // now present.
-      const existing = await this.findExistingTorrent(task.id, task.infohash)
-      if (!existing) {
-        try {
-          await this.qbittorrent.addTorrent(source, undefined, undefined, taskTorrentTag(task.id))
-        } catch (error) {
-          const afterAdd = await this.findExistingTorrent(task.id, task.infohash)
-          if (!afterAdd) throw error
+      let infohash = task.infohash?.toLowerCase() ?? null
+      const existingBeforePrepare = await this.findExistingTorrent(task.id, task.infohash)
+
+      if (!existingBeforePrepare) {
+        const prepared = await this.qbittorrent.prepareTorrentSource(source)
+        if (prepared.kind === 'file' && prepared.infohashError) {
+          this.logger.warn(
+            `Could not compute infohash for task ${task.id}; falling back to qBittorrent tag lookup: ${prepared.infohashError}`,
+          )
+        }
+
+        const computedInfohash = prepared.infohash?.toLowerCase() ?? null
+        if (infohash && computedInfohash && infohash !== computedInfohash) {
+          const message = `Torrent source infohash changed from ${infohash} to ${computedInfohash}`
+          this.logger.warn(`Failing task ${task.id}: ${message}`)
+          await this.failTask(task.id, message)
+          return
+        }
+
+        if (computedInfohash) {
+          const duplicate = await this.prisma.downloadTask.findUnique({
+            where: { infohash: computedInfohash },
+          })
+          if (duplicate && duplicate.id !== task.id) {
+            await this.resolveDuplicateAcquire(task, duplicate, computedInfohash)
+            return
+          }
+
+          if (infohash !== computedInfohash) {
+            try {
+              await this.prisma.downloadTask.update({
+                where: { id: task.id },
+                data: { infohash: computedInfohash },
+              })
+            } catch (error) {
+              if (!isUniqueConstraintError(error)) throw error
+              const raced = await this.prisma.downloadTask.findUnique({
+                where: { infohash: computedInfohash },
+              })
+              if (raced && raced.id !== task.id) {
+                await this.resolveDuplicateAcquire(task, raced, computedInfohash)
+                return
+              }
+              throw error
+            }
+            infohash = computedInfohash
+          }
+        }
+
+        // A retry/reconciliation may run after the torrent was already added.
+        // qBittorrent rejects a duplicate add with 409 Conflict, so look it up
+        // first and treat a duplicate rejection as success only when the
+        // torrent is now present or identifiable by the computed infohash.
+        const existing = await this.findExistingTorrent(task.id, infohash)
+        if (!existing) {
+          try {
+            await this.qbittorrent.addPreparedTorrent(
+              prepared,
+              undefined,
+              undefined,
+              taskTorrentTag(task.id),
+            )
+          } catch (error) {
+            if (error instanceof DuplicateTorrentError && error.infohash) {
+              const afterAdd = await this.findExistingTorrent(task.id, error.infohash.toLowerCase())
+              if (!afterAdd) throw error
+            } else {
+              const afterAdd = await this.findExistingTorrent(task.id, infohash)
+              if (!afterAdd) throw error
+            }
+          }
         }
       }
 
       if (await this.jobs.isTaskCancelled(task.id)) {
-        const owned = await this.findExistingTorrent(task.id, task.infohash)
+        const owned = await this.findExistingTorrent(task.id, infohash)
         if (owned) await this.qbittorrent.deleteTorrent(owned.hash, false)
         return
       }
 
       // The add phase only registers the torrent and returns. The monitor
       // loop owns progress, completion, stalls, and transcode hand-off.
-      const torrent = await this.waitForTorrentRegistration(task.id, task.infohash)
+      const torrent = await this.waitForTorrentRegistration(task.id, infohash)
       if (torrent) await this.markTorrentDownloading(task.id, torrent)
     } catch (error) {
       await this.failTask(task.id, errorMessage(error))
       throw error
     }
+  }
+
+  private async resolveDuplicateAcquire(
+    task: DownloadTask,
+    existing: DownloadTask,
+    infohash: string,
+  ): Promise<void> {
+    const bindingConflict = Boolean(
+      (existing.animeId && task.animeId && existing.animeId !== task.animeId) ||
+      (existing.episodeId && task.episodeId && existing.episodeId !== task.episodeId),
+    )
+    if (bindingConflict) {
+      const message = duplicateBoundErrorMessage(existing.id, existing.title)
+      this.logger.warn(
+        `Duplicate torrent ${infohash} for task ${task.id} conflicts with existing binding on task ${existing.id} (state=${existing.state})`,
+      )
+      await this.discardDuplicateTask(task, 'NEEDS_REVIEW', message)
+      return
+    }
+
+    if (existing.state === TaskState.FAILED || existing.state === TaskState.QUEUED) {
+      if (task.animeId && task.episodeId && (!existing.animeId || !existing.episodeId)) {
+        await this.prisma.downloadTask.update({
+          where: { id: existing.id },
+          data: {
+            animeId: existing.animeId ?? task.animeId,
+            episodeId: existing.episodeId ?? task.episodeId,
+            matchedEpisode: task.matchedEpisode,
+            matchConfidence: 1,
+            matchSource: 'RSS_BOUND',
+            needsReview: false,
+            error: null,
+          },
+        })
+      }
+      try {
+        await this.jobs.clearTaskCancellation(existing.id)
+        await this.jobs.enqueueAcquire(existing.id)
+      } catch (error) {
+        this.logger.warn(
+          `Could not requeue existing task ${existing.id} while deduplicating task ${task.id}: ${errorMessage(error)}`,
+        )
+      }
+    }
+
+    const message = `Duplicate of existing download task ${existing.id} (${truncate(existing.title, 160)})`
+    this.logger.log(
+      `Duplicate torrent ${infohash}: discarding task ${task.id} in favor of existing task ${existing.id} (state=${existing.state})`,
+    )
+    await this.discardDuplicateTask(task, 'IGNORED', message)
+  }
+
+  private async discardDuplicateTask(
+    task: DownloadTask,
+    rssState: 'IGNORED' | 'NEEDS_REVIEW',
+    message: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rssItem.updateMany({
+        where: { taskId: task.id },
+        data: { state: rssState, taskId: null, error: truncate(message, 500) },
+      })
+      await tx.downloadTask.delete({ where: { id: task.id } })
+    })
+    await this.jobs.cancelTask(task.id)
   }
 
   /**

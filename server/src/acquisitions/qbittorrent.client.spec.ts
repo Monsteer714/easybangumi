@@ -14,7 +14,11 @@ vi.mock('./rss.service', () => ({
 }))
 
 import { BadGatewayException } from '@nestjs/common'
-import { isTorrentStoppedState, QbittorrentService } from './qbittorrent.client'
+import {
+  DuplicateTorrentError,
+  QbittorrentService,
+  isTorrentStoppedState,
+} from './qbittorrent.client'
 import { fetchPublicHttpBuffer } from './rss.service'
 
 const fetchPublicHttpBufferMock = vi.mocked(fetchPublicHttpBuffer)
@@ -60,15 +64,24 @@ describe('QbittorrentService login', () => {
   })
 })
 
+function v1TorrentFile(): Buffer {
+  const info = Buffer.concat([
+    Buffer.from('d6:lengthi123e4:name8:test.mp46:pieces20:'),
+    Buffer.from('01234567890123456789'),
+    Buffer.from('12:piece lengthi16384ee'),
+  ])
+  return Buffer.concat([Buffer.from('d4:info'), info, Buffer.from('e')])
+}
+
 describe('QbittorrentService torrent sources', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it('fetches an HTTP torrent in the backend and uploads it as a file', async () => {
+  it('fetches an HTTP torrent once, returns its infohash, and uploads it as a file', async () => {
     fetchPublicHttpBufferMock.mockResolvedValue({
       url: 'https://mikanani.me/Download/test.torrent',
-      buffer: Buffer.from('d4:infod4:name4:teste'),
+      buffer: v1TorrentFile(),
       contentType: 'application/x-bittorrent',
     })
     const fetchMock = vi
@@ -82,17 +95,19 @@ describe('QbittorrentService torrent sources', () => {
       )
     vi.stubGlobal('fetch', fetchMock)
 
-    await new QbittorrentService().addTorrent(
+    const result = await new QbittorrentService().addTorrent(
       'https://mikanani.me/Download/test.torrent',
       '/downloads',
       undefined,
       'easybangumi:task-1',
     )
 
+    expect(result).toEqual({ infohash: '7161be9b4746b973cc894f0322eb6abce6e9e831' })
     expect(fetchPublicHttpBufferMock).toHaveBeenCalledWith(
       'https://mikanani.me/Download/test.torrent',
       expect.objectContaining({ label: 'Torrent URL' }),
     )
+    expect(fetchPublicHttpBufferMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://qb.local:8080/api/v2/auth/login')
     const addCall = fetchMock.mock.calls[1]
@@ -103,6 +118,76 @@ describe('QbittorrentService torrent sources', () => {
     expect(form.get('savepath')).toBe('/downloads')
     expect(form.get('tags')).toBe('easybangumi:task-1')
     expect(form.get('torrents')).toBeInstanceOf(Blob)
+  })
+
+  it('prepares an HTTP torrent without uploading it so callers can dedupe first', async () => {
+    fetchPublicHttpBufferMock.mockResolvedValue({
+      url: 'https://mikanani.me/Download/test.torrent',
+      buffer: v1TorrentFile(),
+      contentType: 'application/x-bittorrent',
+    })
+    vi.stubGlobal('fetch', vi.fn())
+
+    const prepared = await new QbittorrentService().prepareTorrentSource(
+      'https://mikanani.me/Download/test.torrent',
+    )
+
+    expect(prepared).toMatchObject({
+      kind: 'file',
+      name: 'test.torrent',
+      infohash: '7161be9b4746b973cc894f0322eb6abce6e9e831',
+    })
+    expect(fetchPublicHttpBufferMock).toHaveBeenCalledTimes(1)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('returns a magnet infohash and maps qB 409 to DuplicateTorrentError', async () => {
+    const hash = '0123456789abcdef0123456789abcdef01234567'
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('Conflict', { status: 409 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const service = new QbittorrentService()
+    const prepared = await service.prepareTorrentSource(`magnet:?xt=urn:btih:${hash}`)
+    expect(prepared).toEqual({
+      kind: 'magnet',
+      url: `magnet:?xt=urn:btih:${hash}`,
+      infohash: hash,
+    })
+    let caught: unknown
+    try {
+      await service.addPreparedTorrent(prepared, undefined, undefined, 'easybangumi:task-1')
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(DuplicateTorrentError)
+    expect(caught).toMatchObject({ infohash: hash, qbStatus: 409 })
+  })
+
+  it('keeps generic 409 behavior when an HTTP torrent infohash cannot be parsed', async () => {
+    fetchPublicHttpBufferMock.mockResolvedValue({
+      url: 'https://mikanani.me/Download/test.torrent',
+      buffer: Buffer.from('d4:infod12:meta versioni2e4:name4:testee'),
+      contentType: 'application/x-bittorrent',
+    })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(loginResponse(204))
+      .mockResolvedValueOnce(new Response('Conflict', { status: 409 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const service = new QbittorrentService()
+    const prepared = await service.prepareTorrentSource('https://mikanani.me/Download/test.torrent')
+    expect(prepared).toMatchObject({
+      kind: 'file',
+      infohash: null,
+      infohashError: expect.stringContaining('missing v1 pieces metadata'),
+    })
+    await expect(
+      service.addPreparedTorrent(prepared, undefined, undefined, 'easybangumi:task-1'),
+    ).rejects.toBeInstanceOf(BadGatewayException)
   })
 
   it('treats a missing torrent as already deleted', async () => {

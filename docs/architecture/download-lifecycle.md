@@ -173,6 +173,16 @@ export interface TaskListResult {
 - 删除前取消/隔离关联的 acquire/transcode job，避免 Worker 在删除后重新加种或写回任务。
 - 删除成功后把关联 `RssItem` 标记为 `IGNORED`；下一轮 RSS 同步跳过该条目，不能重建任务或重新加种。
 
+# HTTP torrent infohash 与重复处理
+
+- acquire 阶段由 `QbittorrentService.prepareTorrentSource()` 只解析/下载一次来源：magnet 直接使用 `parseMagnet()` 的 v1 infohash；HTTP `.torrent` 在提交给 qB 前解析 bencoded `info` 字典并计算 SHA-1（v1 infohash），不依赖 Mikan URL 文件名。
+- v2-only 或畸形 `.torrent` 解析失败时记录 warning 并保留原直接添加路径；此时 qB 409 仍按原有失败语义记录。
+- 计算出 infohash 后先查 `DownloadTask.infohash`：命中已有任务时复用旧任务；旧任务未绑定且处于 `FAILED`/`QUEUED` 时补绑定并重新入队；旧任务绑定到不同 anime/episode 时，把新 `RssItem` 标为 `NEEDS_REVIEW` 而不改旧绑定。
+- 兼容的重复来源不再创建失败任务：当前重复任务的关联 `RssItem` 标为 `IGNORED`（error 写明已有任务 id/title），重复 `DownloadTask` 在事务中删除，acquire job 正常结束；旧任务与其他 qB 种子保持不变。
+- 添加前用 `DownloadTask.infohash` 唯一约束为当前任务原子占位；并发写入收到 Prisma P2002 时重新按 infohash 查已有任务并走重复处理，qB `DuplicateTorrentError`（HTTP 409，携带已算出的 infohash）作为最后兜底。
+- DB 没有任务但 qB 快照已有相同 infohash 的种子时，按 infohash 认领现有种子并继续 monitor/finalize，不改写 qB tag。
+- 当前任务已有 infohash 与本次解析结果不一致时直接失败：`Torrent source infohash changed from <old> to <new>`，不覆盖、不添加。
+
 # UI 行为
 
 - 所有任务行都显示删除按钮。

@@ -445,6 +445,121 @@ describe('PipelineService', () => {
     })
   })
 
+  it('logs torrent and file diagnostics when finalize cannot select a video', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const media = torrent({ state: 'uploading', progress: 1 })
+      const { pipeline, tasks, qbittorrent } = makeStatefulPipeline([
+        queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+      ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'release.mp4',
+          size: 100,
+          progress: 0.998,
+          priority: 1,
+          is_seed: false,
+          piece_range: [0, 0],
+          availability: 0,
+        },
+      ])
+
+      await pipeline.monitorDownloads()
+
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.FAILED,
+        error: 'Download finished but no video file was found',
+      })
+      const diagnostic = warn.mock.calls
+        .map((call) => String(call[0]))
+        .find((message) => message.includes('could not select a complete video file'))
+      expect(diagnostic).toContain('task-1')
+      expect(diagnostic).toContain('state=uploading')
+      expect(diagnostic).toContain('progress=1')
+      expect(diagnostic).toContain('"name":"release.mp4"')
+      expect(diagnostic).toContain('"progress":0.998')
+      expect(diagnostic).toContain('"totalFiles":1')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('logs and rejects a finalize file outside the download root', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const media = torrent({ state: 'uploading', progress: 1, save_path: '/downloads' })
+      const { pipeline, tasks, qbittorrent } = makeStatefulPipeline([
+        queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+      ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: '../escape.mkv',
+          size: 100,
+          progress: 1,
+          priority: 1,
+          is_seed: true,
+          piece_range: [0, 0],
+          availability: 1,
+        },
+      ])
+
+      await pipeline.monitorDownloads()
+
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.FAILED,
+        error: 'Downloaded file is outside the download root',
+      })
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('file is outside the download root'),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('logs and rejects a finalize file missing on disk', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'pipeline-missing-'))
+    const previousRoot = process.env.DOWNLOAD_ROOT
+    process.env.DOWNLOAD_ROOT = dir
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const media = torrent({ state: 'uploading', progress: 1, save_path: dir })
+      const { pipeline, tasks, qbittorrent } = makeStatefulPipeline([
+        queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+      ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'missing.mkv',
+          size: 100,
+          progress: 1,
+          priority: 1,
+          is_seed: true,
+          piece_range: [0, 0],
+          availability: 1,
+        },
+      ])
+
+      await pipeline.monitorDownloads()
+
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.FAILED,
+        error: 'Downloaded video file is missing on disk',
+      })
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('selected file is missing on disk'))
+    } finally {
+      warn.mockRestore()
+      if (previousRoot === undefined) delete process.env.DOWNLOAD_ROOT
+      else process.env.DOWNLOAD_ROOT = previousRoot
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('does not count qBittorrent queue time toward the stall timeout', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))

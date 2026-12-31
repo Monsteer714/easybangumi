@@ -146,6 +146,20 @@ function chooseVideoFile(files: QbittorrentFile[]): QbittorrentFile | null {
   )
 }
 
+function torrentFileDiagnostics(files: QbittorrentFile[]): string {
+  const limit = 20
+  return JSON.stringify({
+    totalFiles: files.length,
+    truncated: files.length > limit,
+    files: files.slice(0, limit).map((file) => ({
+      name: path.basename(file.name).slice(0, 160),
+      size: file.size,
+      progress: file.progress,
+      priority: file.priority,
+    })),
+  })
+}
+
 function truncate(value: string, max = 1_000): string {
   return value.length > max ? `${value.slice(0, max)}…` : value
 }
@@ -558,12 +572,21 @@ export class PipelineService {
     }
 
     try {
+      this.logger.log(
+        `Finalizing download task ${task.id} from qB torrent ${torrent.hash}: state=${torrent.state} progress=${torrent.progress} size=${torrent.size} downloaded=${torrent.downloaded}`,
+      )
       const files = await this.qbittorrent.getFiles(torrent.hash)
       const video = chooseVideoFile(files)
       if (!video) {
+        this.logger.warn(
+          `Download finalize could not select a complete video file for task ${task.id} (hash=${torrent.hash}, state=${torrent.state}, progress=${torrent.progress}): ${torrentFileDiagnostics(files)}`,
+        )
         await this.failTask(task.id, 'Download finished but no video file was found')
         return
       }
+      this.logger.log(
+        `Download finalize selected video for task ${task.id}: file=${JSON.stringify(path.basename(video.name))} size=${video.size} progress=${video.progress}`,
+      )
 
       const sourcePath = path.resolve(torrent.save_path, video.name)
       const downloadRoot = path.resolve(process.env.DOWNLOAD_ROOT ?? '/downloads')
@@ -573,11 +596,17 @@ export class PipelineService {
         relativeSource.startsWith('..') ||
         path.isAbsolute(relativeSource)
       ) {
+        this.logger.warn(
+          `Download finalize rejected task ${task.id}: file is outside the download root (file=${JSON.stringify(path.basename(video.name))})`,
+        )
         await this.failTask(task.id, 'Downloaded file is outside the download root')
         return
       }
       const fileStat = await stat(sourcePath).catch(() => null)
       if (!fileStat?.isFile()) {
+        this.logger.warn(
+          `Download finalize failed for task ${task.id}: selected file is missing on disk (file=${JSON.stringify(path.basename(video.name))}, savePath=${JSON.stringify(truncate(torrent.save_path ?? '', 200))})`,
+        )
         await this.failTask(task.id, 'Downloaded video file is missing on disk')
         return
       }
@@ -759,7 +788,9 @@ export class PipelineService {
         },
       })
     } catch (error) {
-      await this.failTask(task.id, errorMessage(error))
+      const message = errorMessage(error)
+      this.logger.warn(`Download finalize failed for task ${task.id}: ${message}`)
+      await this.failTask(task.id, message)
       throw error
     }
   }

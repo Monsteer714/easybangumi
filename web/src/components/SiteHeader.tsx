@@ -11,6 +11,7 @@ import {
   Moon,
   Sun,
 } from 'lucide-react'
+import { BangumiAccountSection } from './BangumiAccountSection'
 import { LogoMark } from './Logo'
 import { SearchBox } from './SearchBox'
 import { useAuth } from '../context/AuthContext'
@@ -234,6 +235,7 @@ function AccountMenu() {
               <HardDriveDownload size={15} /> 入库管理
             </Link>
           )}
+          <BangumiAccountSection />
           <button
             type="button"
             role="menuitem"

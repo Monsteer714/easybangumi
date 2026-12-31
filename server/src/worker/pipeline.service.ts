@@ -7,7 +7,6 @@ import {
   DuplicateTorrentError,
   QbittorrentService,
   isTorrentStoppedState,
-  type PreparedTorrentSource,
   type QbittorrentFile,
   type QbittorrentTorrent,
 } from '../acquisitions/qbittorrent.client'
@@ -217,10 +216,9 @@ export class PipelineService {
     try {
       let infohash = task.infohash?.toLowerCase() ?? null
       const existingBeforePrepare = await this.findExistingTorrent(task.id, task.infohash)
-      let prepared: PreparedTorrentSource | null = null
 
       if (!existingBeforePrepare) {
-        prepared = await this.qbittorrent.prepareTorrentSource(source)
+        const prepared = await this.qbittorrent.prepareTorrentSource(source)
         if (prepared.kind === 'file' && prepared.infohashError) {
           this.logger.warn(
             `Could not compute infohash for task ${task.id}; falling back to qBittorrent tag lookup: ${prepared.infohashError}`,
@@ -264,29 +262,28 @@ export class PipelineService {
             infohash = computedInfohash
           }
         }
-      }
 
-      // A retry/reconciliation may run after the torrent was already added.
-      // qBittorrent rejects a duplicate add with 409 Conflict, so look it up
-      // first and treat a duplicate rejection as success only when the
-      // torrent is now present or identifiable by the computed infohash.
-      const existing = existingBeforePrepare ?? (await this.findExistingTorrent(task.id, infohash))
-      if (!existing) {
-        if (!prepared) throw new Error('Prepared torrent source is missing before add')
-        try {
-          await this.qbittorrent.addPreparedTorrent(
-            prepared,
-            undefined,
-            undefined,
-            taskTorrentTag(task.id),
-          )
-        } catch (error) {
-          if (error instanceof DuplicateTorrentError && error.infohash) {
-            const afterAdd = await this.findExistingTorrent(task.id, error.infohash.toLowerCase())
-            if (!afterAdd) throw error
-          } else {
-            const afterAdd = await this.findExistingTorrent(task.id, infohash)
-            if (!afterAdd) throw error
+        // A retry/reconciliation may run after the torrent was already added.
+        // qBittorrent rejects a duplicate add with 409 Conflict, so look it up
+        // first and treat a duplicate rejection as success only when the
+        // torrent is now present or identifiable by the computed infohash.
+        const existing = await this.findExistingTorrent(task.id, infohash)
+        if (!existing) {
+          try {
+            await this.qbittorrent.addPreparedTorrent(
+              prepared,
+              undefined,
+              undefined,
+              taskTorrentTag(task.id),
+            )
+          } catch (error) {
+            if (error instanceof DuplicateTorrentError && error.infohash) {
+              const afterAdd = await this.findExistingTorrent(task.id, error.infohash.toLowerCase())
+              if (!afterAdd) throw error
+            } else {
+              const afterAdd = await this.findExistingTorrent(task.id, infohash)
+              if (!afterAdd) throw error
+            }
           }
         }
       }

@@ -1444,6 +1444,124 @@ describe('PipelineService', () => {
     expect(prisma.downloadTask.delete).toHaveBeenCalledWith({ where: { id: 'new-task' } })
   })
 
+  it('rethrows a non-unique reservation error', async () => {
+    const { pipeline, prisma, qbittorrent } = makePipeline()
+    qbittorrent.isEnabled.mockReturnValue(true)
+    const task = queuedTask({
+      magnet: null,
+      sourceUrl: 'https://mikanani.me/Download/20261228/a.torrent',
+    })
+    prisma.downloadTask.findUnique.mockResolvedValue(task)
+    prisma.downloadTask.update.mockRejectedValue(new Error('database unavailable'))
+    qbittorrent.prepareTorrentSource.mockResolvedValue({
+      kind: 'file',
+      buffer: Buffer.from('torrent'),
+      name: 'a.torrent',
+      infohash: 'a'.repeat(40),
+    })
+
+    await expect(pipeline.processAcquire('task-1')).rejects.toThrow('database unavailable')
+    expect(qbittorrent.addPreparedTorrent).not.toHaveBeenCalled()
+    expect(prisma.downloadTask.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'task-1' },
+      data: expect.objectContaining({
+        state: TaskState.FAILED,
+        error: 'database unavailable',
+      }),
+    })
+  })
+
+  it('rethrows a P2002 reservation error when no other task owns the hash', async () => {
+    const { pipeline, prisma, qbittorrent } = makePipeline()
+    qbittorrent.isEnabled.mockReturnValue(true)
+    const task = queuedTask({
+      magnet: null,
+      sourceUrl: 'https://mikanani.me/Download/20261228/a.torrent',
+    })
+    prisma.downloadTask.findUnique.mockResolvedValueOnce(task).mockResolvedValue(null)
+    prisma.downloadTask.update.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+    )
+    qbittorrent.prepareTorrentSource.mockResolvedValue({
+      kind: 'file',
+      buffer: Buffer.from('torrent'),
+      name: 'a.torrent',
+      infohash: 'a'.repeat(40),
+    })
+
+    await expect(pipeline.processAcquire('task-1')).rejects.toThrow(/Unique constraint failed/)
+    expect(prisma.downloadTask.delete).not.toHaveBeenCalled()
+    expect(qbittorrent.addPreparedTorrent).not.toHaveBeenCalled()
+  })
+
+  it('deletes the added torrent when cancellation arrives during acquisition', async () => {
+    const { pipeline, prisma, qbittorrent, cancelledTaskIds } = makePipeline()
+    qbittorrent.isEnabled.mockReturnValue(true)
+    prisma.downloadTask.findUnique.mockResolvedValue(queuedTask())
+    qbittorrent.addPreparedTorrent.mockImplementation(async () => {
+      cancelledTaskIds.add('task-1')
+      return { infohash: 'a'.repeat(40) }
+    })
+    qbittorrent.listTorrents
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([torrent({ hash: 'a'.repeat(40), tags: 'easybangumi:task-1' })])
+
+    await pipeline.processAcquire('task-1')
+
+    expect(qbittorrent.deleteTorrent).toHaveBeenCalledWith('a'.repeat(40), false)
+  })
+
+  it('still cleans duplicate task when requeueing the existing task fails', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const { pipeline, prisma, qbittorrent, jobs } = makePipeline()
+      qbittorrent.isEnabled.mockReturnValue(true)
+      const newTask = queuedTask({
+        id: 'new-task',
+        magnet: null,
+        sourceUrl: 'https://mikanani.me/Download/20261228/a.torrent',
+        animeId: 'anime-1',
+        episodeId: 'episode-1',
+        title: 'New duplicate',
+      })
+      const existingTask = queuedTask({
+        id: 'existing-task',
+        title: 'Existing release',
+        state: TaskState.FAILED,
+        infohash: 'a'.repeat(40),
+        animeId: 'anime-1',
+        episodeId: 'episode-1',
+      })
+      prisma.downloadTask.findUnique.mockImplementation(
+        async (args: { where?: { id?: string; infohash?: string } }) => {
+          if (args.where?.id === 'new-task') return newTask
+          if (args.where?.infohash === 'a'.repeat(40)) return existingTask
+          return null
+        },
+      )
+      jobs.enqueueAcquire.mockRejectedValue(new Error('queue unavailable'))
+      qbittorrent.prepareTorrentSource.mockResolvedValue({
+        kind: 'file',
+        buffer: Buffer.from('torrent'),
+        name: 'a.torrent',
+        infohash: 'a'.repeat(40),
+      })
+
+      await pipeline.processAcquire('new-task')
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Could not requeue existing task'))
+      expect(prisma.downloadTask.delete).toHaveBeenCalledWith({ where: { id: 'new-task' } })
+      expect(prisma.rssItem.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ state: 'IGNORED' }),
+        }),
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('fails when the computed infohash differs from the stored task infohash', async () => {
     const { pipeline, prisma, qbittorrent } = makePipeline()
     qbittorrent.isEnabled.mockReturnValue(true)

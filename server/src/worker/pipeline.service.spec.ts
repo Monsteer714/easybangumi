@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { Logger } from '@nestjs/common'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskState } from '@prisma/client'
 import type { QbSnapshot, QbSnapshotService } from '../acquisitions/qb-snapshot.service'
@@ -425,6 +426,47 @@ describe('PipelineService', () => {
       state: TaskState.FAILED,
       error: expect.stringMatching(/no video file/),
     })
+  })
+
+  it('logs torrent and file diagnostics when finalize cannot select a video', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined)
+    try {
+      const media = torrent({ state: 'uploading', progress: 1 })
+      const { pipeline, tasks, qbittorrent } = makeStatefulPipeline([
+        queuedTask({ state: TaskState.DOWNLOADING, infohash: media.hash }),
+      ])
+      qbittorrent.isEnabled.mockReturnValue(true)
+      qbittorrent.listTorrents.mockResolvedValue([media])
+      qbittorrent.getFiles.mockResolvedValue([
+        {
+          name: 'release.mp4',
+          size: 100,
+          progress: 0.998,
+          priority: 1,
+          is_seed: false,
+          piece_range: [0, 0],
+          availability: 0,
+        },
+      ])
+
+      await pipeline.monitorDownloads()
+
+      expect(tasks.get('task-1')).toMatchObject({
+        state: TaskState.FAILED,
+        error: 'Download finished but no video file was found',
+      })
+      const diagnostic = warn.mock.calls
+        .map((call) => String(call[0]))
+        .find((message) => message.includes('could not select a complete video file'))
+      expect(diagnostic).toContain('task-1')
+      expect(diagnostic).toContain('state=uploading')
+      expect(diagnostic).toContain('progress=1')
+      expect(diagnostic).toContain('"name":"release.mp4"')
+      expect(diagnostic).toContain('"progress":0.998')
+      expect(diagnostic).toContain('"totalFiles":1')
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('does not count qBittorrent queue time toward the stall timeout', async () => {

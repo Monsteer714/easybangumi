@@ -80,5 +80,6 @@ jobs:
         with:
           name: e2e-ingestion-playback-diagnostics
           path: .e2e-artifacts
-          if-no-files-found: ignore
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14

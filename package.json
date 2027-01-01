@@ -12,10 +12,16 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier . --write --cache",
     "format:check": "prettier . --check",
-    "check:banner-api": "node scripts/check-banner-api.mjs"
+    "check:banner-api": "node scripts/check-banner-api.mjs",
+    "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "test:e2e:summary": "node scripts/ci/e2e-summary.mjs",
+    "e2e:ingestion": "bash scripts/ci/e2e-ingestion-playback.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "concurrently": "^10.1.0",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",

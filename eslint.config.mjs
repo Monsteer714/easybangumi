@@ -24,6 +24,7 @@ export default defineConfig([
     'docs/api/openapi.yaml',
     '**/package-lock.json',
     '.agents/state/**',
+    '.e2e-artifacts/**',
     'server/storage/**',
     'server/downloads/**',
     '.git/**',
@@ -55,7 +56,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['server/**/*.ts', 'web/*.config.{ts,mts,js,mjs}', 'scripts/**/*.mjs'],
+    files: ['server/**/*.ts', 'e2e/**/*.ts', 'web/*.config.{ts,mts,js,mjs}', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: globals.node,
     },

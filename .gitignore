@@ -7,3 +7,4 @@ dist
 .agents/state/
 coverage
 .docker-smoke-logs/
+.e2e-artifacts/

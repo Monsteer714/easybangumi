@@ -1,0 +1,52 @@
+services:
+  api:
+    environment:
+      QBITTORRENT_URL: http://mock-external:8080
+      QBITTORRENT_USERNAME: e2e
+      QBITTORRENT_PASSWORD: e2e-mock-password
+    depends_on:
+      mock-external:
+        condition: service_healthy
+
+  worker:
+    environment:
+      QBITTORRENT_URL: http://mock-external:8080
+      QBITTORRENT_USERNAME: e2e
+      QBITTORRENT_PASSWORD: e2e-mock-password
+      HTTP_PROXY: http://mock-external:9080
+      HTTPS_PROXY: http://mock-external:9080
+      http_proxy: http://mock-external:9080
+      https_proxy: http://mock-external:9080
+      NO_PROXY: mock-external,postgres,redis,api,web,localhost,127.0.0.1
+      no_proxy: mock-external,postgres,redis,api,web,localhost,127.0.0.1
+    extra_hosts:
+      - 'rss-fixture.test:93.184.216.34'
+    volumes:
+      - '${E2E_ASSETS_DIR:?Set E2E_ASSETS_DIR}/fixture.mp4:/downloads/fixture.mp4:ro'
+    depends_on:
+      mock-external:
+        condition: service_healthy
+
+  web:
+    ports: !override
+      - '127.0.0.1:${E2E_WEB_PORT:-18082}:80'
+
+  mock-external:
+    image: node:22-alpine
+    user: node
+    working_dir: /app
+    command: ['node', '/app/mock-external.mjs']
+    volumes:
+      - '${E2E_ASSETS_DIR:?Set E2E_ASSETS_DIR}/mock-external.mjs:/app/mock-external.mjs:ro'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    restart: 'no'

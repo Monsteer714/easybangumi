@@ -4,7 +4,7 @@ import { Test } from '@nestjs/testing'
 import { AnimeStatus } from '@prisma/client'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CatalogController } from './catalog.controller'
-import { CatalogService, type AnimeListResult } from './catalog.service'
+import { CatalogService, type AnimeListResult, type AnimeUpdatesPage } from './catalog.service'
 
 const listResult: AnimeListResult = {
   items: [
@@ -39,12 +39,13 @@ const listResult: AnimeListResult = {
 }
 
 const list = vi.fn(async (): Promise<AnimeListResult> => listResult)
+const updates = vi.fn(async (): Promise<AnimeUpdatesPage> => ({ items: [], nextCursor: null }))
 let app: NestFastifyApplication
 
 beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
     controllers: [CatalogController],
-    providers: [{ provide: CatalogService, useValue: { list } }],
+    providers: [{ provide: CatalogService, useValue: { list, updates } }],
   }).compile()
 
   app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter())
@@ -70,5 +71,34 @@ describe('GET /api/anime', () => {
       bannerCoverPath: '/media/covers/frieren-banner.jpg',
     })
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 48 }))
+  })
+})
+
+describe('GET /api/anime/updates', () => {
+  it('returns the updates page and passes parsed query params to the service', async () => {
+    const page: AnimeUpdatesPage = { items: [], nextCursor: 'next-page' }
+    updates.mockResolvedValueOnce(page)
+
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/anime/updates?limit=5&cursor=abc',
+    })
+
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual(page)
+    expect(updates).toHaveBeenCalledWith({ limit: 5, cursor: 'abc' })
+  })
+
+  it('defaults the limit and rejects an out-of-range limit', async () => {
+    updates.mockResolvedValueOnce({ items: [], nextCursor: null })
+
+    const defaults = await app.inject({ method: 'GET', url: '/api/anime/updates' })
+    expect(defaults.statusCode).toBe(200)
+    expect(updates).toHaveBeenLastCalledWith({ limit: 20 })
+
+    updates.mockClear()
+    const invalid = await app.inject({ method: 'GET', url: '/api/anime/updates?limit=0' })
+    expect(invalid.statusCode).toBe(400)
+    expect(updates).not.toHaveBeenCalled()
   })
 })

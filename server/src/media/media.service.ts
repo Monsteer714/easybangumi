@@ -46,7 +46,7 @@ export class MediaService {
     })
   }
 
-  markReady(episodeId: string, fields: ReadyMediaFields): Promise<MediaSource> {
+  async markReady(episodeId: string, fields: ReadyMediaFields): Promise<MediaSource> {
     const metadata = {
       hlsPath: fields.hlsPath ?? null,
       directPath: fields.directPath ?? null,
@@ -57,10 +57,17 @@ export class MediaService {
       subtitleTracks: fields.subtitleTracks ?? Prisma.JsonNull,
       error: null,
     }
+    const playable = Boolean(metadata.hlsPath || metadata.directPath)
+    const existing = await this.prisma.mediaSource.findUnique({
+      where: { episodeId },
+      select: { readyAt: true },
+    })
+    // readyAt records the first playable publication and survives retries.
+    const readyAt = existing?.readyAt ?? (playable ? new Date() : null)
     return this.prisma.mediaSource.upsert({
       where: { episodeId },
-      create: { episodeId, state: MediaState.READY, ...metadata },
-      update: { state: MediaState.READY, ...metadata },
+      create: { episodeId, state: MediaState.READY, readyAt, ...metadata },
+      update: { state: MediaState.READY, readyAt, ...metadata },
     })
   }
 
@@ -73,7 +80,11 @@ export class MediaService {
       // the published paths and restore the READY state.
       return this.prisma.mediaSource.update({
         where: { episodeId },
-        data: { state: MediaState.READY, error: message },
+        data: {
+          state: MediaState.READY,
+          error: message,
+          ...(existing.readyAt ? {} : { readyAt: new Date() }),
+        },
       })
     }
 

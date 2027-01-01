@@ -8,6 +8,7 @@ import { CatalogProvider } from './context/CatalogContext'
 import { LibraryProvider } from './context/LibraryContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { ToastProvider } from './context/ToastContext'
+import { ActivityPage } from './pages/ActivityPage'
 import { HomePage } from './pages/HomePage'
 import { IndexPage } from './pages/IndexPage'
 import { WatchPage } from './pages/WatchPage'
@@ -49,6 +50,7 @@ export default function App() {
                     <Route path="rooms/:roomId" element={<RoomPage />} />
                     <Route path="library" element={<LibraryPage />} />
                     <Route path="history" element={<HistoryPage />} />
+                    <Route path="activity" element={<ActivityPage />} />
                     <Route path="manage" element={<ManagePage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>

@@ -3,6 +3,7 @@ import type {
   ApiAnimeDetail,
   ApiAnimeList,
   ApiAnimeStatus,
+  ApiAnimeUpdatesPage,
   ApiCalendarDay,
   ApiEpisodeSummary,
 } from './types'
@@ -43,4 +44,19 @@ export function getCalendar(): Promise<ApiCalendarDay[]> {
 
 export function getGenres(): Promise<string[]> {
   return apiFetch<string[]>('/anime/genres')
+}
+
+export interface AnimeUpdatesParams {
+  cursor?: string
+  limit?: number
+}
+
+export function getAnimeUpdates(
+  params: AnimeUpdatesParams = {},
+  options: CatalogRequestOptions = {},
+): Promise<ApiAnimeUpdatesPage> {
+  return apiFetch<ApiAnimeUpdatesPage>('/anime/updates', {
+    query: { cursor: params.cursor, limit: params.limit },
+    signal: options.signal,
+  })
 }

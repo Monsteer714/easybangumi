@@ -97,7 +97,7 @@ export function registerLibraryRoutes(ctx: ContractContext): void {
     method: 'get',
     path: '/api/progress/history',
     tags: ['library'],
-    summary: 'Read-only watch history for the current user',
+    summary: 'Read-only watch history for the current user (latest episode per anime)',
     security: sessionSecurity,
     request: {
       query: z.object({

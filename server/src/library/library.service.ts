@@ -25,7 +25,6 @@ import {
   type LibraryEntryView,
   type LibraryListQuery,
   type LibraryStats,
-  type ProgressHistoryAnime,
   type ProgressHistoryItem,
   type ProgressHistoryPage,
   type ProgressHistoryQuery,
@@ -79,25 +78,6 @@ const continueProgressInclude = {
   },
 } satisfies Prisma.WatchProgressInclude
 
-const historyAnimeSelect = {
-  id: true,
-  slug: true,
-  titleCn: true,
-  titleJa: true,
-  titleRomaji: true,
-  coverPath: true,
-  bannerCoverPath: true,
-} satisfies Prisma.AnimeSelect
-
-const historyProgressInclude = {
-  episode: {
-    select: {
-      ...episodeSummarySelect,
-      anime: { select: historyAnimeSelect },
-    },
-  },
-} satisfies Prisma.WatchProgressInclude
-
 interface LibraryEntryRow {
   animeId: string
   status: LibraryStatus
@@ -124,25 +104,35 @@ interface ContinueProgressRow {
   episode: EpisodeSummary & { anime: AnimeSummary }
 }
 
-interface HistoryProgressRow {
+interface HistoryAnimeRow {
   episodeId: string
   positionSec: number
   durationSec: number
   completed: boolean
   updatedAt: Date
-  episode: EpisodeSummary & { anime: ProgressHistoryAnime }
+  animeId: string
+  episodeNumber: number
+  episodeTitle: string | null
+  episodeTitleJa: string | null
+  episodeDurationSec: number | null
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  bannerCoverPath: string | null
 }
 
 interface HistoryCursor {
   updatedAt: Date
-  episodeId: string
+  animeId: string
 }
 
 const HISTORY_CURSOR_ID = /^[a-zA-Z0-9_-]{1,128}$/
 
 function encodeHistoryCursor(cursor: HistoryCursor): string {
   return Buffer.from(
-    JSON.stringify({ t: cursor.updatedAt.toISOString(), e: cursor.episodeId }),
+    JSON.stringify({ t: cursor.updatedAt.toISOString(), a: cursor.animeId }),
     'utf8',
   ).toString('base64url')
 }
@@ -151,13 +141,13 @@ function decodeHistoryCursor(raw: string): HistoryCursor {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
     if (!parsed || typeof parsed !== 'object') throw new Error('Invalid cursor')
-    const { t, e } = parsed as { t?: unknown; e?: unknown }
-    if (typeof t !== 'string' || typeof e !== 'string' || !HISTORY_CURSOR_ID.test(e)) {
+    const { t, a } = parsed as { t?: unknown; a?: unknown }
+    if (typeof t !== 'string' || typeof a !== 'string' || !HISTORY_CURSOR_ID.test(a)) {
       throw new Error('Invalid cursor')
     }
     const updatedAt = new Date(t)
     if (Number.isNaN(updatedAt.getTime())) throw new Error('Invalid cursor')
-    return { updatedAt, episodeId: e }
+    return { updatedAt, animeId: a }
   } catch {
     throw new BadRequestException('Invalid cursor')
   }
@@ -318,44 +308,90 @@ export class LibraryService {
   async history(userId: string, query: ProgressHistoryQuery): Promise<ProgressHistoryPage> {
     const term = query.q?.trim()
     const cursor = query.cursor ? decodeHistoryCursor(query.cursor) : null
-    const filters: Prisma.WatchProgressWhereInput[] = [{ userId }]
-    if (term) {
-      const contains = { contains: term, mode: Prisma.QueryMode.insensitive } as const
-      filters.push({
-        episode: {
-          anime: {
-            OR: [{ titleCn: contains }, { titleJa: contains }, { titleRomaji: contains }],
-          },
-        },
-      })
-    }
-    if (cursor) {
-      filters.push({
-        OR: [
-          { updatedAt: { lt: cursor.updatedAt } },
-          { updatedAt: cursor.updatedAt, episodeId: { lt: cursor.episodeId } },
-        ],
-      })
-    }
+    const termFilter = term
+      ? Prisma.sql`AND (
+          STRPOS(LOWER(a."titleCn"), LOWER(${term})) > 0
+          OR STRPOS(LOWER(a."titleJa"), LOWER(${term})) > 0
+          OR STRPOS(LOWER(COALESCE(a."titleRomaji", '')), LOWER(${term})) > 0
+        )`
+      : Prisma.empty
+    // One item per anime: its most recently updated WatchProgress row.
+    // updatedAt is stored as a UTC wall-clock timestamp; AT TIME ZONE 'UTC'
+    // yields a timestamptz so the Date cursor does not depend on session TZ.
+    const cursorFilter = cursor
+      ? Prisma.sql`WHERE (
+          (latest."updatedAt" AT TIME ZONE 'UTC') < ${cursor.updatedAt}
+          OR (
+            (latest."updatedAt" AT TIME ZONE 'UTC') = ${cursor.updatedAt}
+            AND latest."animeId" < ${cursor.animeId}
+          )
+        )`
+      : Prisma.empty
 
-    const rows: HistoryProgressRow[] = await this.prisma.watchProgress.findMany({
-      where: { AND: filters },
-      include: historyProgressInclude,
-      orderBy: [{ updatedAt: 'desc' }, { episodeId: 'desc' }],
-      take: query.limit + 1,
-    })
+    const rows = await this.prisma.$queryRaw<HistoryAnimeRow[]>(Prisma.sql`
+      WITH latest AS (
+        SELECT DISTINCT ON (e."animeId")
+          wp."episodeId",
+          wp."positionSec",
+          wp."durationSec",
+          wp."completed",
+          wp."updatedAt",
+          e."animeId",
+          e.number AS "episodeNumber",
+          e.title AS "episodeTitle",
+          e."titleJa" AS "episodeTitleJa",
+          e."durationSec" AS "episodeDurationSec",
+          a.slug,
+          a."titleCn",
+          a."titleJa",
+          a."titleRomaji",
+          a."coverPath",
+          a."bannerCoverPath"
+        FROM "WatchProgress" wp
+        JOIN "Episode" e ON e.id = wp."episodeId"
+        JOIN "Anime" a ON a.id = e."animeId"
+        WHERE wp."userId" = ${userId}
+        ${termFilter}
+        ORDER BY e."animeId", wp."updatedAt" DESC, wp."episodeId" DESC
+      )
+      SELECT * FROM latest
+      ${cursorFilter}
+      ORDER BY latest."updatedAt" DESC, latest."animeId" DESC
+      LIMIT ${query.limit + 1}
+    `)
+
     const hasMore = rows.length > query.limit
     const page = rows.slice(0, query.limit)
     const last = page[page.length - 1]
     const items: ProgressHistoryItem[] = page.map((row) => ({
-      ...this.toProgressView(row),
-      anime: row.episode.anime,
+      episodeId: row.episodeId,
+      positionSec: row.positionSec,
+      durationSec: row.durationSec,
+      completed: row.completed,
+      updatedAt: row.updatedAt,
+      episode: {
+        id: row.episodeId,
+        animeId: row.animeId,
+        number: row.episodeNumber,
+        title: row.episodeTitle,
+        titleJa: row.episodeTitleJa,
+        durationSec: row.episodeDurationSec,
+      },
+      anime: {
+        id: row.animeId,
+        slug: row.slug,
+        titleCn: row.titleCn,
+        titleJa: row.titleJa,
+        titleRomaji: row.titleRomaji,
+        coverPath: row.coverPath,
+        bannerCoverPath: row.bannerCoverPath,
+      },
     }))
     return {
       items,
       nextCursor:
         hasMore && last
-          ? encodeHistoryCursor({ updatedAt: last.updatedAt, episodeId: last.episodeId })
+          ? encodeHistoryCursor({ updatedAt: last.updatedAt, animeId: last.animeId })
           : null,
     }
   }

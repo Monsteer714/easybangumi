@@ -1,12 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import { LibraryStatus, type Prisma } from '@prisma/client'
 import {
   backfillCompletedEpisodeEvents,
+  bestEffortEnqueueBangumiSync,
   cancelPendingOutboxForAnime,
   enqueueCollectionStatusEvent,
   enqueueEpisodeWatchedEvent,
   findLinkedBangumiAccountId,
 } from '../bangumi/bangumi-outbox'
+import { JOBS_PORT, type JobsPort } from '../jobs/contracts'
 import { PrismaService } from '../prisma/prisma.service'
 import {
   type AnimeSummary,
@@ -94,7 +96,18 @@ interface ContinueProgressRow {
 
 @Injectable()
 export class LibraryService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(LibraryService.name)
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(JOBS_PORT) private readonly jobs?: JobsPort,
+  ) {}
+
+  private enqueueOutboxEvents(seqs: number[]): void {
+    bestEffortEnqueueBangumiSync(this.jobs, seqs, (seq) => {
+      this.logger.warn(`Failed to enqueue Bangumi outbox event ${seq}`)
+    })
+  }
 
   async list(userId: string, query: LibraryListQuery): Promise<LibraryEntryView[]> {
     const entries: LibraryEntryRow[] = await this.prisma.libraryEntry.findMany({
@@ -146,7 +159,7 @@ export class LibraryService {
     animeId: string,
     status: LibraryStatus,
   ): Promise<SavedLibraryEntry> {
-    return this.prisma.$transaction(async (tx) => {
+    const { entry, seqs } = await this.prisma.$transaction(async (tx) => {
       const anime = await tx.anime.findUnique({
         where: { id: animeId },
         select: { id: true },
@@ -156,30 +169,38 @@ export class LibraryService {
       const now = new Date()
       const key = { userId_animeId: { userId, animeId } }
       const existing = await tx.libraryEntry.findUnique({ where: key })
-      let entry = existing
+      const outboxSeqs: number[] = []
+      let saved = existing
       if (!existing) {
-        entry = await tx.libraryEntry.create({ data: { userId, animeId, status } })
+        saved = await tx.libraryEntry.create({ data: { userId, animeId, status } })
         const accountId = await findLinkedBangumiAccountId(tx, userId)
         if (accountId) {
-          await enqueueCollectionStatusEvent(tx, accountId, animeId, status, now)
-          await backfillCompletedEpisodeEvents(tx, accountId, userId, animeId, now)
+          outboxSeqs.push(await enqueueCollectionStatusEvent(tx, accountId, animeId, status, now))
+          outboxSeqs.push(
+            ...(await backfillCompletedEpisodeEvents(tx, accountId, userId, animeId, now)),
+          )
         }
       } else if (existing.status !== status) {
-        entry = await tx.libraryEntry.update({ where: key, data: { status } })
+        saved = await tx.libraryEntry.update({ where: key, data: { status } })
         const accountId = await findLinkedBangumiAccountId(tx, userId)
         if (accountId) {
-          await enqueueCollectionStatusEvent(tx, accountId, animeId, status, now)
+          outboxSeqs.push(await enqueueCollectionStatusEvent(tx, accountId, animeId, status, now))
         }
       }
-      if (!entry) throw new NotFoundException('Library entry not found')
+      if (!saved) throw new NotFoundException('Library entry not found')
 
       return {
-        animeId: entry.animeId,
-        status: entry.status,
-        addedAt: entry.addedAt,
-        updatedAt: entry.updatedAt,
+        seqs: outboxSeqs,
+        entry: {
+          animeId: saved.animeId,
+          status: saved.status,
+          addedAt: saved.addedAt,
+          updatedAt: saved.updatedAt,
+        },
       }
     })
+    this.enqueueOutboxEvents(seqs)
+    return entry
   }
 
   async remove(userId: string, animeId: string): Promise<DeleteLibraryEntryResult> {
@@ -268,7 +289,7 @@ export class LibraryService {
     episodeId: string,
     input: UpdateProgressInput,
   ): Promise<SavedProgress> {
-    return this.prisma.$transaction(async (tx) => {
+    const { progress, seqs } = await this.prisma.$transaction(async (tx) => {
       const episode = await tx.episode.findUnique({
         where: { id: episodeId },
         select: { id: true, animeId: true },
@@ -323,7 +344,7 @@ export class LibraryService {
         accepted = updated.count > 0
       }
 
-      const progress = await tx.watchProgress.findUniqueOrThrow({
+      const savedProgress = await tx.watchProgress.findUniqueOrThrow({
         where: { userId_episodeId: { userId, episodeId } },
         select: {
           episodeId: true,
@@ -334,13 +355,13 @@ export class LibraryService {
         },
       })
 
-      if (!accepted) return progress
+      if (!accepted) return { progress: savedProgress, seqs: [] as number[] }
 
       const entry = await tx.libraryEntry.findUnique({
         where: { userId_animeId: { userId, animeId: episode.animeId } },
         select: { status: true },
       })
-      if (!entry) return progress
+      if (!entry) return { progress: savedProgress, seqs: [] as number[] }
 
       const promotion =
         entry.status === LibraryStatus.WISH
@@ -351,24 +372,32 @@ export class LibraryService {
           : { count: 0 }
       const promoted = promotion.count > 0
       const completedTransition = completed && !previousCompleted
-      if (!promoted && !completedTransition) return progress
+      const seqs: number[] = []
+      if (!promoted && !completedTransition) {
+        return { progress: savedProgress, seqs }
+      }
 
       const accountId = await findLinkedBangumiAccountId(tx, userId)
-      if (!accountId) return progress
+      if (!accountId) return { progress: savedProgress, seqs }
       if (promoted) {
-        await enqueueCollectionStatusEvent(
-          tx,
-          accountId,
-          episode.animeId,
-          LibraryStatus.WATCHING,
-          now,
+        seqs.push(
+          await enqueueCollectionStatusEvent(
+            tx,
+            accountId,
+            episode.animeId,
+            LibraryStatus.WATCHING,
+            now,
+          ),
         )
       }
       if (completedTransition) {
-        await enqueueEpisodeWatchedEvent(tx, accountId, episode.animeId, episodeId, now)
+        const seq = await enqueueEpisodeWatchedEvent(tx, accountId, episode.animeId, episodeId, now)
+        if (seq !== null) seqs.push(seq)
       }
-      return progress
+      return { progress: savedProgress, seqs }
     })
+    this.enqueueOutboxEvents(seqs)
+    return progress
   }
 
   private isWatched(row: Pick<ProgressRow, 'positionSec' | 'durationSec' | 'completed'>): boolean {

@@ -381,6 +381,64 @@ exit; no token or secret is printed. The runtime/tools images do not include
 `scripts/`, so run it from a source checkout with access to `DATABASE_URL`,
 `REDIS_URL`, and the configured Bangumi endpoint.
 
+### Bangumi outbox sync worker (Phase 5)
+
+The worker process consumes the `bangumi` BullMQ queue in addition to the
+acquisition/transcode/maintenance queues (`concurrency=1`; deterministic job id
+`bangumi-sync-${seq}`; job `attempts=1` so retries are controlled by the outbox
+row, not BullMQ). PostgreSQL `BangumiSyncOutbox` remains the source of truth;
+Redis only wakes the worker. Library/progress writes, retry and same-account
+reauthorization best-effort enqueue affected `seq`s after commit and never fail
+the API response when Redis/enqueue fails. `remove` cancels only `PENDING` rows.
+
+Worker behavior:
+
+- Processes one outbox row only when its account has no earlier
+  `PENDING`/`PROCESSING` row; terminal `DONE`/`FAILED`/`CANCELLED` rows never
+  block later rows. After terminal success/failure/cancellation it best-effort
+  enqueues the next due pending row for that account.
+- `COLLECTION_STATUS` maps `WATCHING/WISH/DONE` to `3/1/2` and sends
+  `POST /v0/users/-/collections/{subjectId}` with only `{ type }`.
+  `EPISODE_WATCHED` requires subject/episode mappings, loads the account user's
+  current `LibraryEntry`, ensures the remote collection with that status, then
+  sends `PATCH /v0/users/-/collections/{subjectId}/episodes` with only
+  `{ episode_id: [bangumiEpisodeId], type: 2 }`. If the local entry is gone the
+  event becomes `CANCELLED` without remote writes. Missing mappings or
+  malformed events fail permanently with a visible reason (never silent skip).
+- Tokens are decrypted with `BANGUMI_TOKEN_ENCRYPTION_KEY`; decryption failure
+  or missing/rejected refresh marks the account `NEEDS_REAUTH` and fails the
+  current row while pausing later `PENDING` rows. `tokenExpiresAt` within 60s
+  refreshes proactively; null expiry uses the access token until a 401, then
+  refreshes once and retries once. Refresh rotation uses per-account
+  single-flight + optimistic CAS, retains the existing refresh ciphertext when
+  the response omits it, and stores expiry atomically. Refresh 429/5xx/network/
+  timeout are transient backoff; refresh 400/401/403 and still-401 after
+  refresh require reauthorization.
+- Transient API errors (429/5xx/timeout/network) retry with 60/120/240/480s
+  backoff (max 5 total attempts, `max(backoff, Retry-After)`); permanent
+  non-401 4xx fail immediately. Retry exhaustion/permanent/stale-max failures
+  update the outbox row and account `lastError` (≤500 chars, no secrets) while
+  the account stays `ACTIVE`. `PROCESSING` rows older than 10 minutes count as
+  a failed attempt on sweep.
+- The sweeper runs once at worker startup and every 60 seconds: recovers stale
+  `PROCESSING` rows and enqueues up to 500 due `PENDING` rows in `seq` order,
+  skipping `NEEDS_REAUTH` accounts. OAuth-disabled skips delivery and leaves
+  rows `PENDING`. Redis/enqueue failures are logged only.
+
+Operator notes and limits:
+
+- `GET /api/auth/bangumi/status` exposes truthful `pendingCount`
+  (`PENDING+PROCESSING`) and `failedCount` (`FAILED`) plus account
+  `lastSyncAt`/`lastError`; `POST /api/auth/bangumi/retry` resets `FAILED` rows
+  and returns `requeued` counting only reset rows.
+- `GET /api/admin/system/status` (`QueueSnapshot`) intentionally keeps only
+  acquisition/transcode/maintenance counts and does not show `bangumi` queue
+  counts; rely on outbox/account counters, worker heartbeat and worker logs.
+- Real Bangumi OAuth/token/write behavior is not live-verified here. Fake-client
+  unit tests and PG/Redis integration tests cover worker, sweeper, refresh and
+  failure persistence; do not treat them as live delivery proof. The bangumi
+  queue is processed with one worker concurrency and no admin queue view.
+
 ### Media output
 
 New media is always transcoded to single-rendition HLS. Transcodes normalize

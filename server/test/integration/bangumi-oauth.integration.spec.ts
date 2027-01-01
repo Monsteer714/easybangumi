@@ -253,6 +253,14 @@ describe('Bangumi OAuth routes persistence', () => {
       where: { seq: failedRow.seq },
     })
     expect(reset).toMatchObject({ state: 'PENDING', attempts: 0, lastError: null })
+    const pendingRow = await prisma.bangumiSyncOutbox.findFirstOrThrow({
+      where: {
+        accountId: account.id,
+        kind: 'COLLECTION_STATUS',
+        status: 'WISH',
+        state: 'PENDING',
+      },
+    })
     const states = await prisma.bangumiSyncOutbox.findMany({
       where: { accountId: account.id },
       orderBy: { seq: 'asc' },
@@ -265,8 +273,7 @@ describe('Bangumi OAuth routes persistence', () => {
       'DONE',
       'CANCELLED',
     ])
-    expect(jobs.enqueueBangumiSync).toHaveBeenCalledTimes(1)
-    expect(jobs.enqueueBangumiSync).toHaveBeenCalledWith(failedRow.seq)
+    expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[failedRow.seq], [pendingRow.seq]])
   })
 
   it('callback rejects a different Bangumi identity and an identity owned by another user without writes', async () => {
@@ -428,7 +435,7 @@ describe('Bangumi OAuth routes persistence', () => {
         lastError: 'failed',
       },
     })
-    await prisma.bangumiSyncOutbox.create({
+    const pending = await prisma.bangumiSyncOutbox.create({
       data: {
         accountId: account.id,
         kind: 'COLLECTION_STATUS',
@@ -480,12 +487,17 @@ describe('Bangumi OAuth routes persistence', () => {
       where: { seq: failed.seq },
     })
     expect(reset).toMatchObject({ state: 'PENDING', attempts: 0, lastError: null })
-    expect(jobs.enqueueBangumiSync).toHaveBeenCalledWith(failed.seq)
+    expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[failed.seq], [pending.seq]])
     await expect(
       prisma.bangumiAccount.findUniqueOrThrow({ where: { id: account.id } }),
     ).resolves.toMatchObject({ lastError: null })
     await expect(service.retry(user.id)).resolves.toEqual({ requeued: 0 })
-    expect(jobs.enqueueBangumiSync).toHaveBeenCalledTimes(1)
+    expect(jobs.enqueueBangumiSync.mock.calls).toEqual([
+      [failed.seq],
+      [pending.seq],
+      [failed.seq],
+      [pending.seq],
+    ])
 
     await expect(service.status(user.id)).resolves.toMatchObject({
       pendingCount: 3,

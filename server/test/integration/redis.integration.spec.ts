@@ -57,6 +57,24 @@ describe('Redis integration', () => {
     }
   })
 
+  it('enqueues deterministic bangumi sync jobs with attempts disabled at the queue level', async () => {
+    await jobs.enqueueBangumiSync(42)
+    await jobs.enqueueBangumiSync(42)
+
+    const bangumi = new Queue(QUEUE_NAMES.bangumi, { connection: jobs.redis })
+    try {
+      const job = await bangumi.getJob('bangumi-sync-42')
+      expect(job?.id).toBe('bangumi-sync-42')
+      expect(job?.data).toEqual({ outboxId: 42 })
+      expect(job?.opts.attempts).toBe(1)
+      const queued = await bangumi.getJobs(['waiting', 'delayed', 'active'])
+      expect(queued.filter((candidate) => candidate.id === 'bangumi-sync-42')).toHaveLength(1)
+      await expect(jobs.getQueueCounts()).resolves.not.toHaveProperty('bangumi')
+    } finally {
+      await bangumi.close()
+    }
+  })
+
   it('cancels waiting jobs and stores a TTL cancellation marker', async () => {
     await jobs.enqueueAcquire('task-2')
     await jobs.enqueueTranscode('task-2', 'episode-2', '/tmp/source.mkv')

@@ -1,9 +1,12 @@
 import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common'
 import { Worker } from 'bullmq'
+import { BangumiSyncService } from '../bangumi/bangumi-sync.service'
 import { env } from '../common/env'
 import { JOB_NAMES, QUEUE_NAMES } from '../jobs/contracts'
 import { JobsService } from '../jobs/jobs.service'
 import { PipelineService } from './pipeline.service'
+
+const BANGUMI_SWEEP_INTERVAL_MS = 60_000
 
 @Injectable()
 export class WorkerService implements OnApplicationShutdown {
@@ -11,10 +14,12 @@ export class WorkerService implements OnApplicationShutdown {
   private readonly workers: Worker[] = []
   private reconcileTimer: ReturnType<typeof setInterval> | null = null
   private downloadTimer: ReturnType<typeof setInterval> | null = null
+  private bangumiSweepTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(
     private readonly jobs: JobsService,
     private readonly pipeline: PipelineService,
+    private readonly bangumiSync: BangumiSyncService,
   ) {}
 
   async start(): Promise<void> {
@@ -50,7 +55,16 @@ export class WorkerService implements OnApplicationShutdown {
       { connection, concurrency: 1 },
     )
 
-    this.workers.push(acquisition, transcode, maintenance)
+    const bangumi = new Worker(
+      QUEUE_NAMES.bangumi,
+      async (job) => {
+        if (job.name !== JOB_NAMES.bangumiSync) return
+        await this.bangumiSync.processOutbox(job.data.outboxId)
+      },
+      { connection, concurrency: 1 },
+    )
+
+    this.workers.push(acquisition, transcode, maintenance, bangumi)
     for (const worker of this.workers) {
       worker.on('completed', (job) => {
         this.logger.log(`${worker.name} job ${job.id} (${job.name}) completed`)
@@ -62,7 +76,7 @@ export class WorkerService implements OnApplicationShutdown {
       })
     }
 
-    this.logger.log('Worker started for acquisition, transcode, and maintenance queues')
+    this.logger.log('Worker started for acquisition, transcode, maintenance, and bangumi queues')
 
     try {
       await this.pipeline.reconcileQueuedTasks()
@@ -78,6 +92,16 @@ export class WorkerService implements OnApplicationShutdown {
       })
     }, 5 * 60_000)
     this.reconcileTimer.unref?.()
+
+    const runBangumiSweep = (): void => {
+      void this.bangumiSync.sweep().catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error)
+        this.logger.warn(`Bangumi outbox sweep failed: ${message}`)
+      })
+    }
+    runBangumiSweep()
+    this.bangumiSweepTimer = setInterval(runBangumiSweep, BANGUMI_SWEEP_INTERVAL_MS)
+    this.bangumiSweepTimer.unref?.()
 
     void this.pipeline.monitorDownloads().catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error)
@@ -95,8 +119,10 @@ export class WorkerService implements OnApplicationShutdown {
   async onApplicationShutdown(): Promise<void> {
     if (this.reconcileTimer) clearInterval(this.reconcileTimer)
     if (this.downloadTimer) clearInterval(this.downloadTimer)
+    if (this.bangumiSweepTimer) clearInterval(this.bangumiSweepTimer)
     this.reconcileTimer = null
     this.downloadTimer = null
+    this.bangumiSweepTimer = null
     await Promise.allSettled(this.workers.map((worker) => worker.close()))
   }
 }

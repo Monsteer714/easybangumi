@@ -94,10 +94,10 @@ export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVarian
         <div className="bh-header__right">
           <AccountMenu />
           <HeaderHoverPanelGroup>
-            <HeaderHoverPanel to="/activity" label="动态" icon={<Activity size={17} />}>
+            <HeaderHoverPanel to="/activity" label="动态" icon={<Activity size={20} />}>
               <ActivityPreviewPanel />
             </HeaderHoverPanel>
-            <HeaderHoverPanel to="/history" label="历史" icon={<History size={17} />}>
+            <HeaderHoverPanel to="/history" label="历史" icon={<History size={20} />}>
               <HistoryPreviewPanel />
             </HeaderHoverPanel>
           </HeaderHoverPanelGroup>
@@ -108,7 +108,7 @@ export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVarian
             onClick={toggleTheme}
           >
             <span className="bh-tool__icon">
-              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+              {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
             </span>
             <span className="bh-tool__label">{theme === 'dark' ? '浅色' : '深色'}</span>
           </button>
@@ -147,9 +147,9 @@ function AccountMenu() {
 
   if (!user) {
     return (
-      <Link to="/login" className="bh-tool" aria-label="登录">
+      <Link to="/login" className="bh-tool bh-tool--guest" aria-label="登录">
         <span className="bh-avatar bh-avatar--guest" aria-hidden="true">
-          <LogIn size={15} />
+          <LogIn size={16} />
         </span>
         <span className="bh-tool__label">登录</span>
       </Link>

@@ -184,7 +184,7 @@ body:has(.bh-home[data-theme='light']) {
 .bh-header__right {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 14px;
   flex-shrink: 0;
 }
 
@@ -192,46 +192,47 @@ body:has(.bh-home[data-theme='light']) {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  gap: 3px;
-  min-width: 46px;
-  padding: 3px 5px;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 6px;
   border-radius: 8px;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 11px;
-  line-height: 1.15;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.25;
   white-space: nowrap;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transition:
-    color 0.2s ease,
-    background 0.2s ease;
+  transition: color 0.2s ease;
 }
 
 .bh-tool__icon {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.bh-tool:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.bh-tool:hover .bh-tool__icon {
-  border-color: rgba(255, 255, 255, 0.5);
-  background: rgba(255, 255, 255, 0.18);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
 }
 
 .bh-tool__label {
-  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  line-height: 15px;
+  transition: color 0.2s ease;
+}
+
+.bh-tool:hover,
+.bh-tool:hover .bh-tool__label {
+  color: var(--pink);
+}
+
+.bh-tool:focus-visible,
+.bh-avatar--button:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 3px;
+}
+
+.bh-tool.bh-tool--guest {
+  gap: 2px;
+  padding-top: 2px;
+  padding-bottom: 2px;
 }
 
 .bh-tool-wrap {
@@ -388,7 +389,6 @@ body:has(.bh-home[data-theme='light']) {
   align-items: center;
   justify-content: center;
   height: 34px;
-  margin-left: 8px;
   padding: 0 18px;
   border-radius: 8px;
   background: var(--bh-pink);
@@ -455,22 +455,19 @@ body:has(.bh-home[data-theme='light']) {
 .bh-account-wrap {
   position: relative;
   display: flex;
-  align-self: flex-start;
-  justify-content: center;
-  min-width: 46px;
-  padding: 3px 5px;
+  align-items: center;
 }
 
 .bh-avatar {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border: 1px solid rgba(255, 255, 255, 0.55);
   border-radius: 50%;
   background: linear-gradient(135deg, #ff9ec7, #fb7299);
   color: #fff;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -1524,14 +1521,18 @@ body:has(.bh-home[data-theme='light']) {
     gap: 12px;
   }
 
-  .bh-tool {
-    min-width: 38px;
-    padding: 3px;
+  .bh-header__right {
+    gap: 10px;
   }
 
-  .bh-account-wrap {
-    min-width: 38px;
-    padding: 3px;
+  .bh-tool {
+    padding: 4px 6px;
+  }
+
+  .bh-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 13px;
   }
 
   .bh-tool__label {
@@ -1612,23 +1613,12 @@ body:has(.bh-home[data-theme='light']) {
 
   .bh-header__right {
     order: 2;
-    gap: 2px;
+    gap: 8px;
     margin-left: auto;
   }
 
   .bh-tool {
-    min-width: 32px;
-    padding: 1px;
-  }
-
-  .bh-account-wrap {
-    min-width: 32px;
-    padding: 1px;
-  }
-
-  .bh-tool__icon {
-    width: 30px;
-    height: 30px;
+    padding: 3px 5px;
   }
 
   .bh-tool__label {

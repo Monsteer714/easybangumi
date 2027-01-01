@@ -8,13 +8,14 @@
 
 ### 1.1 Workflow and required checks
 
-`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, merge queue, and `workflow_dispatch`, with PR concurrency cancellation and four parallel jobs:
+`.github/workflows/ci.yml` runs on pull requests, pushes to `main`, merge queue, and `workflow_dispatch`, with PR concurrency cancellation and five parallel jobs:
 
 | Job                                         | Contents                                                                                                                                                                                                                     |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Server / contract, typecheck, test, build` | `openapi:check`, `prisma generate`, typecheck, 823 unit tests, 36 PostgreSQL/Redis integration tests, unit/integration coverage, Codecov uploads, build                                                                      |
 | `Web / generated types, typecheck, build`   | `api:check`, typecheck, 224 Vitest tests, coverage, Codecov upload, build                                                                                                                                                    |
 | `Quality / lint, format`                    | root `npm ci --workspaces=false`, `eslint . --max-warnings=0`, `prettier . --check`, E2E tsconfig typecheck, banner/summary script tests                                                                                     |
+| `E2E / mock Playwright smoke`               | root+web install, web build, Chromium install, mock-API C3-1 Playwright suite, failure trace/screenshot artifacts upload                                                                                                     |
 | `Docker / build, compose, smoke`            | Buildx builds `server` runtime/tools + `web` `:ci` images with GHA cache (`push: false`), validates local/no-`.env` and production overlay Compose config, runs minimal local smoke, uploads redacted diagnostics on failure |
 
 `main` branch protection is strict, squash-only and admin-enforced, requiring:
@@ -22,6 +23,7 @@
 - `Server / contract, typecheck, test, build` (GitHub Actions app 15368)
 - `Web / generated types, typecheck, build` (GitHub Actions app 15368)
 - `Quality / lint, format` (GitHub Actions app 15368)
+- `E2E / mock Playwright smoke` (GitHub Actions app 15368)
 - `codecov/patch` (Codecov app 254)
 - `Docker / build, compose, smoke` (GitHub Actions app 15368)
 
@@ -83,7 +85,7 @@ Statuses describe CI capability, not whether the product feature exists. A CI ph
 | C3-3 | Runtime OpenAPI response contract | Live API/CI job validates key responses against OpenAPI schema, beyond generated-file drift checks; contract errors fail job                                                                                                                                                                                                                                                                                                                                                                                                                              | Planned |
 | C3-4 | Mocked ingestion-to-playback E2E  | Separate non-blocking PR job + nightly/manual runs a local-mode Compose stack (real API/Worker/PostgreSQL/Redis/ffmpeg HLS + Playwright Chromium) with mock RSS/qBittorrent and committed tiny MP4 fixture; `/manage` RSS sync auto-match → task READY → `/watch` playback advances with HLS playlist/segments succeeding (200/206 Range); no real external network/production code weakening; retry=1 with retry-passed summary and always-upload Playwright/diagnostic artifacts; promote to required after 5 consecutive green runs and stable runtime | Planned |
 
-C3-4 local prerequisites, browser channel, mock boundaries, and limitations: [e2e-ingestion-playback.md](./e2e-ingestion-playback.md).
+C3-1 fixtures, local run, and boundaries: [e2e-mock-smoke.md](./e2e-mock-smoke.md). C3-4 local prerequisites, browser channel, mock boundaries, and limitations: [e2e-ingestion-playback.md](./e2e-ingestion-playback.md).
 
 ### Phase C4 — Storage and media delivery CI gates (Planned)
 

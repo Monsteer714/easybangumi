@@ -139,6 +139,32 @@ jobs:
           retention-days: 14
       - run: npm run build
 
+  mock-e2e:
+    name: E2E / mock Playwright smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --workspace=web --include-workspace-root
+      - run: npm run build --workspace=web
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:mock
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mock-e2e-diagnostics
+          path: .e2e-artifacts/mock-smoke
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   quality:
     name: Quality / lint, format
     runs-on: ubuntu-latest

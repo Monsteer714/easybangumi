@@ -15,6 +15,7 @@
     "check:banner-api": "node scripts/check-banner-api.mjs",
     "typecheck:e2e": "tsc --noEmit -p e2e/tsconfig.json",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "test:e2e:mock": "playwright test --config e2e/mock/playwright.config.ts",
     "test:e2e:summary": "node scripts/ci/e2e-summary.mjs",
     "e2e:ingestion": "bash scripts/ci/e2e-ingestion-playback.sh"
   },

@@ -14,6 +14,7 @@ mkdirSync(playwrightDir, { recursive: true })
 export default defineConfig({
   testDir: '.',
   testMatch: '*.spec.ts',
+  testIgnore: 'mock/**',
   timeout: 240_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,

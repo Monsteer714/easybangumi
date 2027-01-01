@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service'
 import { BangumiClient, type BangumiCurrentUser, type BangumiTokenResponse } from './bangumi.client'
 import type { BangumiOAuthConfig } from './bangumi.config'
 import { isSafeBangumiReturnTo, type BangumiStartInput } from './bangumi-auth.dto'
+import { bestEffortEnqueueBangumiSync } from './bangumi-outbox'
 import { BANGUMI_OAUTH_CONFIG } from './bangumi.module'
 import { encryptBangumiToken } from './token-crypto'
 
@@ -213,11 +214,15 @@ export class BangumiOAuthService {
           if (existing.bangumiUserId !== current.id) {
             return { kind: 'conflict' as const }
           }
-          const failed = await tx.bangumiSyncOutbox.findMany({
-            where: { accountId: existing.id, state: BangumiOutboxState.FAILED },
-            select: { seq: true },
+          const pendingOrFailed = await tx.bangumiSyncOutbox.findMany({
+            where: {
+              accountId: existing.id,
+              state: { in: [BangumiOutboxState.PENDING, BangumiOutboxState.FAILED] },
+            },
+            select: { seq: true, state: true },
             orderBy: { seq: 'asc' },
           })
+          const failed = pendingOrFailed.filter((row) => row.state === BangumiOutboxState.FAILED)
           await tx.bangumiAccount.update({
             where: { id: existing.id },
             data: {
@@ -244,7 +249,10 @@ export class BangumiOAuthService {
               },
             })
           }
-          return { kind: 'reauth' as const, seqs: failed.map((row) => row.seq) }
+          return {
+            kind: 'reauth' as const,
+            seqs: pendingOrFailed.map((row) => row.seq),
+          }
         }
 
         const owner = await tx.bangumiAccount.findUnique({
@@ -353,40 +361,44 @@ export class BangumiOAuthService {
 
     const now = new Date()
     const result = await this.prisma.$transaction(async (tx) => {
-      const failed = await tx.bangumiSyncOutbox.findMany({
-        where: { accountId: account.id, state: BangumiOutboxState.FAILED },
-        select: { seq: true },
+      const pendingOrFailed = await tx.bangumiSyncOutbox.findMany({
+        where: {
+          accountId: account.id,
+          state: { in: [BangumiOutboxState.PENDING, BangumiOutboxState.FAILED] },
+        },
+        select: { seq: true, state: true },
         orderBy: { seq: 'asc' },
       })
-      if (failed.length === 0) return { requeued: 0, seqs: [] as number[] }
-      const updated = await tx.bangumiSyncOutbox.updateMany({
-        where: { accountId: account.id, state: BangumiOutboxState.FAILED },
-        data: {
-          state: BangumiOutboxState.PENDING,
-          attempts: 0,
-          nextAttemptAt: now,
-          lastError: null,
-        },
-      })
-      await tx.bangumiAccount.update({
-        where: { id: account.id },
-        data: { lastError: null },
-      })
-      return { requeued: updated.count, seqs: failed.map((row) => row.seq) }
+      const failed = pendingOrFailed.filter((row) => row.state === BangumiOutboxState.FAILED)
+      let requeued = 0
+      if (failed.length > 0) {
+        const updated = await tx.bangumiSyncOutbox.updateMany({
+          where: { accountId: account.id, state: BangumiOutboxState.FAILED },
+          data: {
+            state: BangumiOutboxState.PENDING,
+            attempts: 0,
+            nextAttemptAt: now,
+            lastError: null,
+          },
+        })
+        requeued = updated.count
+        await tx.bangumiAccount.update({
+          where: { id: account.id },
+          data: { lastError: null },
+        })
+      }
+      return {
+        requeued,
+        seqs: pendingOrFailed.map((row) => row.seq),
+      }
     })
     this.enqueueBestEffort(result.seqs)
     return { requeued: result.requeued }
   }
 
   private enqueueBestEffort(seqs: number[]): void {
-    for (const seq of seqs) {
-      try {
-        void Promise.resolve(this.jobs.enqueueBangumiSync(seq)).catch(() => {
-          this.logger.warn(`Failed to enqueue Bangumi outbox event ${seq}`)
-        })
-      } catch {
-        this.logger.warn(`Failed to enqueue Bangumi outbox event ${seq}`)
-      }
-    }
+    bestEffortEnqueueBangumiSync(this.jobs, seqs, (seq) => {
+      this.logger.warn(`Failed to enqueue Bangumi outbox event ${seq}`)
+    })
   }
 }

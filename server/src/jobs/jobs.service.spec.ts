@@ -128,6 +128,7 @@ describe('JobsService', () => {
     expect(counts.acquisition).toMatchObject({ wait: 1, active: 0, failed: 0 })
     expect(counts.transcode).toMatchObject({ wait: 0, active: 0, failed: 0 })
     expect(counts.maintenance).toMatchObject({ wait: 0, active: 0, failed: 0 })
+    expect(counts).not.toHaveProperty('bangumi')
   })
 
   it('enqueues one transcode job per task and carries the task id', async () => {
@@ -180,7 +181,7 @@ describe('JobsService', () => {
     expect(bangumi.add).toHaveBeenCalledWith(
       JOB_NAMES.bangumiSync,
       { outboxId: 12 },
-      expect.objectContaining({ jobId: 'bangumi-sync-12' }),
+      expect.objectContaining({ attempts: 1, jobId: 'bangumi-sync-12' }),
     )
   })
 

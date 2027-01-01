@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common'
 import { BangumiOutboxKind, BangumiOutboxState, LibraryStatus } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { JobsPort } from '../jobs/contracts'
 import type { PrismaService } from '../prisma/prisma.service'
 import {
   libraryListQuerySchema,
@@ -96,7 +97,7 @@ describe('LibraryService', () => {
     })
     prisma.libraryEntry.updateMany.mockResolvedValue({ count: 0 })
     prisma.bangumiAccount.findUnique.mockResolvedValue(null)
-    prisma.bangumiSyncOutbox.create.mockResolvedValue({})
+    prisma.bangumiSyncOutbox.create.mockResolvedValue({ seq: 11 })
     prisma.bangumiSyncOutbox.createMany.mockResolvedValue({ count: 1 })
     prisma.bangumiSyncOutbox.findUnique.mockResolvedValue(null)
     prisma.bangumiSyncOutbox.updateMany.mockResolvedValue({ count: 0 })
@@ -304,6 +305,7 @@ describe('LibraryService', () => {
           status: LibraryStatus.WATCHING,
           nextAttemptAt: expect.any(Date),
         }),
+        select: { seq: true },
       })
       expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenCalledWith({
         data: [
@@ -730,6 +732,7 @@ describe('LibraryService', () => {
           animeId: 'a1',
           status: LibraryStatus.WATCHING,
         }),
+        select: { seq: true },
       })
       expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenCalledTimes(2)
       expect(prisma.bangumiSyncOutbox.createMany).toHaveBeenNthCalledWith(1, {
@@ -777,6 +780,7 @@ describe('LibraryService', () => {
           kind: BangumiOutboxKind.COLLECTION_STATUS,
           status: LibraryStatus.DONE,
         }),
+        select: { seq: true },
       })
       expect(prisma.watchProgress.findMany).not.toHaveBeenCalled()
       expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
@@ -832,6 +836,161 @@ describe('LibraryService', () => {
       prisma.libraryEntry.deleteMany.mockResolvedValueOnce({ count: 0 })
       await expect(service.remove('u1', 'a1')).resolves.toEqual({ deleted: false })
       expect(prisma.bangumiSyncOutbox.updateMany).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Bangumi best-effort enqueue after commit', () => {
+    function createJobs() {
+      return {
+        enqueueBangumiSync: vi.fn(async (_seq: number): Promise<void> => undefined),
+      }
+    }
+
+    function serviceWithJobs(jobs: ReturnType<typeof createJobs>): LibraryService {
+      return new LibraryService(prisma as unknown as PrismaService, jobs as unknown as JobsPort)
+    }
+
+    function mockLinkedAccount(accountId = 'acct-1') {
+      prisma.bangumiAccount.findUnique.mockResolvedValue({ id: accountId })
+    }
+
+    it('enqueues setStatus collection and backfill seqs in order after commit', async () => {
+      const jobs = createJobs()
+      const local = serviceWithJobs(jobs)
+      mockLinkedAccount()
+      prisma.libraryEntry.findUnique.mockResolvedValue(null)
+      prisma.libraryEntry.create.mockResolvedValue({
+        animeId: 'a1',
+        status: LibraryStatus.WATCHING,
+        addedAt: date('2026-01-01T00:00:00Z'),
+        updatedAt: date('2026-01-01T00:00:00Z'),
+      })
+      prisma.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }, { episodeId: 'ep2' }])
+      prisma.bangumiSyncOutbox.create.mockResolvedValue({ seq: 15 })
+      prisma.bangumiSyncOutbox.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ seq: 12 })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ seq: 18 })
+
+      await local.setStatus('u1', 'a1', LibraryStatus.WATCHING)
+
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[12], [15], [18]])
+    })
+
+    it('enqueues progress promotion and completion seqs and skips unchanged progress', async () => {
+      const jobs = createJobs()
+      const local = serviceWithJobs(jobs)
+      let stored = {
+        episodeId: 'ep1',
+        positionSec: 100,
+        durationSec: 1440,
+        completed: false,
+        clientUpdatedAt: date('2026-01-01T00:00:00Z'),
+        updatedAt: date('2026-01-01T00:00:00Z'),
+      }
+      prisma.watchProgress.findUnique.mockImplementation(async () => ({
+        completed: stored.completed,
+      }))
+      prisma.watchProgress.updateMany.mockImplementation(async (args: unknown) => {
+        const { where, data } = args as {
+          where: { clientUpdatedAt?: { lt?: Date } }
+          data: Partial<typeof stored>
+        }
+        const incoming = where.clientUpdatedAt?.lt
+        if (!(incoming instanceof Date) || stored.clientUpdatedAt.getTime() >= incoming.getTime()) {
+          return { count: 0 }
+        }
+        stored = { ...stored, ...data }
+        return { count: 1 }
+      })
+      prisma.watchProgress.findUniqueOrThrow.mockImplementation(async () => ({
+        episodeId: stored.episodeId,
+        positionSec: stored.positionSec,
+        durationSec: stored.durationSec,
+        completed: stored.completed,
+        updatedAt: stored.updatedAt,
+      }))
+      mockLinkedAccount()
+      prisma.libraryEntry.findUnique.mockResolvedValue({ status: LibraryStatus.WISH })
+      prisma.libraryEntry.updateMany.mockResolvedValue({ count: 1 })
+      prisma.bangumiSyncOutbox.create.mockResolvedValue({ seq: 20 })
+      prisma.bangumiSyncOutbox.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ seq: 21 })
+
+      await local.updateProgress('u1', 'ep1', {
+        positionSec: 1440,
+        durationSec: 1440,
+        clientUpdatedAt: date('2026-01-02T00:00:00Z'),
+      })
+
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[20], [21]])
+
+      jobs.enqueueBangumiSync.mockClear()
+      await local.updateProgress('u1', 'ep1', {
+        positionSec: 1440,
+        durationSec: 1440,
+        completed: true,
+        clientUpdatedAt: date('2026-01-01T00:00:00Z'),
+      })
+      expect(jobs.enqueueBangumiSync).not.toHaveBeenCalled()
+    })
+
+    it('still returns successful API results when enqueue fails or rejects', async () => {
+      const jobs = createJobs()
+      jobs.enqueueBangumiSync
+        .mockRejectedValueOnce(new Error('redis down'))
+        .mockImplementationOnce(() => {
+          throw new Error('redis down synchronously')
+        })
+      const local = serviceWithJobs(jobs)
+      mockLinkedAccount()
+      prisma.libraryEntry.findUnique.mockResolvedValue(null)
+      prisma.libraryEntry.create.mockResolvedValue({
+        animeId: 'a1',
+        status: LibraryStatus.WISH,
+        addedAt: date('2026-01-01T00:00:00Z'),
+        updatedAt: date('2026-01-01T00:00:00Z'),
+      })
+      prisma.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }])
+      prisma.bangumiSyncOutbox.create.mockResolvedValue({ seq: 31 })
+      prisma.bangumiSyncOutbox.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ seq: 32 })
+
+      await expect(local.setStatus('u1', 'a1', LibraryStatus.WISH)).resolves.toMatchObject({
+        status: LibraryStatus.WISH,
+      })
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[31], [32]])
+    })
+
+    it('does not enqueue when the transaction fails', async () => {
+      const jobs = createJobs()
+      const local = serviceWithJobs(jobs)
+      mockLinkedAccount()
+      prisma.libraryEntry.findUnique.mockResolvedValue(null)
+      prisma.libraryEntry.create.mockResolvedValue({
+        animeId: 'a1',
+        status: LibraryStatus.WISH,
+        addedAt: date('2026-01-01T00:00:00Z'),
+        updatedAt: date('2026-01-01T00:00:00Z'),
+      })
+      prisma.$transaction.mockRejectedValueOnce(new Error('write failed'))
+
+      await expect(local.setStatus('u1', 'a1', LibraryStatus.WISH)).rejects.toThrow('write failed')
+      expect(jobs.enqueueBangumiSync).not.toHaveBeenCalled()
+    })
+
+    it('does not enqueue remove cancellations', async () => {
+      const jobs = createJobs()
+      const local = serviceWithJobs(jobs)
+      mockLinkedAccount()
+      prisma.libraryEntry.deleteMany.mockResolvedValueOnce({ count: 1 })
+      prisma.bangumiSyncOutbox.updateMany.mockResolvedValueOnce({ count: 1 })
+
+      await expect(local.remove('u1', 'a1')).resolves.toEqual({ deleted: true })
+      expect(jobs.enqueueBangumiSync).not.toHaveBeenCalled()
     })
   })
 })

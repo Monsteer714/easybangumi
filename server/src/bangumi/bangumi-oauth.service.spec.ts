@@ -402,7 +402,11 @@ describe('BangumiOAuthService', () => {
         async (args: { where: Record<string, unknown> }) =>
           'userId' in args.where ? existing : null,
       )
-      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 5 }, { seq: 9 }])
+      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([
+        { seq: 9, state: 'FAILED' },
+        { seq: 1, state: 'PENDING' },
+        { seq: 5, state: 'FAILED' },
+      ])
       prisma.bangumiSyncOutbox.updateMany.mockResolvedValue({ count: 2 })
 
       const location = await service.callback({
@@ -424,8 +428,8 @@ describe('BangumiOAuthService', () => {
       })
       expect(update.data.accessTokenCiphertext.startsWith('v1:')).toBe(true)
       expect(prisma.bangumiSyncOutbox.findMany).toHaveBeenCalledWith({
-        where: { accountId: 'acct-1', state: 'FAILED' },
-        select: { seq: true },
+        where: { accountId: 'acct-1', state: { in: ['PENDING', 'FAILED'] } },
+        select: { seq: true, state: true },
         orderBy: { seq: 'asc' },
       })
       expect(prisma.bangumiSyncOutbox.updateMany).toHaveBeenCalledWith({
@@ -437,9 +441,7 @@ describe('BangumiOAuthService', () => {
           lastError: null,
         },
       })
-      expect(jobs.enqueueBangumiSync).toHaveBeenCalledTimes(2)
-      expect(jobs.enqueueBangumiSync).toHaveBeenNthCalledWith(1, 5)
-      expect(jobs.enqueueBangumiSync).toHaveBeenNthCalledWith(2, 9)
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[1], [5], [9]])
     })
 
     it('updates refresh token when reauthorization returns one and skips reset when no FAILED rows', async () => {
@@ -465,6 +467,23 @@ describe('BangumiOAuthService', () => {
       expect(data.refreshTokenCiphertext).not.toBe('v1:old-refresh-ciphertext')
       expect(prisma.bangumiSyncOutbox.updateMany).not.toHaveBeenCalled()
       expect(jobs.enqueueBangumiSync).not.toHaveBeenCalled()
+    })
+
+    it('enqueues existing PENDING rows on reauthorization without resetting them', async () => {
+      mockValidState()
+      mockTokensAndUser({ accessToken: 'new-access' }, { id: 42, username: 'alice' })
+      prisma.bangumiAccount.findUnique.mockResolvedValue({
+        id: 'acct-1',
+        bangumiUserId: 42,
+        refreshTokenCiphertext: null,
+      })
+      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 4, state: 'PENDING' }])
+
+      await expect(
+        service.callback({ state: 'state', code: 'code', userId: 'user-1' }),
+      ).resolves.toBe('/library?tab=1&bangumi=reauth#top')
+      expect(prisma.bangumiSyncOutbox.updateMany).not.toHaveBeenCalled()
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[4]])
     })
 
     it('returns conflict without writes when a different Bangumi user is linked to the current user', async () => {
@@ -558,7 +577,7 @@ describe('BangumiOAuthService', () => {
         bangumiUserId: 42,
         refreshTokenCiphertext: null,
       })
-      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 3 }])
+      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 3, state: 'FAILED' }])
       prisma.bangumiSyncOutbox.updateMany.mockResolvedValue({ count: 1 })
       jobs.enqueueBangumiSync.mockRejectedValue(new Error('redis down'))
 
@@ -665,13 +684,22 @@ describe('BangumiOAuthService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled()
     })
 
-    it('resets all FAILED rows, clears account.lastError, and enqueues them', async () => {
+    it('resets FAILED rows, clears account.lastError, and enqueues PENDING plus reset rows', async () => {
       prisma.bangumiAccount.findUnique.mockResolvedValue({ id: 'acct-1', status: 'ACTIVE' })
-      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 3 }, { seq: 7 }])
+      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([
+        { seq: 3, state: 'FAILED' },
+        { seq: 1, state: 'PENDING' },
+        { seq: 7, state: 'FAILED' },
+      ])
       prisma.bangumiSyncOutbox.updateMany.mockResolvedValue({ count: 2 })
       prisma.bangumiAccount.update.mockResolvedValue({})
 
       await expect(service.retry('user-1')).resolves.toEqual({ requeued: 2 })
+      expect(prisma.bangumiSyncOutbox.findMany).toHaveBeenCalledWith({
+        where: { accountId: 'acct-1', state: { in: ['PENDING', 'FAILED'] } },
+        select: { seq: true, state: true },
+        orderBy: { seq: 'asc' },
+      })
       expect(prisma.bangumiSyncOutbox.updateMany).toHaveBeenCalledWith({
         where: { accountId: 'acct-1', state: 'FAILED' },
         data: {
@@ -685,10 +713,10 @@ describe('BangumiOAuthService', () => {
         where: { id: 'acct-1' },
         data: { lastError: null },
       })
-      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[3], [7]])
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[1], [3], [7]])
     })
 
-    it('returns zero without mutations when there are no FAILED rows', async () => {
+    it('returns zero without mutations when there are no rows', async () => {
       prisma.bangumiAccount.findUnique.mockResolvedValue({ id: 'acct-1', status: 'ACTIVE' })
       prisma.bangumiSyncOutbox.findMany.mockResolvedValue([])
 
@@ -698,9 +726,22 @@ describe('BangumiOAuthService', () => {
       expect(jobs.enqueueBangumiSync).not.toHaveBeenCalled()
     })
 
+    it('enqueues existing PENDING rows with requeued zero when no FAILED rows exist', async () => {
+      prisma.bangumiAccount.findUnique.mockResolvedValue({ id: 'acct-1', status: 'ACTIVE' })
+      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 4, state: 'PENDING' }])
+
+      await expect(service.retry('user-1')).resolves.toEqual({ requeued: 0 })
+      expect(prisma.bangumiSyncOutbox.updateMany).not.toHaveBeenCalled()
+      expect(prisma.bangumiAccount.update).not.toHaveBeenCalled()
+      expect(jobs.enqueueBangumiSync.mock.calls).toEqual([[4]])
+    })
+
     it('still returns the requeued count when enqueue fails synchronously or asynchronously', async () => {
       prisma.bangumiAccount.findUnique.mockResolvedValue({ id: 'acct-1', status: 'ACTIVE' })
-      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([{ seq: 5 }, { seq: 6 }])
+      prisma.bangumiSyncOutbox.findMany.mockResolvedValue([
+        { seq: 5, state: 'FAILED' },
+        { seq: 6, state: 'FAILED' },
+      ])
       prisma.bangumiSyncOutbox.updateMany.mockResolvedValue({ count: 2 })
       jobs.enqueueBangumiSync.mockRejectedValueOnce(new Error('redis down'))
       jobs.enqueueBangumiSync.mockImplementationOnce(() => {

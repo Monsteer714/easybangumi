@@ -407,9 +407,9 @@ Remaining:
 ## Bangumi account linking (Phase 3 feature)
 
 Status: the existing account menu integrates the Bangumi account-linking API
-without adding a page route; backend fake-client tests cover the contract, while
-real Bangumi OAuth credentials/authorization and worker delivery remain
-unverified.
+without adding a page route; backend fake-client and PG/Redis tests cover the
+contract including the Phase 5 outbox worker/sweeper, while real Bangumi OAuth
+credentials/authorization and live delivery remain unverified.
 
 Implemented:
 
@@ -442,9 +442,11 @@ Limits:
 
 - Tokens and OAuth codes never enter frontend storage or URLs; the browser only
   receives result query parameters.
-- Retry/reauthorization only reset DB state and best-effort enqueue the Phase 5
-  worker queue; no sync delivery runs in Phase 3, and real OAuth/browser flow
-  verification remains pending.
+- Retry/reauthorization reset DB state and best-effort enqueue reset `FAILED`
+  plus existing `PENDING` rows for the Phase 5 worker; delivery ordering,
+  token refresh, backoff/stale recovery and visible failures are covered by
+  backend tests, but real OAuth/browser flow and live Bangumi write
+  verification remain pending.
 
 ## Non-goals and limits
 

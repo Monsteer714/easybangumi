@@ -1,4 +1,5 @@
 import { BangumiOutboxKind, BangumiOutboxState, LibraryStatus, type Prisma } from '@prisma/client'
+import type { JobsPort } from '../jobs/contracts'
 
 export type BangumiOutboxTx = Pick<
   Prisma.TransactionClient,
@@ -22,8 +23,8 @@ export async function enqueueCollectionStatusEvent(
   animeId: string,
   status: LibraryStatus,
   now = new Date(),
-): Promise<void> {
-  await tx.bangumiSyncOutbox.create({
+): Promise<number> {
+  const created = await tx.bangumiSyncOutbox.create({
     data: {
       accountId,
       kind: BangumiOutboxKind.COLLECTION_STATUS,
@@ -31,7 +32,9 @@ export async function enqueueCollectionStatusEvent(
       status,
       nextAttemptAt: now,
     },
+    select: { seq: true },
   })
+  return created.seq
 }
 
 export async function enqueueEpisodeWatchedEvent(
@@ -40,20 +43,21 @@ export async function enqueueEpisodeWatchedEvent(
   animeId: string,
   episodeId: string,
   now = new Date(),
-): Promise<void> {
-  const existing = await tx.bangumiSyncOutbox.findUnique({
-    where: {
-      accountId_kind_episodeId: {
-        accountId,
-        kind: BangumiOutboxKind.EPISODE_WATCHED,
-        episodeId,
-      },
+): Promise<number | null> {
+  const uniqueKey = {
+    accountId_kind_episodeId: {
+      accountId,
+      kind: BangumiOutboxKind.EPISODE_WATCHED,
+      episodeId,
     },
+  }
+  const existing = await tx.bangumiSyncOutbox.findUnique({
+    where: uniqueKey,
     select: { seq: true, state: true },
   })
   if (existing) {
     if (existing.state === BangumiOutboxState.CANCELLED) {
-      await tx.bangumiSyncOutbox.updateMany({
+      const reactivated = await tx.bangumiSyncOutbox.updateMany({
         where: { seq: existing.seq, state: BangumiOutboxState.CANCELLED },
         data: {
           state: BangumiOutboxState.PENDING,
@@ -62,8 +66,9 @@ export async function enqueueEpisodeWatchedEvent(
           lastError: null,
         },
       })
+      return reactivated.count > 0 ? existing.seq : null
     }
-    return
+    return null
   }
 
   const created = await tx.bangumiSyncOutbox.createMany({
@@ -78,31 +83,31 @@ export async function enqueueEpisodeWatchedEvent(
     ],
     skipDuplicates: true,
   })
-  if (created.count === 0) {
-    // A concurrent insert won the unique key; only reactivate if it was
-    // already cancelled by the time it became visible.
-    const current = await tx.bangumiSyncOutbox.findUnique({
-      where: {
-        accountId_kind_episodeId: {
-          accountId,
-          kind: BangumiOutboxKind.EPISODE_WATCHED,
-          episodeId,
-        },
-      },
-      select: { seq: true, state: true },
+  if (created.count > 0) {
+    const row = await tx.bangumiSyncOutbox.findUnique({
+      where: uniqueKey,
+      select: { seq: true },
     })
-    if (current?.state === BangumiOutboxState.CANCELLED) {
-      await tx.bangumiSyncOutbox.updateMany({
-        where: { seq: current.seq, state: BangumiOutboxState.CANCELLED },
-        data: {
-          state: BangumiOutboxState.PENDING,
-          attempts: 0,
-          nextAttemptAt: now,
-          lastError: null,
-        },
-      })
-    }
+    return row?.seq ?? null
   }
+
+  // A concurrent insert won the unique key; only reactivate if it was
+  // already cancelled by the time it became visible.
+  const current = await tx.bangumiSyncOutbox.findUnique({
+    where: uniqueKey,
+    select: { seq: true, state: true },
+  })
+  if (current?.state !== BangumiOutboxState.CANCELLED) return null
+  const reactivated = await tx.bangumiSyncOutbox.updateMany({
+    where: { seq: current.seq, state: BangumiOutboxState.CANCELLED },
+    data: {
+      state: BangumiOutboxState.PENDING,
+      attempts: 0,
+      nextAttemptAt: now,
+      lastError: null,
+    },
+  })
+  return reactivated.count > 0 ? current.seq : null
 }
 
 export async function backfillCompletedEpisodeEvents(
@@ -111,7 +116,7 @@ export async function backfillCompletedEpisodeEvents(
   userId: string,
   animeId: string,
   now = new Date(),
-): Promise<void> {
+): Promise<number[]> {
   const completed = await tx.watchProgress.findMany({
     where: {
       userId,
@@ -121,9 +126,12 @@ export async function backfillCompletedEpisodeEvents(
     select: { episodeId: true },
     orderBy: { episode: { number: 'asc' } },
   })
+  const seqs: number[] = []
   for (const row of completed) {
-    await enqueueEpisodeWatchedEvent(tx, accountId, animeId, row.episodeId, now)
+    const seq = await enqueueEpisodeWatchedEvent(tx, accountId, animeId, row.episodeId, now)
+    if (seq !== null) seqs.push(seq)
   }
+  return seqs
 }
 
 export async function cancelPendingOutboxForAnime(
@@ -137,4 +145,19 @@ export async function cancelPendingOutboxForAnime(
     where: { accountId, animeId, state: BangumiOutboxState.PENDING },
     data: { state: BangumiOutboxState.CANCELLED },
   })
+}
+
+export function bestEffortEnqueueBangumiSync(
+  jobs: JobsPort | undefined,
+  seqs: number[],
+  onError: (seq: number) => void,
+): void {
+  if (!jobs) return
+  for (const seq of [...new Set(seqs)].sort((left, right) => left - right)) {
+    try {
+      void Promise.resolve(jobs.enqueueBangumiSync(seq)).catch(() => onError(seq))
+    } catch {
+      onError(seq)
+    }
+  }
 }

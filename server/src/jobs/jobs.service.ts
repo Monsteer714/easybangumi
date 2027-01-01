@@ -172,7 +172,11 @@ export class JobsService implements JobsPort, OnModuleDestroy {
       await this.addStableJob(
         (id) => this.bangumi.getJob(id),
         (id) =>
-          this.bangumi.add(JOB_NAMES.bangumiSync, { outboxId }, { ...JOB_OPTIONS, jobId: id }),
+          this.bangumi.add(
+            JOB_NAMES.bangumiSync,
+            { outboxId },
+            { ...JOB_OPTIONS, attempts: 1, jobId: id },
+          ),
         jobId,
       )
     } catch (error) {

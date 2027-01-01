@@ -42,6 +42,9 @@ const YEAR_MONTH_PATTERN = /(?<!\d)((?:18|19|20)\d{2})\s*年\s*(1[0-2]|0?[1-9])\
 const COMPACT_DATE_PATTERN = /(?<!\d)((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/g
 const SIZE_PATTERN = /(?<![\d.])(\d+(?:\.\d+)?)\s*(GB|GiB|MB|MiB|TB)(?![A-Za-z])/gi
 const RECRUIT_PATTERN = /字幕组招募|字幕組招募|招募|招新/g
+const SEASONAL_PREFIX_PATTERN =
+  /^\s*(?:★?\s*\d{1,2}\s*月新番\s*★?|★?\s*新番\s*★?)(?=$|[^\p{L}\p{N}])/iu
+const SEASONAL_PREFIX_EXACT_PATTERN = /^(?:★?\s*\d{1,2}\s*月新番\s*★?|★?\s*新番\s*★?)$/i
 
 const DIMENSION_PATTERN = /(?<![\dA-Za-z])(\d{3,4})\s*[xX×]\s*(\d{3,4})\s*[pP]?(?![\dA-Za-z])/g
 const PROGRESSIVE_PATTERN = /(?<![\dA-Za-z])(\d{3,4})\s*[pP](?![\dA-Za-z])/g
@@ -308,7 +311,7 @@ function isEditionLabel(value: string): boolean {
   if (parts.length === 0) return false
   return parts.every((part) => {
     if (/^(?:tv|web|bd|dvd|uhd|hd|fhd|4k)版?$/i.test(part)) return true
-    return /^(?:完全无修|完全無修|无修|無修|未删减|未刪減|未修正|重制|重置|修复|修復|高码|高碼|收藏|典藏|独播|獨播|完整|完全)版?$/i.test(
+    return /^(?:完全无修|完全無修|无修|無修|未删减|未刪減|未修正|重制|重置|修复|修復|高码|高碼|收藏|典藏|独播|獨播|完整|完全|先行)版?$/i.test(
       part,
     )
   })
@@ -323,6 +326,7 @@ function isIgnorableMetadataChunk(value: string): boolean {
 function isMetadataSegment(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed) return true
+  if (SEASONAL_PREFIX_EXACT_PATTERN.test(trimmed)) return true
   if (isEditionLabel(trimmed)) return true
   if (/^(?:18|19|20)\d{2}$/.test(trimmed)) return true
   if (YEAR_MONTH_EXACT_PATTERN.test(trimmed)) return true
@@ -1295,6 +1299,17 @@ class ReleaseParser {
       this.tagEntries.push({ value: match[0], start: match.index })
       this.evidence.push('tag:recruit')
     })
+
+    for (const chunk of this.chunks) {
+      if (this.isChunkConsumed(chunk)) continue
+      const match = SEASONAL_PREFIX_PATTERN.exec(chunk.text)
+      if (!match) continue
+      const value = match[0].replace(/★/g, '').trim()
+      if (!value) continue
+      this.consume(chunk.start, chunk.start + match[0].length)
+      this.tagEntries.push({ value, start: chunk.start })
+      this.evidence.push('tag:seasonal-prefix')
+    }
 
     this.forEachAvailable(
       /(?<![A-Za-z0-9])(?:SRT|ASS|PGS|VTT)\s*[x×]\s*\d{1,2}(?![A-Za-z0-9])/gi,

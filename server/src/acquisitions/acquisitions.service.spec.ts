@@ -2489,6 +2489,46 @@ describe('RssService.syncFeed', () => {
     ])
   })
 
+  it('matches a seasonal-prefixed title through its cleaned Chinese title', async () => {
+    const feed = makeFeed()
+    const { service, catalog, createdTasks } = makeRssService(
+      feed,
+      [
+        {
+          title: '【动漫国字幕组】★07月新番[来自深渊][01][720P][简体][MP4]',
+          enclosureUrl: 'https://example.com/made-in-abyss-01.torrent',
+          guid: null,
+          pubDate: null,
+        },
+      ],
+      {
+        resolve: (title: string) =>
+          title === '来自深渊'
+            ? {
+                animeId: 'anime-abyss',
+                slug: 'made-in-abyss',
+                titleCn: '来自深渊',
+                confidence: 1,
+                imported: false,
+                source: 'local',
+              }
+            : null,
+      },
+    )
+
+    const summary = await service.syncFeed('feed-1')
+
+    expect(summary).toMatchObject({ created: 1, review: 0, failed: 0 })
+    expect(createdTasks[0]).toMatchObject({
+      animeId: 'anime-abyss',
+      matchedEpisode: 1,
+      matchSource: 'RSS_BOUND',
+    })
+    expect(vi.mocked(catalog.resolveByTitle).mock.calls.map(([title]) => title)).toEqual([
+      '来自深渊',
+    ])
+  })
+
   it('imports a compound-episode release through its romaji title candidate', async () => {
     const feed = makeFeed()
     const { service, catalog, createdTasks } = makeRssService(

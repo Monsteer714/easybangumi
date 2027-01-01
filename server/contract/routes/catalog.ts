@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  AnimeUpdatesPageSchema,
   CalendarDaySchema,
   CatalogAnimeDetailSchema,
   CatalogAnimeListSchema,
@@ -49,6 +50,24 @@ export function registerCatalogRoutes(ctx: ContractContext): void {
     security: [],
     responses: {
       200: ctx.jsonResponse('Genres', z.array(z.string())),
+    },
+  })
+
+  ctx.registry.registerPath({
+    method: 'get',
+    path: '/api/anime/updates',
+    tags: ['catalog'],
+    summary: 'Playable airing anime updates grouped per anime and UTC+8 day',
+    security: [],
+    request: {
+      query: z.object({
+        cursor: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(50).optional(),
+      }),
+    },
+    responses: {
+      200: ctx.jsonResponse('Anime updates page', AnimeUpdatesPageSchema),
+      400: BAD_REQUEST,
     },
   })
 

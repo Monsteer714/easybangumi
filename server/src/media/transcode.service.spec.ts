@@ -622,6 +622,7 @@ describe('TranscodeService', () => {
       id: 'media-1',
       episodeId: EPISODE_ID,
       state: MediaState.READY,
+      readyAt: new Date('2026-12-01T00:00:00.000Z'),
       hlsPath: `hls/${ANIME_ID}/${EPISODE_ID}/master.m3u8`,
       directPath: null,
     })

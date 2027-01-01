@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActivityPreviewPanel } from './ActivityPreviewPanel'
 import { HeaderHoverPanel } from './HeaderHoverPanel'
 import { HistoryPreviewPanel } from './HistoryPreviewPanel'
+import { getAnimeUpdates } from '../api/catalog'
 import { getProgressHistory } from '../api/library'
-import type { ApiProgressHistoryItem } from '../api/types'
+import type { ApiAnimeUpdateItem, ApiProgressHistoryItem } from '../api/types'
 import type { Anime, ProgressEntry } from '../types'
 import { makeAnime, makeProgress } from '../test/factories'
 
@@ -37,7 +39,12 @@ vi.mock('../api/library', () => ({
   getProgressHistory: vi.fn(),
 }))
 
+vi.mock('../api/catalog', () => ({
+  getAnimeUpdates: vi.fn(),
+}))
+
 const getHistoryMock = vi.mocked(getProgressHistory)
+const getUpdatesMock = vi.mocked(getAnimeUpdates)
 
 function renderPanel() {
   return render(
@@ -52,6 +59,7 @@ beforeEach(() => {
   library.progress = []
   catalog.items = []
   getHistoryMock.mockReset()
+  getUpdatesMock.mockReset()
 })
 
 afterEach(() => {
@@ -192,5 +200,73 @@ describe('HistoryPreviewPanel', () => {
       'href',
       '/history',
     )
+  })
+})
+
+describe('ActivityPreviewPanel', () => {
+  const updateItem = (): ApiAnimeUpdateItem => ({
+    anime: {
+      id: 'anime-1',
+      slug: 'frieren',
+      titleCn: '葬送的芙莉莲',
+      titleJa: '葬送のフリーレン',
+      titleRomaji: 'Sousou no Frieren',
+      coverPath: '/covers/frieren.jpg',
+      bannerCoverPath: '/banners/frieren.jpg',
+      year: 2026,
+      season: '秋',
+      totalEpisodes: 12,
+      airedEpisodes: 4,
+    },
+    episode: {
+      id: 'ep-4',
+      animeId: 'anime-1',
+      number: 4,
+      title: null,
+      titleJa: null,
+      durationSec: 1440,
+    },
+    day: '2027-01-01',
+    readyAt: new Date().toISOString(),
+  })
+
+  function renderActivityPanel() {
+    return render(
+      <MemoryRouter>
+        <ActivityPreviewPanel />
+      </MemoryRouter>,
+    )
+  }
+
+  it('fetches the latest six updates and links to the watch page and /activity', async () => {
+    getUpdatesMock.mockResolvedValue({ items: [updateItem()], nextCursor: null })
+
+    renderActivityPanel()
+
+    expect(screen.getByText('加载中…')).toBeInTheDocument()
+    const row = await screen.findByRole('link', { name: /葬送的芙莉莲/ })
+    expect(row).toHaveAttribute('href', '/watch/frieren/4')
+    expect(row).toHaveTextContent('更新至 第 4 话')
+    expect(screen.getByRole('link', { name: '查看全部动态' })).toHaveAttribute('href', '/activity')
+    expect(getUpdatesMock).toHaveBeenCalledWith({ limit: 6 }, { signal: expect.any(AbortSignal) })
+  })
+
+  it('shows the empty state without updates', async () => {
+    getUpdatesMock.mockResolvedValue({ items: [], nextCursor: null })
+
+    renderActivityPanel()
+
+    expect(await screen.findByText('暂无动态')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '查看全部动态' })).toHaveAttribute('href', '/activity')
+  })
+
+  it('shows an error message when the preview request fails', async () => {
+    getUpdatesMock.mockRejectedValue(new Error('network'))
+
+    renderActivityPanel()
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('加载失败，请稍后重试')
+    })
   })
 })

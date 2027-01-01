@@ -158,6 +158,22 @@ Implemented:
    `目录不可用` indicator, so fallback content is never presented as live data.
 5. `refresh()` is exposed on the catalog context so the review import flow can
    reload the catalog after a new Bangumi subject is imported.
+6. `GET /api/anime/updates?cursor=&limit=` is public and read-only. It lists
+   `READY` media sources with a playable `hlsPath` or `directPath` whose anime
+   is `AIRING`, grouped by anime and Asia/Shanghai (UTC+8) calendar day of
+   `MediaSource.readyAt`: one item per anime per day carrying the latest
+   episode that became ready that day (`更新至第 N 话`) and the day's latest
+   `readyAt`. Each item is `{ anime: { id, slug, titleCn, titleJa, titleRomaji,
+coverPath, bannerCoverPath, year, season, totalEpisodes, airedEpisodes },
+episode: { id, animeId, number, title, titleJa, durationSec }, day, readyAt }`
+   with `{ items, nextCursor }` keyset pagination (`limit` 1–50, default 20;
+   malformed cursor 400). `readyAt` is recorded on the first playable
+   publication and preserved across retries. `/activity` renders the update
+   feed as a single-column card stream (`YYYY年M月D日 · 更新了`, wide
+   `bannerCover` fallback `cover` card, `更新至第 N 话`, no social counts) and
+   the header `动态` tool opens a hover/focus preview panel of the latest six
+   updates. Demo mode (`VITE_DEMO_MODE=true`) synthesizes an isolated demo-only
+   feed from the local seed catalog instead of calling the API.
 
 Remaining:
 

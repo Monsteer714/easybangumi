@@ -1027,6 +1027,247 @@ components:
       required:
         - weekday
         - items
+    AnimeUpdateAnime:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        titleCn:
+          type: string
+        titleJa:
+          type: string
+        titleRomaji:
+          type: string
+          nullable: true
+        coverPath:
+          type: string
+          nullable: true
+        bannerCoverPath:
+          type: string
+          nullable: true
+        year:
+          type: integer
+          nullable: true
+        season:
+          type: string
+          nullable: true
+        totalEpisodes:
+          type: integer
+          nullable: true
+        airedEpisodes:
+          type: integer
+      required:
+        - id
+        - slug
+        - titleCn
+        - titleJa
+        - titleRomaji
+        - coverPath
+        - bannerCoverPath
+        - year
+        - season
+        - totalEpisodes
+        - airedEpisodes
+    AnimeUpdateEpisode:
+      type: object
+      properties:
+        id:
+          type: string
+        animeId:
+          type: string
+        number:
+          type: number
+        title:
+          type: string
+          nullable: true
+        titleJa:
+          type: string
+          nullable: true
+        durationSec:
+          type: integer
+          nullable: true
+      required:
+        - id
+        - animeId
+        - number
+        - title
+        - titleJa
+        - durationSec
+    AnimeUpdateItem:
+      type: object
+      properties:
+        anime:
+          type: object
+          properties:
+            id:
+              type: string
+            slug:
+              type: string
+            titleCn:
+              type: string
+            titleJa:
+              type: string
+            titleRomaji:
+              type: string
+              nullable: true
+            coverPath:
+              type: string
+              nullable: true
+            bannerCoverPath:
+              type: string
+              nullable: true
+            year:
+              type: integer
+              nullable: true
+            season:
+              type: string
+              nullable: true
+            totalEpisodes:
+              type: integer
+              nullable: true
+            airedEpisodes:
+              type: integer
+          required:
+            - id
+            - slug
+            - titleCn
+            - titleJa
+            - titleRomaji
+            - coverPath
+            - bannerCoverPath
+            - year
+            - season
+            - totalEpisodes
+            - airedEpisodes
+        episode:
+          type: object
+          properties:
+            id:
+              type: string
+            animeId:
+              type: string
+            number:
+              type: number
+            title:
+              type: string
+              nullable: true
+            titleJa:
+              type: string
+              nullable: true
+            durationSec:
+              type: integer
+              nullable: true
+          required:
+            - id
+            - animeId
+            - number
+            - title
+            - titleJa
+            - durationSec
+        day:
+          type: string
+        readyAt:
+          type: string
+          format: date-time
+      required:
+        - anime
+        - episode
+        - day
+        - readyAt
+    AnimeUpdatesPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              anime:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  slug:
+                    type: string
+                  titleCn:
+                    type: string
+                  titleJa:
+                    type: string
+                  titleRomaji:
+                    type: string
+                    nullable: true
+                  coverPath:
+                    type: string
+                    nullable: true
+                  bannerCoverPath:
+                    type: string
+                    nullable: true
+                  year:
+                    type: integer
+                    nullable: true
+                  season:
+                    type: string
+                    nullable: true
+                  totalEpisodes:
+                    type: integer
+                    nullable: true
+                  airedEpisodes:
+                    type: integer
+                required:
+                  - id
+                  - slug
+                  - titleCn
+                  - titleJa
+                  - titleRomaji
+                  - coverPath
+                  - bannerCoverPath
+                  - year
+                  - season
+                  - totalEpisodes
+                  - airedEpisodes
+              episode:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  animeId:
+                    type: string
+                  number:
+                    type: number
+                  title:
+                    type: string
+                    nullable: true
+                  titleJa:
+                    type: string
+                    nullable: true
+                  durationSec:
+                    type: integer
+                    nullable: true
+                required:
+                  - id
+                  - animeId
+                  - number
+                  - title
+                  - titleJa
+                  - durationSec
+              day:
+                type: string
+              readyAt:
+                type: string
+                format: date-time
+            required:
+              - anime
+              - episode
+              - day
+              - readyAt
+        nextCursor:
+          type: string
+          nullable: true
+      required:
+        - items
+        - nextCursor
     BangumiSearchQuery:
       type: object
       properties:
@@ -5119,6 +5360,38 @@ paths:
                 type: array
                 items:
                   type: string
+  /api/anime/updates:
+    get:
+      tags:
+        - catalog
+      summary: Playable airing anime updates grouped per anime and UTC+8 day
+      security: []
+      parameters:
+        - schema:
+            type: string
+          required: false
+          name: cursor
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+          required: false
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: Anime updates page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnimeUpdatesPage"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/anime/{slug}/episodes:
     get:
       tags:

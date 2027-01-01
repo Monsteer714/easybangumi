@@ -1,9 +1,9 @@
-import { NotFoundException } from '@nestjs/common'
+import { BadRequestException, NotFoundException } from '@nestjs/common'
 import { AnimeStatus, MediaState, Prisma } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../prisma/prisma.service'
 import { CatalogService } from './catalog.service'
-import { CatalogListQuerySchema, type CatalogListQuery } from './dto'
+import { CatalogListQuerySchema, CatalogUpdatesQuerySchema, type CatalogListQuery } from './dto'
 
 interface FakeRow {
   id: string
@@ -62,10 +62,12 @@ function createPrismaMock() {
   const findMany = vi.fn(async (_args: Prisma.AnimeFindManyArgs): Promise<unknown[]> => [])
   const count = vi.fn(async (_args: Prisma.AnimeCountArgs): Promise<number> => 0)
   const findUnique = vi.fn(async (_args: Prisma.AnimeFindUniqueArgs): Promise<unknown> => null)
+  const queryRaw = vi.fn<(query: unknown) => Promise<unknown[]>>(async () => [])
   const prisma = {
     anime: { findMany, count, findUnique },
+    $queryRaw: queryRaw,
   } as unknown as PrismaService
-  return { prisma, findMany, count, findUnique }
+  return { prisma, findMany, count, findUnique, queryRaw }
 }
 
 describe('CatalogService', () => {
@@ -159,6 +161,138 @@ describe('CatalogService', () => {
   it('rejects page sizes above the public limit in the query schema', () => {
     const result = CatalogListQuerySchema.safeParse({ pageSize: '49' })
     expect(result.success).toBe(false)
+  })
+
+  describe('updates', () => {
+    const updateRow = (overrides: Record<string, unknown> = {}) => ({
+      animeId: 'a1',
+      slug: 'anime-a1',
+      titleCn: '动画 A',
+      titleJa: 'アニメ A',
+      titleRomaji: 'Anime A',
+      coverPath: '/covers/a1.jpg',
+      bannerCoverPath: '/banners/a1.jpg',
+      year: 2026,
+      season: '秋',
+      totalEpisodes: 12,
+      airedEpisodes: 6,
+      episodeId: 'ep3',
+      episodeNumber: 3,
+      episodeTitle: '第三话',
+      episodeTitleJa: '第3話',
+      durationSec: 1440,
+      day: '2026-12-31',
+      readyAt: new Date('2026-12-31T15:00:00.000Z'),
+      ...overrides,
+    })
+
+    it('maps grouped update rows and reports a next cursor when more exist', async () => {
+      const { prisma, queryRaw } = createPrismaMock()
+      queryRaw.mockResolvedValueOnce([
+        updateRow(),
+        updateRow({
+          animeId: 'a2',
+          slug: 'anime-a2',
+          episodeId: 'ep1',
+          episodeNumber: 1,
+          readyAt: new Date('2026-12-30T15:00:00.000Z'),
+          day: '2026-12-30',
+        }),
+      ])
+      const service = new CatalogService(prisma)
+
+      const result = await service.updates({ limit: 1 })
+
+      expect(result.items).toEqual([
+        {
+          anime: {
+            id: 'a1',
+            slug: 'anime-a1',
+            titleCn: '动画 A',
+            titleJa: 'アニメ A',
+            titleRomaji: 'Anime A',
+            coverPath: '/covers/a1.jpg',
+            bannerCoverPath: '/banners/a1.jpg',
+            year: 2026,
+            season: '秋',
+            totalEpisodes: 12,
+            airedEpisodes: 6,
+          },
+          episode: {
+            id: 'ep3',
+            animeId: 'a1',
+            number: 3,
+            title: '第三话',
+            titleJa: '第3話',
+            durationSec: 1440,
+          },
+          day: '2026-12-31',
+          readyAt: new Date('2026-12-31T15:00:00.000Z'),
+        },
+      ])
+      expect(result.nextCursor).toEqual(expect.any(String))
+
+      const firstQuery = queryRaw.mock.calls[0]?.[0] as { sql: string; values: unknown[] }
+      expect(firstQuery.sql).toContain('DISTINCT ON')
+      expect(firstQuery.sql).toContain(`INTERVAL '8 hours'`)
+      expect(firstQuery.sql).toContain(`a.status = 'AIRING'`)
+      expect(firstQuery.sql).not.toContain('grouped."readyAt" <')
+      expect(firstQuery.values).toEqual([2])
+    })
+
+    it('passes the keyset cursor and returns no cursor on the last page', async () => {
+      const { prisma, queryRaw } = createPrismaMock()
+      const first = updateRow()
+      queryRaw.mockResolvedValueOnce([first, updateRow({ animeId: 'a2' })])
+      const service = new CatalogService(prisma)
+
+      const page1 = await service.updates({ limit: 1 })
+      queryRaw.mockResolvedValueOnce([updateRow({ animeId: 'a2' })])
+      const page2 = await service.updates({ limit: 1, cursor: page1.nextCursor! })
+
+      expect(page2.items.map((item) => item.anime.id)).toEqual(['a2'])
+      expect(page2.nextCursor).toBeNull()
+
+      const secondQuery = queryRaw.mock.calls[1]?.[0] as { sql: string; values: unknown[] }
+      expect(secondQuery.sql).toContain(`(grouped."readyAt" AT TIME ZONE 'UTC') <`)
+      expect(secondQuery.sql).toContain('grouped."animeId" <')
+      expect(secondQuery.values).toEqual([first.readyAt, first.readyAt, 'a1', 2])
+    })
+
+    it('returns an empty page without a cursor', async () => {
+      const { prisma, queryRaw } = createPrismaMock()
+      queryRaw.mockResolvedValueOnce([])
+      const service = new CatalogService(prisma)
+
+      await expect(service.updates({ limit: 20 })).resolves.toEqual({
+        items: [],
+        nextCursor: null,
+      })
+    })
+
+    it('rejects a malformed cursor before querying', async () => {
+      const { prisma, queryRaw } = createPrismaMock()
+      const service = new CatalogService(prisma)
+
+      for (const cursor of [
+        'not-a-cursor',
+        Buffer.from('{"t":"not-a-date","a":"a1"}').toString('base64url'),
+        Buffer.from('{"t":"2026-12-31T15:00:00.000Z","a":"../a1"}').toString('base64url'),
+      ]) {
+        await expect(service.updates({ cursor, limit: 20 })).rejects.toBeInstanceOf(
+          BadRequestException,
+        )
+      }
+      expect(queryRaw).not.toHaveBeenCalled()
+    })
+
+    it('validates the updates query schema', () => {
+      expect(CatalogUpdatesQuerySchema.parse({})).toEqual({ limit: 20 })
+      expect(CatalogUpdatesQuerySchema.parse({ cursor: '', limit: '5' })).toEqual({ limit: 5 })
+      expect(CatalogUpdatesQuerySchema.safeParse({ limit: 0 }).success).toBe(false)
+      expect(CatalogUpdatesQuerySchema.safeParse({ limit: 51 }).success).toBe(false)
+      expect(CatalogUpdatesQuerySchema.safeParse({ cursor: 'x'.repeat(513) }).success).toBe(false)
+    })
   })
 
   it('groups airing anime into all seven weekday buckets', async () => {

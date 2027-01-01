@@ -3,6 +3,10 @@ import type {
   AnimeDetail,
   AnimeListResult,
   AnimeSummary,
+  AnimeUpdateAnime,
+  AnimeUpdateEpisode,
+  AnimeUpdateItem,
+  AnimeUpdatesPage,
   CalendarDay,
   EpisodeMediaSummary,
   EpisodeSummary,
@@ -91,6 +95,49 @@ export const CalendarDaySchema = responseSchema<CalendarDay>()(
   }),
 )
 
+export const AnimeUpdateAnimeSchema = responseSchema<AnimeUpdateAnime>()(
+  z.object({
+    id: z.string(),
+    slug: z.string(),
+    titleCn: z.string(),
+    titleJa: z.string(),
+    titleRomaji: z.string().nullable(),
+    coverPath: z.string().nullable(),
+    bannerCoverPath: z.string().nullable(),
+    year: z.number().int().nullable(),
+    season: z.string().nullable(),
+    totalEpisodes: z.number().int().nullable(),
+    airedEpisodes: z.number().int(),
+  }),
+)
+
+export const AnimeUpdateEpisodeSchema = responseSchema<AnimeUpdateEpisode>()(
+  z.object({
+    id: z.string(),
+    animeId: z.string(),
+    number: z.number(),
+    title: z.string().nullable(),
+    titleJa: z.string().nullable(),
+    durationSec: z.number().int().nullable(),
+  }),
+)
+
+export const AnimeUpdateItemSchema = responseSchema<AnimeUpdateItem>()(
+  z.object({
+    anime: AnimeUpdateAnimeSchema,
+    episode: AnimeUpdateEpisodeSchema,
+    day: z.string(),
+    readyAt: isoDate,
+  }),
+)
+
+export const AnimeUpdatesPageSchema = responseSchema<AnimeUpdatesPage>()(
+  z.object({
+    items: z.array(AnimeUpdateItemSchema),
+    nextCursor: z.string().nullable(),
+  }),
+)
+
 export const catalogSchemas = {
   CatalogEpisodeMedia: CatalogEpisodeMediaSchema,
   CatalogEpisode: CatalogEpisodeSchema,
@@ -98,4 +145,8 @@ export const catalogSchemas = {
   CatalogAnimeDetail: CatalogAnimeDetailSchema,
   CatalogAnimeList: CatalogAnimeListSchema,
   CalendarDay: CalendarDaySchema,
+  AnimeUpdateAnime: AnimeUpdateAnimeSchema,
+  AnimeUpdateEpisode: AnimeUpdateEpisodeSchema,
+  AnimeUpdateItem: AnimeUpdateItemSchema,
+  AnimeUpdatesPage: AnimeUpdatesPageSchema,
 } as const

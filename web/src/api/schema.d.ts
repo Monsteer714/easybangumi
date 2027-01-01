@@ -970,6 +970,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/anime/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Playable airing anime updates grouped per anime and UTC+8 day */
+        get: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Anime updates page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AnimeUpdatesPage"];
+                    };
+                };
+                /** @description Invalid request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/anime/{slug}/episodes": {
         parameters: {
             query?: never;
@@ -3930,6 +3978,82 @@ export interface components {
                 genres: string[];
                 episodeCount: number;
             }[];
+        };
+        AnimeUpdateAnime: {
+            id: string;
+            slug: string;
+            titleCn: string;
+            titleJa: string;
+            titleRomaji: string | null;
+            coverPath: string | null;
+            bannerCoverPath: string | null;
+            year: number | null;
+            season: string | null;
+            totalEpisodes: number | null;
+            airedEpisodes: number;
+        };
+        AnimeUpdateEpisode: {
+            id: string;
+            animeId: string;
+            number: number;
+            title: string | null;
+            titleJa: string | null;
+            durationSec: number | null;
+        };
+        AnimeUpdateItem: {
+            anime: {
+                id: string;
+                slug: string;
+                titleCn: string;
+                titleJa: string;
+                titleRomaji: string | null;
+                coverPath: string | null;
+                bannerCoverPath: string | null;
+                year: number | null;
+                season: string | null;
+                totalEpisodes: number | null;
+                airedEpisodes: number;
+            };
+            episode: {
+                id: string;
+                animeId: string;
+                number: number;
+                title: string | null;
+                titleJa: string | null;
+                durationSec: number | null;
+            };
+            day: string;
+            /** Format: date-time */
+            readyAt: string;
+        };
+        AnimeUpdatesPage: {
+            items: {
+                anime: {
+                    id: string;
+                    slug: string;
+                    titleCn: string;
+                    titleJa: string;
+                    titleRomaji: string | null;
+                    coverPath: string | null;
+                    bannerCoverPath: string | null;
+                    year: number | null;
+                    season: string | null;
+                    totalEpisodes: number | null;
+                    airedEpisodes: number;
+                };
+                episode: {
+                    id: string;
+                    animeId: string;
+                    number: number;
+                    title: string | null;
+                    titleJa: string | null;
+                    durationSec: number | null;
+                };
+                day: string;
+                /** Format: date-time */
+                readyAt: string;
+            }[];
+            nextCursor: string | null;
         };
         BangumiSearchQuery: {
             q: string;

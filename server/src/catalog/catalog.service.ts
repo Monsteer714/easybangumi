@@ -1,7 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import { AnimeStatus, MediaState, Prisma } from '@prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
-import type { CatalogListQuery } from './dto'
+import type { CatalogListQuery, CatalogUpdatesQuery } from './dto'
 
 const MAX_PAGE_SIZE = 48
 const MAX_SEARCH_CANDIDATES = 60
@@ -114,6 +114,93 @@ export interface CalendarDay {
 
 export interface AnimeSearchCandidate extends AnimeSummary {
   score: number
+}
+
+export interface AnimeUpdateAnime {
+  id: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  bannerCoverPath: string | null
+  year: number | null
+  season: string | null
+  totalEpisodes: number | null
+  airedEpisodes: number
+}
+
+export interface AnimeUpdateEpisode {
+  id: string
+  animeId: string
+  number: number
+  title: string | null
+  titleJa: string | null
+  durationSec: number | null
+}
+
+export interface AnimeUpdateItem {
+  anime: AnimeUpdateAnime
+  episode: AnimeUpdateEpisode
+  /** Calendar day of readyAt in Asia/Shanghai (UTC+8), formatted YYYY-MM-DD. */
+  day: string
+  readyAt: Date
+}
+
+export interface AnimeUpdatesPage {
+  items: AnimeUpdateItem[]
+  nextCursor: string | null
+}
+
+interface AnimeUpdateRow {
+  animeId: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  bannerCoverPath: string | null
+  year: number | null
+  season: string | null
+  totalEpisodes: number | null
+  airedEpisodes: number
+  episodeId: string
+  episodeNumber: number
+  episodeTitle: string | null
+  episodeTitleJa: string | null
+  durationSec: number | null
+  day: string
+  readyAt: Date
+}
+
+interface UpdatesCursor {
+  readyAt: Date
+  animeId: string
+}
+
+const UPDATES_CURSOR_ID = /^[a-zA-Z0-9_-]{1,128}$/
+
+function encodeUpdatesCursor(cursor: UpdatesCursor): string {
+  return Buffer.from(
+    JSON.stringify({ t: cursor.readyAt.toISOString(), a: cursor.animeId }),
+    'utf8',
+  ).toString('base64url')
+}
+
+function decodeUpdatesCursor(raw: string): UpdatesCursor {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid cursor')
+    const { t, a } = parsed as { t?: unknown; a?: unknown }
+    if (typeof t !== 'string' || typeof a !== 'string' || !UPDATES_CURSOR_ID.test(a)) {
+      throw new Error('Invalid cursor')
+    }
+    const readyAt = new Date(t)
+    if (Number.isNaN(readyAt.getTime())) throw new Error('Invalid cursor')
+    return { readyAt, animeId: a }
+  } catch {
+    throw new BadRequestException('Invalid cursor')
+  }
 }
 
 function normalizeForMatch(value: string): string {
@@ -267,6 +354,95 @@ export class CatalogService {
       }))
       .sort((left, right) => right.score - left.score || left.titleCn.localeCompare(right.titleCn))
       .slice(0, safeLimit)
+  }
+
+  async updates(query: CatalogUpdatesQuery): Promise<AnimeUpdatesPage> {
+    const cursor = query.cursor ? decodeUpdatesCursor(query.cursor) : null
+    // readyAt is stored as a UTC wall-clock timestamp; AT TIME ZONE 'UTC'
+    // yields a timestamptz so the Date cursor does not depend on session TZ.
+    const cursorFilter = cursor
+      ? Prisma.sql`WHERE (
+          (grouped."readyAt" AT TIME ZONE 'UTC') < ${cursor.readyAt}
+          OR (
+            (grouped."readyAt" AT TIME ZONE 'UTC') = ${cursor.readyAt}
+            AND grouped."animeId" < ${cursor.animeId}
+          )
+        )`
+      : Prisma.empty
+    const rows = await this.prisma.$queryRaw<AnimeUpdateRow[]>(Prisma.sql`
+      WITH grouped AS (
+        SELECT DISTINCT ON (e."animeId", (ms."readyAt" + INTERVAL '8 hours')::date)
+          a.id AS "animeId",
+          a.slug,
+          a."titleCn",
+          a."titleJa",
+          a."titleRomaji",
+          a."coverPath",
+          a."bannerCoverPath",
+          a.year,
+          a.season,
+          a."totalEpisodes",
+          a."airedEpisodes",
+          e.id AS "episodeId",
+          e.number AS "episodeNumber",
+          e.title AS "episodeTitle",
+          e."titleJa" AS "episodeTitleJa",
+          e."durationSec",
+          to_char((ms."readyAt" + INTERVAL '8 hours')::date, 'YYYY-MM-DD') AS "day",
+          ms."readyAt"
+        FROM "MediaSource" ms
+        JOIN "Episode" e ON e.id = ms."episodeId"
+        JOIN "Anime" a ON a.id = e."animeId"
+        WHERE ms.state = 'READY'
+          AND ms."readyAt" IS NOT NULL
+          AND (ms."hlsPath" IS NOT NULL OR ms."directPath" IS NOT NULL)
+          AND a.status = 'AIRING'
+        ORDER BY
+          e."animeId",
+          (ms."readyAt" + INTERVAL '8 hours')::date,
+          ms."readyAt" DESC,
+          e.id DESC
+      )
+      SELECT * FROM grouped
+      ${cursorFilter}
+      ORDER BY grouped."readyAt" DESC, grouped."animeId" DESC
+      LIMIT ${query.limit + 1}
+    `)
+
+    const hasMore = rows.length > query.limit
+    const page = rows.slice(0, query.limit)
+    const last = page[page.length - 1]
+    return {
+      items: page.map((row) => ({
+        anime: {
+          id: row.animeId,
+          slug: row.slug,
+          titleCn: row.titleCn,
+          titleJa: row.titleJa,
+          titleRomaji: row.titleRomaji,
+          coverPath: row.coverPath,
+          bannerCoverPath: row.bannerCoverPath,
+          year: row.year,
+          season: row.season,
+          totalEpisodes: row.totalEpisodes,
+          airedEpisodes: row.airedEpisodes,
+        },
+        episode: {
+          id: row.episodeId,
+          animeId: row.animeId,
+          number: row.episodeNumber,
+          title: row.episodeTitle,
+          titleJa: row.episodeTitleJa,
+          durationSec: row.durationSec,
+        },
+        day: row.day,
+        readyAt: row.readyAt,
+      })),
+      nextCursor:
+        hasMore && last
+          ? encodeUpdatesCursor({ readyAt: last.readyAt, animeId: last.animeId })
+          : null,
+    }
   }
 
   async listGenres(): Promise<string[]> {

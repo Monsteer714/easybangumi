@@ -5,6 +5,7 @@ import { MAX_MEDIA_ERROR_LENGTH, MediaService } from './media.service'
 
 interface MediaWrite {
   state?: MediaState
+  readyAt?: Date | null
   error?: string | null
   hlsPath?: string | null
   directPath?: string | null
@@ -67,7 +68,7 @@ describe('MediaService', () => {
     expect(update).not.toHaveProperty('directPath')
   })
 
-  it('marks a source as READY with its media metadata', async () => {
+  it('marks a source as READY with its media metadata and first readyAt', async () => {
     const { service, upsert } = buildService()
 
     await service.markReady('ep-1', {
@@ -79,18 +80,50 @@ describe('MediaService', () => {
       sizeBytes: 1_234n,
     })
 
-    expect(upsert).toHaveBeenCalledWith(
+    const call = upsert.mock.calls[0]?.[0]
+    expect(call?.update).toEqual(
       expect.objectContaining({
-        where: { episodeId: 'ep-1' },
-        update: expect.objectContaining({
-          state: MediaState.READY,
-          hlsPath: 'hls/anime-1/ep-1/master.m3u8',
-          directPath: null,
-          sizeBytes: 1_234n,
-          error: null,
-        }),
+        state: MediaState.READY,
+        hlsPath: 'hls/anime-1/ep-1/master.m3u8',
+        directPath: null,
+        sizeBytes: 1_234n,
+        error: null,
       }),
     )
+    expect(call?.update.readyAt).toBeInstanceOf(Date)
+    expect(call?.create.readyAt).toBeInstanceOf(Date)
+  })
+
+  it('preserves the first readyAt when media is republished', async () => {
+    const { service, findUnique, upsert } = buildService()
+    const firstReadyAt = new Date('2026-12-01T00:00:00.000Z')
+    findUnique.mockResolvedValue({ readyAt: firstReadyAt })
+
+    await service.markReady('ep-1', { hlsPath: 'hls/anime-1/ep-1/master.m3u8', directPath: null })
+
+    const call = upsert.mock.calls[0]?.[0]
+    expect(call?.update.readyAt).toBe(firstReadyAt)
+    expect(call?.create.readyAt).toBe(firstReadyAt)
+  })
+
+  it('leaves readyAt unset until a playable path is published', async () => {
+    const { service, upsert } = buildService()
+
+    await service.markReady('ep-1', { hlsPath: null, directPath: null })
+
+    const call = upsert.mock.calls[0]?.[0]
+    expect(call?.update.readyAt).toBeNull()
+    expect(call?.create.readyAt).toBeNull()
+  })
+
+  it('keeps an existing readyAt even if a later publication has no path', async () => {
+    const { service, findUnique, upsert } = buildService()
+    const firstReadyAt = new Date('2026-12-01T00:00:00.000Z')
+    findUnique.mockResolvedValue({ readyAt: firstReadyAt })
+
+    await service.markReady('ep-1', { hlsPath: null, directPath: null })
+
+    expect(upsert.mock.calls[0]?.[0].update.readyAt).toBe(firstReadyAt)
   })
 
   it('marks a source as FAILED and truncates the error', async () => {
@@ -111,6 +144,7 @@ describe('MediaService', () => {
       id: 'source-1',
       episodeId: 'ep-1',
       state: MediaState.READY,
+      readyAt: new Date('2026-12-01T00:00:00.000Z'),
       hlsPath: 'hls/anime-1/ep-1/master.m3u8',
       directPath: null,
       width: 1920,
@@ -124,6 +158,26 @@ describe('MediaService', () => {
       data: { state: MediaState.READY, error: 'retry failed' },
     })
     expect(upsert).not.toHaveBeenCalled()
+  })
+
+  it('records readyAt when a failed retry restores playable media without one', async () => {
+    const { service, findUnique, update } = buildService()
+    findUnique.mockResolvedValue({
+      id: 'source-1',
+      episodeId: 'ep-1',
+      state: MediaState.FAILED,
+      readyAt: null,
+      hlsPath: 'hls/anime-1/ep-1/master.m3u8',
+      directPath: null,
+    })
+
+    await service.markFailed('ep-1', new Error('retry failed'))
+
+    const data = update.mock.calls[0]?.[0].data
+    expect(data).toEqual(
+      expect.objectContaining({ state: MediaState.READY, error: 'retry failed' }),
+    )
+    expect(data?.readyAt).toBeInstanceOf(Date)
   })
 
   it('builds encoded media URLs', () => {

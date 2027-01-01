@@ -1,0 +1,175 @@
+/* ---------- Activity (seasonal anime updates) page ---------- */
+
+.activity-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto 8px;
+}
+
+.activity-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.activity-card__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.activity-card__avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.activity-card__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.activity-card__head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.activity-card__head-text strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--type-body);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-card__head-text span {
+  color: var(--muted-dim);
+  font-size: var(--type-small);
+}
+
+.activity-card__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.activity-card__body:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-strong);
+}
+
+.activity-card__media {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--surface-strong);
+}
+
+.activity-card__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s var(--ease-out);
+}
+
+.activity-card__body:hover .activity-card__media img {
+  transform: scale(1.03);
+}
+
+.activity-card__placeholder {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--muted);
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.activity-card__info {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 20px;
+}
+
+.activity-card__info strong {
+  color: var(--text);
+  font-size: var(--type-title-sm);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+.activity-card__episode {
+  color: var(--muted);
+  font-size: var(--type-small);
+}
+
+.activity-status {
+  padding: 48px 16px 56px;
+  color: var(--muted);
+  font-size: var(--type-small);
+  text-align: center;
+}
+
+.activity-status p {
+  margin: 0;
+}
+
+.activity-status--error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  color: var(--danger);
+}
+
+.activity-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 28px 0 8px;
+}
+
+.activity-more__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--type-small);
+}
+
+@media (max-width: 640px) {
+  .activity-card__body {
+    grid-template-columns: 1fr;
+  }
+
+  .activity-card__info {
+    padding: 14px 16px;
+  }
+}

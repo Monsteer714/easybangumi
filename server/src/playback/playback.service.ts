@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import path from 'node:path'
 import { MediaState, type AnimeStatus } from '@prisma/client'
+import { isEpisodeCompleted } from '../library/progress'
 import { PrismaService } from '../prisma/prisma.service'
 import {
   type PlaybackAnimeView,
@@ -192,10 +193,13 @@ export class PlaybackService {
       }
     }
 
-    const progress: PlaybackProgressView | null = await this.prisma.watchProgress.findUnique({
+    const progressRow: PlaybackProgressView | null = await this.prisma.watchProgress.findUnique({
       where: { userId_episodeId: { userId, episodeId: episode.id } },
       select: { positionSec: true, durationSec: true, completed: true, updatedAt: true },
     })
+    const progress = progressRow
+      ? { ...progressRow, completed: isEpisodeCompleted(progressRow) }
+      : null
 
     return {
       ready: true,

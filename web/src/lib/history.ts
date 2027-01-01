@@ -70,7 +70,7 @@ export function localHistoryItems(
       episodeTitle: episode?.title ? episode.title : null,
       positionSec: entry.seconds,
       durationSec: entry.duration,
-      completed: entry.duration > 0 && entry.seconds / entry.duration >= 0.95,
+      completed: entry.duration > 0 && entry.seconds / entry.duration >= 0.9,
       updatedAt: entry.updatedAt,
     })
   }

@@ -111,7 +111,7 @@ describe('HistoryPage local mode', () => {
       makeProgress({
         slug: 'other',
         episode: 12,
-        seconds: 1400,
+        seconds: 1296,
         duration: 1440,
         updatedAt: now - 86_400_000,
       }),

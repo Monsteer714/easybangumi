@@ -151,7 +151,7 @@ const TASK_CONTROL_OVERRIDE_MS = 30_000
 
 type TaskControlAction = 'pause' | 'resume' | 'start' | 'retry'
 
-const TASK_PAGE_SIZE = 20
+const TASK_PAGE_SIZE = 10
 
 const BATCH_ACTION_ORDER: ApiBatchTaskAction[] = ['pause', 'resume', 'start', 'retry', 'delete']
 

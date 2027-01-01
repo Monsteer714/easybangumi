@@ -308,7 +308,7 @@ Implemented:
   `NEEDS_REVIEW`, stays in the unfinished view. A segmented control shows both
   counts and defaults to the unfinished view so completed rows do not crowd the
   active queue.
-- Each task view is paginated on the frontend at 20 tasks per page over the
+- Each task view is paginated on the frontend at 10 tasks per page over the
   loaded window (refresh still reads at most 20 × 100 tasks). Page state is
   component state, not URL state; switching tabs resets the page to 1; the
   numbered controls match `/index` and hide when there is at most one page.
@@ -319,7 +319,7 @@ Implemented:
   that left the current page. The toolbar exposes only applicable actions from
   `pause` / `resume` / `start` / `retry` / `delete`; only delete asks for
   confirmation. `全选当前页` selects only the current page; a single request
-  (at most 20 ids) goes to `POST /api/admin/tasks/batch`; partial failures stay
+  (at most 10 ids) goes to `POST /api/admin/tasks/batch`; partial failures stay
   selected and are listed in a result modal. The API returns HTTP 200 with
   per-task results, not a single all-or-nothing status. See
   [architecture/task-batch-actions.md](./architecture/task-batch-actions.md).

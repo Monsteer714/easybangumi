@@ -105,23 +105,17 @@
 }
 
 :is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool {
-  color: var(--text-soft);
+  color: var(--text);
   text-shadow: none;
 }
 
-:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool:hover {
-  color: var(--text);
-  background: var(--surface);
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool__label {
+  color: var(--muted);
 }
 
-:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool__icon {
-  border-color: var(--line-strong);
-  background: var(--surface);
-}
-
-:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool:hover .bh-tool__icon {
-  border-color: var(--line-strong);
-  background: var(--surface-strong);
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool:hover,
+:is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-tool:hover .bh-tool__label {
+  color: var(--pink);
 }
 
 :is(.bh-header--solid, .bh-header--scroll.is-scrolled) .bh-avatar--guest {

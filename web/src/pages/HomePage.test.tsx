@@ -543,14 +543,9 @@ describe('HomePage', () => {
     fireEvent.click(screen.getByRole('button', { name: '账号菜单：Admin' }))
     const menu = screen.getByRole('menu')
     expect(within(menu).getByText('@admin · 管理员')).toBeInTheDocument()
-    expect(within(menu).getByRole('menuitem', { name: /我的追番/ })).toHaveAttribute(
-      'href',
-      '/library',
-    )
-    expect(within(menu).getByRole('menuitem', { name: /入库管理/ })).toHaveAttribute(
-      'href',
-      '/manage',
-    )
+    expect(within(menu).queryByRole('menuitem', { name: /我的追番/ })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: /入库管理/ })).not.toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: /退出登录/ })).toBeInTheDocument()
 
     fireEvent.mouseDown(document.body)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
@@ -575,6 +570,7 @@ describe('HomePage', () => {
     expect(screen.queryByRole('link', { name: '管理' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '账号菜单：Member' }))
     expect(screen.getByText('@member · 成员')).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /我的追番/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: /入库管理/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: /退出登录/ }))
     await waitFor(() =>

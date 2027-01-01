@@ -1,16 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import {
-  Activity,
-  Bell,
-  BookMarked,
-  HardDriveDownload,
-  History,
-  LogIn,
-  LogOut,
-  Moon,
-  Sun,
-} from 'lucide-react'
+import { Activity, Bell, History, LogIn, LogOut, Moon, Sun } from 'lucide-react'
 import { BangumiAccountSection } from './BangumiAccountSection'
 import { LogoMark } from './Logo'
 import { SearchBox } from './SearchBox'
@@ -217,24 +207,6 @@ function AccountMenu() {
               @{user.username} · {roleLabel}
             </span>
           </div>
-          <Link
-            to="/library"
-            role="menuitem"
-            className="bh-account-menu__item"
-            onClick={() => setOpen(false)}
-          >
-            <BookMarked size={15} /> 我的追番
-          </Link>
-          {user.role === 'ADMIN' && (
-            <Link
-              to="/manage"
-              role="menuitem"
-              className="bh-account-menu__item"
-              onClick={() => setOpen(false)}
-            >
-              <HardDriveDownload size={15} /> 入库管理
-            </Link>
-          )}
           <BangumiAccountSection />
           <button
             type="button"

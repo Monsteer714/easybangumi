@@ -1,0 +1,85 @@
+name: E2E
+
+on:
+  pull_request:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ingestion-playback:
+    # Non-blocking while the mocked full-stack flow is observed for stability;
+    # promote to a required check only with an explicit roadmap/branch-protection update.
+    name: E2E / mocked ingestion to playback
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install E2E tooling
+        run: npm ci --workspaces=false
+      - name: Install Chrome for H.264/AAC playback
+        run: npx playwright install --with-deps chrome
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build server runtime image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          target: runtime
+          tags: ghcr.io/monsteer714/easybangumi-server:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=server-runtime
+          cache-to: type=gha,mode=max,scope=server-runtime
+      - name: Build server tools image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: server/Dockerfile
+          target: tools
+          tags: ghcr.io/monsteer714/easybangumi-tools:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=server-tools
+          cache-to: type=gha,mode=max,scope=server-tools
+      - name: Build web image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: web/Dockerfile
+          tags: ghcr.io/monsteer714/easybangumi-web:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Run mocked ingestion-to-playback E2E
+        env:
+          E2E_BROWSER_CHANNEL: chrome
+        run: bash scripts/ci/e2e-ingestion-playback.sh
+      - name: Write E2E summary
+        if: always()
+        run: node scripts/ci/e2e-summary.mjs
+      - name: Upload E2E diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-ingestion-playback-diagnostics
+          path: .e2e-artifacts
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

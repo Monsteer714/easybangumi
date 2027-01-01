@@ -153,7 +153,8 @@ jobs:
       - run: npm ci --workspaces=false
       - run: npm run lint
       - run: npm run format:check
-      - run: node --test scripts/check-banner-api.test.mjs
+      - run: npm run typecheck:e2e
+      - run: node --test scripts/check-banner-api.test.mjs scripts/ci/e2e-summary.test.mjs
 
   docker:
     # Keep this name stable: branch protection can require this check.

@@ -3,7 +3,7 @@
 > Status: **Frozen v1 — 2026-12-17 (amended 2026-12-18)**
 > Scope: product requirements for the implemented local personal-site mode and the target public multi-tenant site.
 > Change control: changing a frozen requirement requires a new issue/PR that updates this document and records the reason; implementation must not silently diverge from it.
-> Amendment 2026-12-18: adds optional Bangumi account linking and one-way collection/progress export (`connect-into-bangumi`, §4.8); Phases 0-5 are implemented with fake-client tests and are not live-verified yet.
+> Amendment 2026-12-18: adds optional Bangumi account linking and one-way collection/progress export (`connect-into-bangumi`, §4.8); Phases 0-5 are implemented with fake-client tests and live OAuth refresh/v0 write verification was observed on 2027-01-01 with explicit remaining boundaries (see `docs/architecture/bangumi-sync-verification.md`).
 > Related frozen docs: [ARCHITECTURE.md](./ARCHITECTURE.md), [engineering/ci-roadmap.md](./engineering/ci-roadmap.md), [engineering/gaps.md](./engineering/gaps.md).
 
 ## 1. 产品目标
@@ -21,36 +21,36 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
    - workspace 提供成员协作边界：共享追番库、每成员独立播放进度、workspace 放映室与成员管理。
    - 首版部署目标为单区域、单 VPS、单 API 实例的 production Compose；上线前必须有 staging、TLS、备份、监控与恢复演练。
 
-两种形态共用同一套领域模型目标；local 是单 workspace 部署，public 在后续阶段引入 workspace schema 与平台管理能力。另规划可选的 Bangumi 账号绑定与观看进度单向同步（§4.8，Phase 0–4 已实现、未联调验证），不改变现有登录/注册方式。
+两种形态共用同一套领域模型目标；local 是单 workspace 部署，public 在后续阶段引入 workspace schema 与平台管理能力。另规划可选的 Bangumi 账号绑定与观看进度单向同步（§4.8，Phase 0–5 已实现并记录基础 live 验证，剩余边界见验证文档），不改变现有登录/注册方式。
 
 ## 2. 术语
 
-| 术语                                              | 定义                                                                                                                                    |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `local` 模式                                      | `APP_MODE=local`。显式本地非生产认证模式，固定 `admin/admin`，单默认 workspace，禁用注册/邀请/改密。                                    |
-| `production` 模式                                 | `APP_MODE=production`（默认）。现有邀请制管理员认证与安全 Cookie 规则；也是 host 开发默认。                                             |
-| `platform_admin`                                  | 平台级管理员：管理全局目录/媒体、RSS/磁力入库、平台邀请、重置码、用户/workspace 禁用与删除。                                            |
-| Workspace（租户）                                 | 成员协作边界：共享追番库、每成员独立进度、放映室、成员/邀请与配额。                                                                     |
-| Workspace owner / admin / member                  | workspace 内角色：owner 唯一；admin 协助管理成员、设置与放映室；member 使用站点与放映室。                                               |
-| 全局番剧目录/媒体                                 | 平台唯一维护的 `Anime` / `Episode` / `MediaSource` 与对象存储媒体，所有 workspace 成员可见。                                            |
-| 旧单租户数据                                      | 引入 workspace schema 前的现有数据库：全局目录/媒体、按用户 library/progress、全局任务/RSS、按 host 的 Room。                           |
-| Bangumi 账号绑定（Phase 0–4 实现，未联调）        | 已登录用户通过 Bangumi OAuth 关联个人 Bangumi 账号；仅用于单向导出收藏状态和已完成章节，不等同于 Bangumi 登录/注册。                    |
-| `BangumiSyncOutbox`（Phase 0–5 实现，未联调验证） | PostgreSQL 中的事务性待同步事件表；与本地业务数据同事务写入，由 `bangumi` Worker 异步写入 Bangumi（fake-client 测试，真实写入未验证）。 |
+| 术语                                                        | 定义                                                                                                                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `local` 模式                                                | `APP_MODE=local`。显式本地非生产认证模式，固定 `admin/admin`，单默认 workspace，禁用注册/邀请/改密。                                                               |
+| `production` 模式                                           | `APP_MODE=production`（默认）。现有邀请制管理员认证与安全 Cookie 规则；也是 host 开发默认。                                                                        |
+| `platform_admin`                                            | 平台级管理员：管理全局目录/媒体、RSS/磁力入库、平台邀请、重置码、用户/workspace 禁用与删除。                                                                       |
+| Workspace（租户）                                           | 成员协作边界：共享追番库、每成员独立进度、放映室、成员/邀请与配额。                                                                                                |
+| Workspace owner / admin / member                            | workspace 内角色：owner 唯一；admin 协助管理成员、设置与放映室；member 使用站点与放映室。                                                                          |
+| 全局番剧目录/媒体                                           | 平台唯一维护的 `Anime` / `Episode` / `MediaSource` 与对象存储媒体，所有 workspace 成员可见。                                                                       |
+| 旧单租户数据                                                | 引入 workspace schema 前的现有数据库：全局目录/媒体、按用户 library/progress、全局任务/RSS、按 host 的 Room。                                                      |
+| Bangumi 账号绑定（Phase 0–5 实现，基础 live 已验证）        | 已登录用户通过 Bangumi OAuth 关联个人 Bangumi 账号；仅用于单向导出收藏状态和已完成章节，不等同于 Bangumi 登录/注册。                                               |
+| `BangumiSyncOutbox`（Phase 0–5 实现，基础 live 验证已记录） | PostgreSQL 中的事务性待同步事件表；与本地业务数据同事务写入，由 `bangumi` Worker 异步写入 Bangumi（2027-01-01 观察到真实 v0 写入与刷新轮换，剩余边界见验证文档）。 |
 
 ## 3. 角色与权限
 
-| 能力                                                      | platform_admin                | workspace owner               | workspace admin                     | workspace member | 匿名/guest                 |
-| --------------------------------------------------------- | ----------------------------- | ----------------------------- | ----------------------------------- | ---------------- | -------------------------- |
-| 浏览全站番剧/播放媒体                                     | 是                            | 是（所属 workspace 成员身份） | 是                                  | 是               | 否（MVP 不开放匿名/guest） |
-| 使用 workspace 共享追番库                                 | 仅所属 workspace              | 是                            | 是                                  | 是               | 否                         |
-| 写入个人播放进度                                          | 仅所属 workspace              | 是                            | 是                                  | 是               | 否                         |
-| 创建放映室并作为 host 控制                                | 是                            | 是                            | 是                                  | 是               | 否                         |
-| 管理本 workspace 房间                                     | 全局处置                      | 是                            | 是                                  | 否               | 否                         |
-| 成员/邀请/workspace 设置                                  | 全局禁用/删除                 | 是                            | 是（不含转移所有权/删除 workspace） | 否               | 否                         |
-| 访问 `/manage`、RSS/磁力入库、全局任务                    | 是                            | 否                            | 否                                  | 否               | 否                         |
-| 平台邀请码、密码重置码、用户/workspace 禁用               | 是（MVP 先 API/CLI，UI 后续） | 否                            | 否                                  | 否               | 否                         |
-| 创建额外 workspace                                        | 是                            | 是                            | 是                                  | 是（按用户配额） | 否                         |
-| 绑定个人 Bangumi 账号并单向同步（Phase 0–4 实现，未联调） | 是（仅本人账号）              | 是（仅本人账号）              | 是（仅本人账号）                    | 是（仅本人账号） | 否                         |
+| 能力                                                                | platform_admin                | workspace owner               | workspace admin                     | workspace member | 匿名/guest                 |
+| ------------------------------------------------------------------- | ----------------------------- | ----------------------------- | ----------------------------------- | ---------------- | -------------------------- |
+| 浏览全站番剧/播放媒体                                               | 是                            | 是（所属 workspace 成员身份） | 是                                  | 是               | 否（MVP 不开放匿名/guest） |
+| 使用 workspace 共享追番库                                           | 仅所属 workspace              | 是                            | 是                                  | 是               | 否                         |
+| 写入个人播放进度                                                    | 仅所属 workspace              | 是                            | 是                                  | 是               | 否                         |
+| 创建放映室并作为 host 控制                                          | 是                            | 是                            | 是                                  | 是               | 否                         |
+| 管理本 workspace 房间                                               | 全局处置                      | 是                            | 是                                  | 否               | 否                         |
+| 成员/邀请/workspace 设置                                            | 全局禁用/删除                 | 是                            | 是（不含转移所有权/删除 workspace） | 否               | 否                         |
+| 访问 `/manage`、RSS/磁力入库、全局任务                              | 是                            | 否                            | 否                                  | 否               | 否                         |
+| 平台邀请码、密码重置码、用户/workspace 禁用                         | 是（MVP 先 API/CLI，UI 后续） | 否                            | 否                                  | 否               | 否                         |
+| 创建额外 workspace                                                  | 是                            | 是                            | 是                                  | 是（按用户配额） | 否                         |
+| 绑定个人 Bangumi 账号并单向同步（Phase 0–5 实现，基础 live 已验证） | 是（仅本人账号）              | 是（仅本人账号）              | 是（仅本人账号）                    | 是（仅本人账号） | 否                         |
 
 约束：
 
@@ -114,7 +114,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - **FR-MODE-01 模式硬锁**：local 弱默认凭据与固定管理员只能由显式 `APP_MODE=local` 启用；production/public 配置禁止启用 `APP_MODE=local`；local 默认只绑定回环。public 多租户模式与 local 单 workspace 模式必须在模式校验和测试中显式区分。
 - **FR-MODE-02 共用镜像**：local/public 使用同一组版本化构建产物与服务拓扑 contract；部署差异由 Compose/env/模式配置表达，不为 local 单独 fork 长期分支。
 
-### 4.8 Bangumi 账号绑定与进度单向同步（Phase 0–5 已实现；未联调验证）
+### 4.8 Bangumi 账号绑定与进度单向同步（Phase 0–5 已实现；基础 live 验证已记录）
 
 - **FR-BGM-01 绑定范围**：仅已登录用户可在账号菜单绑定/解绑本人 Bangumi 账号；不提供 Bangumi 登录或注册，不改变邀请制认证、`User` 注册流程或 `APP_MODE=local` 的固定 `admin/admin` 登录。所有登录用户（local 的 `admin` 与 production 邀请用户）均可使用，匿名/guest 不可用。
 - **FR-BGM-02 OAuth 授权流程**：采用 OAuth 2.0 authorization code 流程；authorize、token 与 API base URL 均可配置，默认使用官方 `https://bgm.tv/oauth/*` 与 `https://api.bgm.tv`；`redirect_uri` 必须与 Bangumi 应用后台完全一致；`write:collection` 权限在应用后台配置。服务端生成 32 字节随机 `state`，数据库只存 SHA-256 hash（含 `userId`、同源相对 `returnTo`（默认 `/`）、10 分钟 TTL），回调原子消费并校验同一登录会话；成功/失败均 302 返回校验过的 `returnTo` 并带固定结果查询参数：成功为 `bangumi=linked|reauth`，失败为 `bangumi=error&bangumiError=state|session|disabled|denied|provider|conflict|exchange|save`（保留原 query 并覆盖旧 `bangumi` 参数）；无效 state 回退 `/`，会话失配/缺失带 `session` 且不消费 state；token 不进入 URL、前端存储或日志。
@@ -124,7 +124,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - **FR-BGM-06 本地追番门控**：移除“观看自动追番”；没有 `LibraryEntry` 时观看只保存 `WatchProgress`，不创建 `LibraryEntry`、不产生同步事件；只有服务端存在 `LibraryEntry` 时才产生 Bangumi 同步事件（判断在服务端，不依赖前端）。播放页通过既有 playback ready 响应中的 `progress` 字段恢复当前用户该集进度（包括未追番章节），客户端只在串流准备完成时读取，不新增进度读取路由。取消本地追番删除本地 `LibraryEntry` 并把该番剧未处理 outbox 事件标记为 `CANCELLED`，不回滚 Bangumi 已写数据。用户后来才追番时，在创建 `LibraryEntry` 的同一事务里补生成该番剧所有已完成集数的同步事件，不补部分播放位置。
 - **FR-BGM-07 事务性 Outbox 与异步执行**：本地业务表变更与 `BangumiSyncOutbox`（`COLLECTION_STATUS`/`EPISODE_WATCHED`，状态 `PENDING/PROCESSING/DONE/FAILED/CANCELLED`，含顺序号、attempts、nextAttemptAt、lastError）在同一 PostgreSQL 事务提交；提交后 API 按受影响的 outbox `seq` 以确定性 jobId `bangumi-sync-${seq}` 非阻塞 best-effort 入队 `bangumi` 队列（入队失败不影响响应），PostgreSQL outbox 是事实来源、Redis 只负责唤醒/调度。只对存在 `BangumiAccount` 的用户记录 outbox；`NEEDS_REAUTH` 暂停投递而不是事件记录。Worker（Phase 5，`bangumi` 队列 `concurrency=1`，job `attempts=1`）仅在同一账号不存在更小 `seq` 的 `PENDING/PROCESSING` 事件时原子 claim 并处理单行，仅在 Bangumi 成功后于同一事务标 `DONE` 并更新账号 `lastSyncAt`、清空 `lastError`；终态行不阻塞后续事件，终态成功或失败后 best-effort 入队该账号下一到期 `PENDING` 行。Worker 启动时及每 60 秒 sweep 一次：恢复超过 10 分钟的陈旧 `PROCESSING`（≤4 次按 60/120/240/480 秒退避回 `PENDING`，第 5 次失败标 `FAILED`），按 `seq` 顺序重入队最多 500 条到期的 `PENDING` 行并跳过 `NEEDS_REAUTH` 账号；OAuth 未配置时跳过投递保持 `PENDING`；Redis/入队失败仅记录日志。投递为至少一次，消费必须幂等；临时错误（429/5xx/网络超时）指数退避最多 5 次并尊重 `Retry-After`，永久错误（非 401 4xx、缺映射、畸形事件）立即标 `FAILED` 并展示原因；`NEEDS_REAUTH` 时当前事件 `FAILED`、账号标记并暂停其余 `PENDING`；失败原因截断 ≤500 字符且不含密钥。手动 retry 与同一账号重新授权会把该账号全部 `FAILED` 事件重置为 `PENDING`（保留 `seq`、attempts 清零）并 best-effort 入队重置的 `FAILED` 加现有 `PENDING` 行；retry 的 `requeued` 只计重置的 `FAILED` 数。账号 `pendingCount`/`failedCount` 仍由 outbox 状态统计；`/api/admin/system/status` 的 `QueueSnapshot` 仍只含 acquisition/transcode/maintenance，不含 bangumi 队列计数，由 outbox/账号计数、worker heartbeat 与日志反映。
 - **FR-BGM-08 章节映射与回填**：`Episode.bangumiEpisodeId` 可空且唯一；目录同步与回填共用同一套主线集数规则（`type` 为 0/未提供，集数优先 `ep` 否则 `sort` 且为正有限数，重复集数先出现胜出，按集数排序），Bangumi episode `id` 仅接受 `1..2147483647` 的整数。目录同步创建时写入有效 ID 或 null，更新时有效 ID 写入/覆盖（Bangumi 目录为准），缺失或非法 ID 时不写入字段，绝不把已有有效 ID 清成 null。提供显式、幂等、可重复执行的手动命令 `npm run bangumi:backfill-episodes -- [--dry-run] [--limit N]`（仅源码 checkout；迁移、seed、应用启动绝不调用），处理所有 `bangumiId != null` 且存在本地 Episode 的 Anime（按 slug 升序，--limit 取前 N 个；无 `bangumiId` 或无本地集的跳过并计数），按 `(animeId, Episode.number)` 精确匹配并只写 `bangumiEpisodeId`，不创建/修改其它字段、不应用 `episodeOffset`、provisional 本地集可匹配；已有相同 ID 计 `alreadyMapped`，null→ID 计 `updated`，不同非空 ID 覆盖计 `replaced`，无有效匹配计 `unmatched` 并保持 null；每个 Anime 的事务写入，Bangumi/DB/唯一约束错误仅使该 Anime 计入 `failedAnime` 并继续其它 Anime。汇总输出 `processed/updated/replaced/alreadyMapped/unmatched/failedAnime/skippedNoBangumiId/skippedNoLocalEpisodes`，仅 `failedAnime > 0` 时 exit 1；CLI 复用配置的 API base URL、User-Agent 与共享 Redis 限流桶（本地 fallback），结束时关闭连接且不输出 token/secret。缺少映射的同步事件由 Worker 置 `FAILED` 并展示原因，不静默跳过（Phase 5 已实现，fake-client 测试）。
-- **FR-BGM-09 验证、限制与范围**：未取得真实 Bangumi 开发者应用凭证前，OAuth/token 交换/收藏写入只用 fake client 与自动化测试覆盖，真实 OAuth（`bgm.tv` 与 `next.bgm.tv` 端点、token 有效期与刷新轮换差异）、scope、限流及实际写入必须在获取凭证后单独实测并记录；不得把未联调行为标为已验证。未来 workspace 共享 `LibraryEntry` 与个人 Bangumi 账号同步的归属冲突需在 workspace 设计阶段重新定义。
+- **FR-BGM-09 验证、限制与范围**：2027-01-01 在本地未提交环境凭证下记录了真实 OAuth 绑定/状态、默认 `https://bgm.tv/oauth/access_token` 刷新轮换（返回 7 天 `604800s` 有效期，新 access token 通过 `/v0/me`）、`https://api.bgm.tv` v0 集合 `POST { type }`（202，保留既有字段）、精确章节 `PATCH { episode_id, type: 2 }`（204）、章节归属校验（400）、worker 实际投递及账号 `lastSyncAt`/`lastError` 更新；脱敏证据、复现 runbook 与未实测边界见 `docs/architecture/bangumi-sync-verification.md`。未实测边界包括浏览器授权拒绝/状态错误/同账号重授权/冲突/解绑、缺 `write:collection` scope、真实 429/`Retry-After`、无集合创建与无集合章节写入、`ep_status` 变更重算及全量真实回填；不得把未实测行为标为已验证。未来 workspace 共享 `LibraryEntry` 与个人 Bangumi 账号同步的归属冲突需在 workspace 设计阶段重新定义。
 
 ## 5. 非功能需求
 
@@ -155,7 +155,7 @@ EasyBangumi 是一个以番剧目录、追番进度、媒体入库/转码播放�
 - 文本字幕转 WebVTT；ASS/SSA 效果简化为纯文本；不做 JASSUB/libass 渲染；内嵌 PGS 位图字幕仅无损提取为 `.sup` 并在前端 canvas 渲染，不做 PGS/VobSub OCR、烧录或文本转换；VobSub/DVB-SUB 等其他位图字幕仍忽略。
 - 不做后端弹幕系统；生产不展示 danmaku 入口（仅保留历史 demo 本地层）。
 - public beta 不做普通用户上传媒体、外链抓取、租户磁力/RSS 请求、目录/条目请求 UI、公开匿名/guest 访问、开放自助注册（email/OAuth 后续阶段）、计费/支付。
-- Bangumi 集成（Phase 0–4 已实现、未联调验证）仅限已登录用户绑定个人 Bangumi 账号并单向导出收藏状态/已完成章节；不做 Bangumi 登录/注册、从 Bangumi 导入或双向同步、部分播放位置同步、`1..N` 自动补标、自动 `DONE`/取消已看、删除 Bangumi 收藏或观看自动追番。
+- Bangumi 集成（Phase 0–5 已实现，基础 live 验证已记录、剩余边界见验证文档）仅限已登录用户绑定个人 Bangumi 账号并单向导出收藏状态/已完成章节；不做 Bangumi 登录/注册、从 Bangumi 导入或双向同步、部分播放位置同步、`1..N` 自动补标、自动 `DONE`/取消已看、删除 Bangumi 收藏或观看自动追番。
 - 首版不做多区域/Kubernetes/多 API 副本 HA、CDN/多架构发布、RLS（作为后续加固）。
 - 不提供开发用 Compose；源码开发用 host `npm run dev`。
 

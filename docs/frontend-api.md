@@ -408,8 +408,10 @@ Remaining:
 
 Status: the existing account menu integrates the Bangumi account-linking API
 without adding a page route; backend fake-client and PG/Redis tests cover the
-contract including the Phase 5 outbox worker/sweeper, while real Bangumi OAuth
-credentials/authorization and live delivery remain unverified.
+contract including the Phase 5 outbox worker/sweeper. Basic live OAuth
+binding/refresh and v0 write verification was recorded on 2027-01-01 with
+remaining browser/error/scope/rate-limit boundaries in
+[architecture/bangumi-sync-verification.md](architecture/bangumi-sync-verification.md).
 
 Implemented:
 
@@ -445,8 +447,10 @@ Limits:
 - Retry/reauthorization reset DB state and best-effort enqueue reset `FAILED`
   plus existing `PENDING` rows for the Phase 5 worker; delivery ordering,
   token refresh, backoff/stale recovery and visible failures are covered by
-  backend tests, but real OAuth/browser flow and live Bangumi write
-  verification remain pending.
+  backend tests. Basic live OAuth refresh/v0 write verification is recorded,
+  but full browser authorization error/reauth/unbind UI flows and remaining
+  live boundaries in [architecture/bangumi-sync-verification.md](architecture/bangumi-sync-verification.md)
+  remain unverified.
 
 ## Non-goals and limits
 

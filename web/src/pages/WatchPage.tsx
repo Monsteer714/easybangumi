@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Check,
-  Link2,
   Lock,
   MessageCircle,
   Play,
@@ -29,7 +28,7 @@ import { LibraryStatusToggle, type LibraryToggleStatus } from '../components/Lib
 import { Avatar } from '../components/Avatar'
 import { DEMO_HLS, DEMO_MP4 } from '../lib/media'
 import { DEMO_MODE } from '../lib/runtime'
-import { cx, episodeLabel, formatDate, ratingLabel, shortDate, weekdayLabel } from '../lib/format'
+import { cx, episodeLabel, formatDate, ratingLabel, shortDate } from '../lib/format'
 
 interface AnimeDetailState {
   slug: string
@@ -346,12 +345,6 @@ function WatchContent({
         <Link to="/index" className="back-link">
           <ArrowLeft size={14} /> 番剧索引
         </Link>
-        <div className="watch-topbar__right">
-          <span className="watch-topbar__tag">
-            <span className="watch-topbar__dot" /> 正在观看 {episodeLabel(episode.number)}
-          </span>
-          <span className="watch-topbar__date">{weekdayLabel(anime.weekday)}更新</span>
-        </div>
       </div>
 
       <div className="watch-layout">
@@ -492,10 +485,7 @@ function WatchContent({
         <aside className="watch-aside">
           <div className="watch-eps panel">
             <div className="watch-eps__head">
-              <div>
-                <span className="eyebrow">Episodes</span>
-                <h3>选集</h3>
-              </div>
+              <h3>选集</h3>
               <span>
                 {anime.airedEpisodes} / {anime.totalEpisodes} 话
               </span>
@@ -544,12 +534,6 @@ function WatchContent({
           </div>
 
           <div className="watch-party-mini">
-            <div className="watch-party-mini__top">
-              <span className="eyebrow">Watch together</span>
-              <span className="watch-party-mini__live">
-                <i /> {DEMO_MODE ? '2 个房间' : '实时同步'}
-              </span>
-            </div>
             <h3>本话放映室</h3>
             <div className="watch-party-mini__bottom">
               <div className="avatar-stack">
@@ -565,19 +549,6 @@ function WatchContent({
                 <Radio size={13} /> 创建放映室
               </Link>
             </div>
-            <button
-              type="button"
-              className="watch-party-mini__copy"
-              onClick={() => void copyLink()}
-            >
-              <Link2 size={11} /> 复制本话链接
-            </button>
-          </div>
-
-          <div className="watch-tip">
-            <span className="watch-tip__key">Space</span> 播放 / 暂停
-            <span className="watch-tip__key">← →</span> 快退 / 快进
-            <span className="watch-tip__key">F</span> 全屏
           </div>
         </aside>
         {DEMO_MODE && (

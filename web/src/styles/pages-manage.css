@@ -1760,10 +1760,6 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .watch-tip {
-    display: none;
-  }
-
   .watch-eps__list {
     max-height: 340px;
   }

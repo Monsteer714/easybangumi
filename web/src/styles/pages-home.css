@@ -418,6 +418,8 @@ body:has(.bh-home[data-theme='light']) {
 .bh-account-wrap {
   position: relative;
   display: flex;
+  align-self: flex-start;
+  padding-top: 3px;
 }
 
 .bh-avatar {
@@ -1573,6 +1575,10 @@ body:has(.bh-home[data-theme='light']) {
   .bh-tool {
     min-width: 32px;
     padding: 1px;
+  }
+
+  .bh-account-wrap {
+    padding-top: 1px;
   }
 
   .bh-tool__icon {

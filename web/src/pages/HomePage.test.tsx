@@ -137,9 +137,8 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: '动态' })).toHaveAttribute('href', '/activity')
     expect(screen.getByRole('link', { name: '观看历史' })).toHaveAttribute('href', '/history')
     expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute('href', '/login')
-
-    fireEvent.click(screen.getByRole('button', { name: '消息' }))
-    expect(toast.toast).toHaveBeenCalledWith('暂无消息', 'info')
+    expect(screen.queryByRole('button', { name: '消息' })).not.toBeInTheDocument()
+    expect(screen.queryByText('消息')).not.toBeInTheDocument()
   })
 
   it('uses the scroll-aware header on desktop and keeps the overlay on mobile', () => {

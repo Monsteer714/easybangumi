@@ -597,6 +597,53 @@ describe('parseRelease', () => {
     })
   })
 
+  it('strips seasonal anime prefixes and preview edition labels from titles', () => {
+    const simple = parse('【动漫国字幕组】★07月新番[来自深渊][01][720P][简体][MP4]')
+    expect(simple).toMatchObject({
+      titleZh: '来自深渊',
+      titleEn: null,
+      titleJa: null,
+      group: '动漫国字幕组',
+      episode: 1,
+      mediaType: 'episode',
+      resolution: '720p',
+      subtitle: '简体',
+      container: 'MP4',
+      tags: ['07月新番'],
+    })
+
+    const preview = parse('【动漫国字幕组】★07月新番[来自深渊][01][先行版][720P][繁体][MP4]')
+    expect(preview).toMatchObject({
+      titleZh: '来自深渊',
+      group: '动漫国字幕组',
+      episode: 1,
+      subtitle: '繁体',
+      tags: ['07月新番'],
+    })
+
+    expect(parse('[Group] ★04月新番★ [Title] - 02 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 2,
+      tags: ['04月新番'],
+    })
+    expect(parse('[07月新番][Group] Title - 03 [1080p]')).toMatchObject({
+      group: 'Group',
+      titleEn: 'Title',
+      episode: 3,
+      tags: ['07月新番'],
+    })
+    expect(parse('[Group] 新番 Title - 04 [1080p]')).toMatchObject({
+      titleEn: 'Title',
+      episode: 4,
+      tags: ['新番'],
+    })
+    expect(parse('[Group] 新番组 - 05 [1080p]')).toMatchObject({
+      titleZh: '新番组',
+      episode: 5,
+      tags: [],
+    })
+  })
+
   it('keeps underscored Latin names as one title fragment', () => {
     const parsed = parse('[Group][冰之城墙 Koori_no_Jouheki][24][1080p]')
 

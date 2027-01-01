@@ -214,7 +214,8 @@ export interface ParsedRelease {
 3. 连续多个方括号中，第一个像字幕组、后续也像字幕组的 segment。
 
 保守策略：无法确定时 `group = null`，不要把标题的一部分误判为字幕组。仅由版本/压制标签
-（如 `TV版`、`完全无修版`、`TV版&完全无修版`）组成的方括号属于元数据，不识别为字幕组。
+（如 `TV版`、`完全无修版`、`TV版&完全无修版`、`先行版`）组成的方括号属于元数据，不识别为字幕组。
+季番前缀（`07月新番` / `新番`）同样属于元数据。
 
 ### 6.4 集数与季数
 
@@ -293,9 +294,11 @@ export interface ParsedRelease {
 - container：`MKV`、`MP4`
 - version：`v2`、`v3`
 - year：四位年份，排除分辨率和日期
-- tags：日期（含 `2027年4月` 这类 `YYYY年M月` 放送注释）、文件大小、hash、字幕组招募等
+- tags：日期（含 `2027年4月` 这类 `YYYY年M月` 放送注释）、文件大小、hash、字幕组招募、季番前缀（`07月新番` / `新番`）等
 
 `YYYY年M月` 注释先作为日期 tag 消费，不写入 `year`；季内分段注释也只消费季标记与时段词。
+季番前缀按块首匹配 `^\s*(?:★?\s*\d{1,2}\s*月新番\s*★?|★?\s*新番\s*★?)`（后接边界），
+命中后从标题消费并写入 `tags`；`先行版` 等版本标签只从标题剥离，不写入 `tags`。
 
 技术字段消费后，不再参与标题重建。
 
@@ -512,7 +515,7 @@ Phase 1 已知限制：
 server/src/acquisitions/release/__fixtures__/release-title-golden.json
 ```
 
-首批 40 条，现已扩充到 43 条，后续继续扩展到 50–100 条；来源：
+首批 40 条，现已扩充到 45 条，后续继续扩展到 50–100 条；来源：
 
 - 现有 `RssItem` 的真实标题；
 - 种子数据与 mock fixtures；
@@ -590,7 +593,9 @@ server/src/acquisitions/release/__fixtures__/release-title-golden.json
   `（第三季后半2027年4月）` 为季/放送注释，混合中英文裸 `/` 拆分；
 - `dash-episode-alias-braces-11` / `dash-episode-end-alias-braces-12`：
   短横线集数位于标签/花括号别名之前，`[简／繁]` 归一为 `简繁` 字幕，
-  `TV版&完全无修版` / `完全无修版` 是版本标签而非字幕组。
+  `TV版&完全无修版` / `完全无修版` 是版本标签而非字幕组；
+- `seasonal-prefix-made-in-abyss-01` / `seasonal-prefix-preview-made-in-abyss-01`：
+  `★07月新番` 记入 tags 并从标题剥离，`[先行版]` 作为版本元数据不进入标题。
 
 ### 11.5 集成测试
 
@@ -661,7 +666,7 @@ npm run build
 2. `RssItem` 仍只存 `parsedTitle/season/episode/group/resolution`，未增加分类字段。
 3. 未增加 `legacy`/`structured` 运行时引擎开关。
 4. 未增加管理员解析预览接口。
-5. golden corpus 已扩充到 43 条，后续可继续从 `RssItem` 和日志扩充。
+5. golden corpus 已扩充到 45 条，后续可继续从 `RssItem` 和日志扩充。
 
 Phase 4 的 `ParseTrace`、管理页预览、分类字段迁移、引擎开关和 Mikan 主页 fallback 仍未实现；
 Phase 1–3 不改数据库 schema。

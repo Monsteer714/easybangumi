@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  SlidersHorizontal,
-  Star,
-} from 'lucide-react'
+import { ChevronDown, Search, SlidersHorizontal, Star } from 'lucide-react'
 import { Footer } from '../components/Footer'
+import { Pagination } from '../components/Pagination'
 import { SiteHeader } from '../components/SiteHeader'
 import { useCatalog } from '../context/CatalogContext'
 import { useLibrary } from '../context/LibraryContext'
@@ -102,28 +96,6 @@ function statusMeta(anime: Anime): string {
   if (anime.status === 'airing') return `连载至 ${anime.airedEpisodes} 话`
   if (anime.status === 'finished') return `全 ${anime.totalEpisodes} 话`
   return '即将开播'
-}
-
-function paginationItems(current: number, total: number): Array<number | 'gap' | 'gap-end'> {
-  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1)
-  const pages = new Set<number>([1, total, current - 1, current, current + 1])
-  if (current <= 3) [2, 3, 4].forEach((page) => pages.add(page))
-  if (current >= total - 2) [total - 3, total - 2, total - 1].forEach((page) => pages.add(page))
-
-  const sorted = [...pages].filter((page) => page >= 1 && page <= total).sort((a, b) => a - b)
-  const items: Array<number | 'gap' | 'gap-end'> = []
-  sorted.forEach((page, index) => {
-    const previous = sorted[index - 1]
-    if (previous !== undefined && page - previous > 1) {
-      if (page - previous === 2) {
-        items.push(previous + 1)
-      } else {
-        items.push(previous === 1 ? 'gap' : 'gap-end')
-      }
-    }
-    items.push(page)
-  })
-  return items
 }
 
 export function IndexPage() {
@@ -475,46 +447,13 @@ export function IndexPage() {
                   })}
                 </div>
 
-                {totalPages > 1 && (
-                  <nav className="index-pagination" aria-label="番剧索引分页">
-                    <button
-                      type="button"
-                      className="index-page-btn index-page-btn--nav"
-                      onClick={() => goToPage(page - 1)}
-                      disabled={page <= 1}
-                    >
-                      <ChevronLeft size={14} aria-hidden="true" /> 上一页
-                    </button>
-                    {paginationItems(page, totalPages).map((item) =>
-                      typeof item === 'number' ? (
-                        <button
-                          key={item}
-                          type="button"
-                          className={cx('index-page-btn', item === page && 'is-active')}
-                          aria-current={item === page ? 'page' : undefined}
-                          onClick={() => goToPage(item)}
-                        >
-                          {item}
-                        </button>
-                      ) : (
-                        <span key={item} className="index-page-gap" aria-hidden="true">
-                          …
-                        </span>
-                      ),
-                    )}
-                    <button
-                      type="button"
-                      className="index-page-btn index-page-btn--nav"
-                      onClick={() => goToPage(page + 1)}
-                      disabled={page >= totalPages}
-                    >
-                      下一页 <ChevronRight size={14} aria-hidden="true" />
-                    </button>
-                    <span className="index-pagination__info">
-                      共 {totalPages} 页 / {results.length} 部
-                    </span>
-                  </nav>
-                )}
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  ariaLabel="番剧索引分页"
+                  info={`共 ${totalPages} 页 / ${results.length} 部`}
+                  onPageChange={goToPage}
+                />
               </>
             ) : isLoading && items.length === 0 ? (
               <div className="empty-state">

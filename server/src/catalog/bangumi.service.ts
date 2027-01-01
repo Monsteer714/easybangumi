@@ -8,6 +8,12 @@ import { PrismaService } from '../prisma/prisma.service'
 import type { BangumiEpisode, BangumiSubject } from '../bangumi/bangumi.client'
 import { BangumiClient } from '../bangumi/bangumi.client'
 import { normalizeBannerJpeg, normalizeCoverJpeg } from './cover-image'
+import {
+  cleanText,
+  mapBangumiEpisodes,
+  parseDateOnly,
+  type BangumiEpisodeMapping,
+} from './episode-mapping'
 
 const COVER_MAX_BYTES = 10 * 1024 * 1024
 const COVER_TIMEOUT_MS = 15_000
@@ -37,18 +43,9 @@ interface AnimeMapping {
   bannerCoverPath?: string
 }
 
-interface EpisodeMapping {
-  number: number
-  sort: number | null
-  title: string
-  titleJa: string | null
-  airDate: Date | null
-  durationSec: number | null
-}
-
 interface SubjectMapping {
   anime: AnimeMapping
-  episodes: EpisodeMapping[]
+  episodes: BangumiEpisodeMapping[]
 }
 
 export interface SyncSubjectResult {
@@ -79,17 +76,6 @@ interface DownloadedCovers {
   bannerCoverPath: string | null
 }
 
-function cleanText(value: unknown): string {
-  if (typeof value !== 'string') return ''
-  return (
-    value
-      // eslint-disable-next-line no-control-regex -- Strips C0 control characters except tab, LF, and CR from catalog text.
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  )
-}
-
 function sanitizeSynopsis(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const text = value
@@ -101,41 +87,6 @@ function sanitizeSynopsis(value: unknown): string | null {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   return text.length === 0 ? null : text.slice(0, 8_000)
-}
-
-function parseDateOnly(value: unknown): Date | null {
-  if (typeof value !== 'string') return null
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim())
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  if (year < 1900 || year > 2200 || month < 1 || month > 12 || day < 1 || day > 31) return null
-  const date = new Date(Date.UTC(year, month - 1, day))
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return null
-  }
-  return date
-}
-
-function parseDuration(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    const seconds = Math.trunc(value)
-    return seconds > 0 && seconds <= 86_400 ? seconds : null
-  }
-  if (typeof value !== 'string') return null
-  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim())
-  if (!match) return null
-  const hours = Number(match[1])
-  const minutes = Number(match[2])
-  const seconds = Number(match[3] ?? 0)
-  if (minutes > 59 || seconds > 59) return null
-  const total = hours * 3_600 + minutes * 60 + seconds
-  return total > 0 && total <= 86_400 ? total : null
 }
 
 function toPositiveInt(value: unknown): number | null {
@@ -260,17 +211,6 @@ function romajiFromSubject(subject: BangumiSubject): string | null {
   return /[A-Za-z]/.test(name) && /^[\x20-\x7E]+$/.test(name) ? name.slice(0, 200) : null
 }
 
-function episodeNumber(episode: BangumiEpisode): number | null {
-  const raw =
-    typeof episode.ep === 'number' && Number.isFinite(episode.ep)
-      ? episode.ep
-      : typeof episode.sort === 'number' && Number.isFinite(episode.sort)
-        ? episode.sort
-        : null
-  if (raw === null || raw <= 0) return null
-  return raw
-}
-
 function mapSubject(
   bangumiId: number,
   subject: BangumiSubject,
@@ -280,33 +220,10 @@ function mapSubject(
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
   const subjectDate = parseDateOnly(subject.date)
 
-  const mappedEpisodes: EpisodeMapping[] = []
-  const seenNumbers = new Set<number>()
-  for (const episode of episodes) {
-    if (episode.type !== undefined && episode.type !== 0) continue
-    const number = episodeNumber(episode)
-    if (number === null || seenNumbers.has(number)) continue
-    seenNumbers.add(number)
-
-    const airDate = parseDateOnly(episode.airdate)
-    const title =
-      cleanText(episode.name_cn) ||
-      cleanText(episode.name) ||
-      `第 ${Number.isInteger(number) ? number : number.toFixed(1)} 话`
-    mappedEpisodes.push({
-      number,
-      sort:
-        typeof episode.sort === 'number' && Number.isInteger(episode.sort) ? episode.sort : null,
-      title,
-      titleJa: cleanText(episode.name) || null,
-      airDate,
-      durationSec: parseDuration(episode.duration),
-    })
-  }
-  mappedEpisodes.sort((left, right) => left.number - right.number)
+  const mappedEpisodes = mapBangumiEpisodes(episodes)
 
   const datedEpisodes = mappedEpisodes.filter(
-    (episode): episode is EpisodeMapping & { airDate: Date } => episode.airDate !== null,
+    (episode): episode is BangumiEpisodeMapping & { airDate: Date } => episode.airDate !== null,
   )
   const airedFromDates = datedEpisodes.filter((episode) => episode.airDate <= today).length
   const hasFutureEpisode = datedEpisodes.some((episode) => episode.airDate > today)
@@ -514,13 +431,14 @@ export class BangumiService {
     return { synced, failed }
   }
 
-  private episodeUpdateData(episode: EpisodeMapping): Prisma.EpisodeUpdateInput {
+  private episodeUpdateData(episode: BangumiEpisodeMapping): Prisma.EpisodeUpdateInput {
     const update: Prisma.EpisodeUpdateInput = {
       number: episode.number,
       sort: episode.sort,
       title: episode.title,
       provisional: false,
     }
+    if (episode.bangumiEpisodeId !== null) update.bangumiEpisodeId = episode.bangumiEpisodeId
     if (episode.titleJa !== null) update.titleJa = episode.titleJa
     if (episode.airDate !== null) update.airDate = episode.airDate
     if (episode.durationSec !== null) update.durationSec = episode.durationSec

@@ -134,7 +134,7 @@ describe('HomePage', () => {
     }
     expect(within(nav).getByRole('link', { name: '首页' })).toHaveClass('is-active')
 
-    expect(screen.getByRole('link', { name: '观看历史' })).toHaveAttribute('href', '/library')
+    expect(screen.getByRole('link', { name: '观看历史' })).toHaveAttribute('href', '/history')
     expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute('href', '/login')
 
     fireEvent.click(screen.getByRole('button', { name: '消息' }))

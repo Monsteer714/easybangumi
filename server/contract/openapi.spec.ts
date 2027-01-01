@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CatalogAnimeSchema } from './schemas/catalog'
 import { DownloadTaskSchema } from './schemas/acquisitions-tasks'
-import { LibraryEntrySchema } from './schemas/library'
+import { LibraryEntrySchema, ProgressHistoryPageSchema } from './schemas/library'
 import { BangumiStatusSchema } from './schemas/bangumi-auth'
 import { PlaybackReadySchema } from './schemas/playback'
 import { SystemStatusSchema } from './schemas/observability'
@@ -282,6 +282,41 @@ describe('OpenAPI contract', () => {
       },
     }
     expect(SystemStatusSchema.parse(status)).toEqual(status)
+  })
+
+  it('parses the progress history wire payload', () => {
+    const page = {
+      items: [
+        {
+          episodeId: 'episode-1',
+          positionSec: 300,
+          durationSec: 1440,
+          completed: false,
+          updatedAt: '2026-12-09T00:00:00.000Z',
+          episode: {
+            id: 'episode-1',
+            animeId: 'anime-1',
+            number: 2,
+            title: null,
+            titleJa: null,
+            durationSec: 1440,
+          },
+          anime: {
+            id: 'anime-1',
+            slug: 'bgm-1',
+            titleCn: '测试动画',
+            titleJa: 'テスト',
+            titleRomaji: null,
+            coverPath: '/media/covers/1.jpg',
+            bannerCoverPath: null,
+          },
+        },
+      ],
+      nextCursor: 'abc',
+    }
+    expect(ProgressHistoryPageSchema.parse(page)).toEqual(page)
+    expect(ProgressHistoryPageSchema.safeParse({ items: [], nextCursor: null }).success).toBe(true)
+    expect(() => ProgressHistoryPageSchema.parse({ items: [{ episodeId: 'x' }] })).toThrow()
   })
 
   it('rejects malformed wire payloads', () => {

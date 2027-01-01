@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { Link, useLocation } from 'react-router-dom'
 import { Activity, Bell, History, LogIn, LogOut, Moon, Sun } from 'lucide-react'
 import { BangumiAccountSection } from './BangumiAccountSection'
+import { HeaderHoverPanel } from './HeaderHoverPanel'
+import { HistoryPreviewPanel } from './HistoryPreviewPanel'
 import { LogoMark } from './Logo'
 import { SearchBox } from './SearchBox'
 import { useAuth } from '../context/AuthContext'
@@ -113,12 +115,9 @@ export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVarian
             </span>
             <span className="bh-tool__label">动态</span>
           </button>
-          <Link to="/library" className="bh-tool" aria-label="观看历史">
-            <span className="bh-tool__icon">
-              <History size={17} />
-            </span>
-            <span className="bh-tool__label">观看历史</span>
-          </Link>
+          <HeaderHoverPanel to="/history" label="观看历史" icon={<History size={17} />}>
+            <HistoryPreviewPanel />
+          </HeaderHoverPanel>
           <button
             type="button"
             className="bh-tool"

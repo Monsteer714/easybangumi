@@ -222,6 +222,7 @@ model MediaSource {
   id             String     @id @default(cuid())
   episodeId      String     @unique
   state          MediaState @default(PENDING)
+  readyAt        DateTime?
   hlsPath        String?
   directPath     String?
   posterPath     String?
@@ -235,6 +236,8 @@ model MediaSource {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
   episode        Episode    @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@index([state, readyAt])
 }
 
 model LibraryEntry {

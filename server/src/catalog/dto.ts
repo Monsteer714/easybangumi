@@ -57,3 +57,13 @@ export const CatalogSlugSchema = z.object({
 })
 
 export type CatalogSlugParams = z.infer<typeof CatalogSlugSchema>
+
+export const CatalogUpdatesQuerySchema = z.object({
+  cursor: z.preprocess(
+    (value) => (typeof value === 'string' && value.length > 0 ? value : undefined),
+    z.string().max(512).optional(),
+  ),
+  limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(50).default(20)),
+})
+
+export type CatalogUpdatesQuery = z.infer<typeof CatalogUpdatesQuerySchema>

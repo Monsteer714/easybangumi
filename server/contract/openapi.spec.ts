@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CatalogAnimeSchema } from './schemas/catalog'
+import { AnimeUpdatesPageSchema, CatalogAnimeSchema } from './schemas/catalog'
 import { DownloadTaskSchema } from './schemas/acquisitions-tasks'
 import { LibraryEntrySchema, ProgressHistoryPageSchema } from './schemas/library'
 import { BangumiStatusSchema } from './schemas/bangumi-auth'
@@ -282,6 +282,41 @@ describe('OpenAPI contract', () => {
       },
     }
     expect(SystemStatusSchema.parse(status)).toEqual(status)
+  })
+
+  it('parses the anime updates wire payload', () => {
+    const page = {
+      items: [
+        {
+          anime: {
+            id: 'anime-1',
+            slug: 'bgm-1',
+            titleCn: '测试动画',
+            titleJa: 'テスト',
+            titleRomaji: null,
+            coverPath: '/media/covers/1.jpg',
+            bannerCoverPath: null,
+            year: 2026,
+            season: '秋',
+            totalEpisodes: 12,
+            airedEpisodes: 4,
+          },
+          episode: {
+            id: 'episode-1',
+            animeId: 'anime-1',
+            number: 4,
+            title: null,
+            titleJa: null,
+            durationSec: 1440,
+          },
+          day: '2027-01-01',
+          readyAt: '2026-12-31T16:30:00.000Z',
+        },
+      ],
+      nextCursor: null,
+    }
+    expect(AnimeUpdatesPageSchema.parse(page)).toEqual(page)
+    expect(() => AnimeUpdatesPageSchema.parse({ items: [{ manga: null }] })).toThrow()
   })
 
   it('parses the progress history wire payload', () => {

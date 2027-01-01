@@ -175,17 +175,56 @@ describe('HistoryPage local mode', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows the empty state without local progress and loads more local rows', async () => {
+  it('collapses local progress to the last watched episode per anime', () => {
+    const now = Date.now()
+    catalog.items = [makeAnime({ slug: 'frieren', title: '葬送的芙莉莲', episodes: [] })]
+    library.progress = [
+      makeProgress({ slug: 'frieren', episode: 1, seconds: 1440, updatedAt: now - 3000 }),
+      makeProgress({ slug: 'frieren', episode: 3, seconds: 600, updatedAt: now - 1000 }),
+      makeProgress({ slug: 'frieren', episode: 2, seconds: 1440, updatedAt: now - 2000 }),
+    ]
+
+    renderHistory()
+
+    const cards = screen.getAllByRole('link', { name: /葬送的芙莉莲/ })
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toHaveAttribute('href', '/watch/frieren/3')
+    expect(cards[0]).toHaveTextContent('第 3 话')
+    expect(cards[0]).toHaveTextContent('看到 10:00')
+    expect(screen.queryByText(/第 1 话/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/第 2 话/)).not.toBeInTheDocument()
+  })
+
+  it('prefers the higher episode when updatedAt timestamps tie', () => {
+    const now = Date.now()
+    catalog.items = [makeAnime({ slug: 'frieren', title: '葬送的芙莉莲', episodes: [] })]
+    library.progress = [
+      makeProgress({ slug: 'frieren', episode: 4, updatedAt: now }),
+      makeProgress({ slug: 'frieren', episode: 5, updatedAt: now }),
+      makeProgress({ slug: 'frieren', episode: 2, updatedAt: now }),
+    ]
+
+    renderHistory()
+
+    const cards = screen.getAllByRole('link', { name: /葬送的芙莉莲/ })
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toHaveAttribute('href', '/watch/frieren/5')
+  })
+
+  it('shows the empty state without local progress and loads more local anime', async () => {
     const empty = renderHistory()
     expect(screen.getByRole('heading', { name: '还没有观看记录' })).toBeInTheDocument()
     empty.unmount()
 
-    catalog.items = [makeAnime({ slug: 'frieren', title: '葬送的芙莉莲', episodes: [] })]
+    const now = Date.now()
+    catalog.items = Array.from({ length: 25 }, (_, index) =>
+      makeAnime({ slug: `anime-${index}`, title: `番剧 ${index}`, episodes: [] }),
+    )
     library.progress = Array.from({ length: 25 }, (_, index) =>
       makeProgress({
-        slug: 'frieren',
+        slug: `anime-${index}`,
         episode: index + 1,
-        updatedAt: Date.now() - index * 1000,
+        updatedAt: now - index * 1000,
       }),
     )
 

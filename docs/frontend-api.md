@@ -158,6 +158,22 @@ Implemented:
    `目录不可用` indicator, so fallback content is never presented as live data.
 5. `refresh()` is exposed on the catalog context so the review import flow can
    reload the catalog after a new Bangumi subject is imported.
+6. `GET /api/anime/updates?cursor=&limit=` is public and read-only. It lists
+   `READY` media sources with a playable `hlsPath` or `directPath` whose anime
+   is `AIRING`, grouped by anime and Asia/Shanghai (UTC+8) calendar day of
+   `MediaSource.readyAt`: one item per anime per day carrying the latest
+   episode that became ready that day (`更新至第 N 话`) and the day's latest
+   `readyAt`. Each item is `{ anime: { id, slug, titleCn, titleJa, titleRomaji,
+coverPath, bannerCoverPath, year, season, totalEpisodes, airedEpisodes },
+episode: { id, animeId, number, title, titleJa, durationSec }, day, readyAt }`
+   with `{ items, nextCursor }` keyset pagination (`limit` 1–50, default 20;
+   malformed cursor 400). `readyAt` is recorded on the first playable
+   publication and preserved across retries. `/activity` renders the update
+   feed as a single-column card stream (`YYYY年M月D日 · 更新了`, wide
+   `bannerCover` fallback `cover` card, `更新至第 N 话`, no social counts) and
+   the header `动态` tool opens a hover/focus preview panel of the latest six
+   updates. Demo mode (`VITE_DEMO_MODE=true`) synthesizes an isolated demo-only
+   feed from the local seed catalog instead of calling the API.
 
 Remaining:
 
@@ -217,21 +233,25 @@ Implemented:
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
 - `GET /api/progress/history?q=&cursor=&limit=` is session-protected and
-  read-only, returning `{ items, nextCursor }` for the current user's
-  `WatchProgress` rows across followed and unfollowed anime ordered by
-  `updatedAt` desc (tie-break `episodeId` desc). Each item is the existing
-  progress view plus `anime: { id, slug, titleCn, titleJa, titleRomaji,
-coverPath, bannerCoverPath }`. `q` matches anime `titleCn` / `titleJa` /
-  `titleRomaji` case-insensitively (not episode titles), `limit` is 1–50
-  (default 20), and an opaque keyset cursor (`updatedAt`, `episodeId`) returns
-  the next page; malformed cursors return 400. There are no delete/clear
-  endpoints: history is read-only and shares `WatchProgress` with resume.
+  read-only, returning `{ items, nextCursor }` with **one item per anime**:
+  the anime's most recently updated `WatchProgress` row (the last watched
+  episode, even if it is a rewatch) across followed and unfollowed anime. Items
+  are ordered by that row's `updatedAt` desc (tie-break `animeId` desc) and each
+  item is the existing progress view for that episode plus `anime: { id, slug,
+titleCn, titleJa, titleRomaji, coverPath, bannerCoverPath }`. `q` matches
+  anime `titleCn` / `titleJa` / `titleRomaji` case-insensitively (not episode
+  titles), `limit` is 1–50 (default 20), and an opaque keyset cursor
+  (`updatedAt`, `animeId`) returns the next page; malformed cursors return 400.
+  There are no delete/clear endpoints: history is read-only and shares
+  `WatchProgress` with resume.
 - `/history` renders the read-only watch history (day-grouped responsive cards
   with banner-cover thumbnails, progress bar, `已看完` / seen-time badge, and
-  cursor load-more) for both server sessions and anonymous/Demo local progress,
-  with title search (`q` server-side, client-side locally). The header
-  `观看历史` tool opens a hover/focus preview panel of the latest six records
-  and links to `/history`; the same local fallback applies without a session.
+  cursor load-more), collapsing each anime to its last watched episode, for both
+  server sessions and anonymous/Demo local progress (local progress is grouped
+  by anime slug), with title search (`q` server-side, client-side locally). The
+  header `历史` tool (formerly `观看历史`) opens a hover/focus preview panel of
+  the latest six anime and links to `/history`; the same local fallback applies
+  without a session.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured
   proxy cannot turn the SPA fallback into a fake API payload.
 

@@ -71,17 +71,22 @@ describe('BangumiService', () => {
     coverProcessor?: CoverProcessor
     bannerCoverProcessor?: CoverProcessor
     subject?: unknown
+    episodes?: BangumiEpisode[]
   }) {
     const subject = options?.subject ?? subjectFixture
+    const episodes = options?.episodes ?? (episodesFixture as unknown as BangumiEpisode[])
     const fetchImpl = vi.fn(async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
       const url = requestUrl(input)
       if (url.includes(`/v0/subjects/${SUBJECT_ID}`)) {
         return jsonResponse(subject)
       }
       if (url.includes('/v0/episodes')) {
+        const validCount = episodes.filter(
+          (episode) => typeof episode.id === 'number' && Number.isFinite(episode.id),
+        ).length
         return jsonResponse({
-          data: episodesFixture,
-          total: episodesFixture.length,
+          data: episodes,
+          total: validCount,
           limit: 100,
           offset: 0,
         })
@@ -170,6 +175,7 @@ describe('BangumiService', () => {
     })
     expect(firstEpisode?.create).toMatchObject({
       animeId: 'anime-1',
+      bangumiEpisodeId: 1001,
       number: 1,
       sort: 1,
       title: '启程之章',
@@ -177,13 +183,16 @@ describe('BangumiService', () => {
       airDate: new Date('2023-09-29T00:00:00.000Z'),
       durationSec: 1440,
     })
+    expect(firstEpisode?.update).toMatchObject({ bangumiEpisodeId: 1001 })
     const thirdEpisode = episodeUpsert.mock.calls[2]?.[0]
     expect(thirdEpisode?.create).toMatchObject({
+      bangumiEpisodeId: 1003,
       number: 3,
       title: '未来の章',
       titleJa: '未来の章',
       airDate: new Date('2099-01-01T00:00:00.000Z'),
     })
+    expect(thirdEpisode?.update).toMatchObject({ bangumiEpisodeId: 1003 })
 
     const cover = await readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`))
     expect(cover).toEqual(Buffer.from(COVER_BYTES))
@@ -308,6 +317,50 @@ describe('BangumiService', () => {
     await expect(
       readFile(path.join(mediaRoot, 'covers', `bgm-${SUBJECT_ID}.jpg`)),
     ).rejects.toThrow()
+  })
+
+  it('updates a differing valid episode id from the Bangumi catalog', async () => {
+    const episodes = (episodesFixture as unknown as BangumiEpisode[]).map((episode, index) =>
+      index === 0 ? { ...episode, id: 9001 } : episode,
+    )
+    const { service, episodeUpsert } = createService({ episodes })
+
+    await service.syncSubject(SUBJECT_ID)
+
+    const firstEpisode = episodeUpsert.mock.calls[0]?.[0]
+    expect(firstEpisode?.create).toMatchObject({ bangumiEpisodeId: 9001 })
+    expect(firstEpisode?.update).toMatchObject({ bangumiEpisodeId: 9001 })
+  })
+
+  it('never clears an existing valid episode id when a partial response lacks or invalidates the id', async () => {
+    const episodes = (episodesFixture as unknown as BangumiEpisode[]).map((episode, index) => {
+      if (index === 0) return { ...episode, id: 0 }
+      return episode
+    })
+    const { service, episodeUpsert } = createService({ episodes })
+
+    await service.syncSubject(SUBJECT_ID)
+
+    expect(episodeUpsert).toHaveBeenCalledTimes(3)
+    const invalidIdEpisode = episodeUpsert.mock.calls[0]?.[0]
+    expect(invalidIdEpisode?.create).toMatchObject({ bangumiEpisodeId: null })
+    expect(invalidIdEpisode?.update).not.toHaveProperty('bangumiEpisodeId')
+    expect(episodeUpsert.mock.calls[1]?.[0].update).toMatchObject({ bangumiEpisodeId: 1002 })
+  })
+
+  it('skips an episode entirely when the response payload has no valid id', async () => {
+    const episodes = [
+      { ...(episodesFixture[0] as unknown as BangumiEpisode), id: undefined as unknown as number },
+      episodesFixture[1] as unknown as BangumiEpisode,
+    ]
+    const { service, episodeUpsert } = createService({ episodes })
+
+    await service.syncSubject(SUBJECT_ID)
+
+    expect(episodeUpsert).toHaveBeenCalledTimes(1)
+    expect(episodeUpsert.mock.calls[0]?.[0].where).toEqual({
+      animeId_number: { animeId: 'anime-1', number: 2 },
+    })
   })
 
   it('maps fixture JSON through the typed subject shape', () => {

@@ -340,6 +340,47 @@ non-default target). The check fails when the live catalog response omits
 derivatives at all; the homepage falls back to the 565x800 standard cover in
 both cases.
 
+### Bangumi episode mapping backfill
+
+New catalog syncs/imports persist Bangumi episode IDs into
+`Episode.bangumiEpisodeId`. Existing catalog rows created before Phase 4 keep
+`null` until an operator runs the explicit, idempotent backfill from a source
+checkout (migrations, seed, and application startup never call Bangumi):
+
+```sh
+# Inspect would-be changes; performs Bangumi episode fetches, writes nothing.
+npm run bangumi:backfill-episodes -- --dry-run
+
+# Backfill all Anime with bangumiId and at least one local Episode.
+npm run bangumi:backfill-episodes
+
+# Optional: cap processed Anime rows (slug order).
+npm run bangumi:backfill-episodes -- --limit 20
+```
+
+The script matches local episodes by `(animeId, Episode.number)` using the same
+main-story mapping rules as catalog sync (`type` 0/omitted, `ep` then `sort`,
+duplicate numbers first wins), and only writes `Episode.bangumiEpisodeId`. It
+does not create episodes, change catalog fields, apply `episodeOffset`, or
+modify progress/outbox rows. A null ID becomes the matched ID (`updated`), an
+existing differing non-null ID is replaced by the authoritative Bangumi ID
+(`replaced`), and an equal ID is `alreadyMapped`; unmatched/invalid IDs stay
+null and are counted (`unmatched`) without failing the command. Anime without
+`bangumiId` or local episodes are skipped and counted.
+
+Output reports `processed`, `updated`, `replaced`, `alreadyMapped`,
+`unmatched`, `failedAnime`, `skippedNoBangumiId`, and
+`skippedNoLocalEpisodes`. Each Anime's updates run in one PostgreSQL
+transaction, so a Bangumi/DB error (including a unique-constraint collision on
+a shared episode ID) rolls back only that Anime, is reported with its slug and
+failure, and remaining Anime continue. The command exits `1` only when
+`failedAnime > 0`. It reuses the configured Bangumi API base URL (defaults to
+the official anonymous catalog endpoint; no OAuth token is needed), the shared
+Redis rate limiter with local fallback, and closes Prisma/Redis connections at
+exit; no token or secret is printed. The runtime/tools images do not include
+`scripts/`, so run it from a source checkout with access to `DATABASE_URL`,
+`REDIS_URL`, and the configured Bangumi endpoint.
+
 ### Media output
 
 New media is always transcoded to single-rendition HLS. Transcodes normalize

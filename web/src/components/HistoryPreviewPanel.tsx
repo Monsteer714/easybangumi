@@ -101,7 +101,7 @@ export function HistoryPreviewPanel() {
         ))
       )}
       <Link to="/history" className="bh-panel__all">
-        查看全部观看历史
+        查看全部历史
       </Link>
     </div>
   )

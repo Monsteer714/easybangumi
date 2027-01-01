@@ -10,7 +10,6 @@ import {
   upsertLibraryEntrySchema,
   type AnimeSummary,
   type EpisodeSummary,
-  type ProgressHistoryAnime,
 } from './dto'
 import { LibraryService } from './library.service'
 
@@ -74,6 +73,7 @@ function createPrismaMock() {
       findUnique: vi.fn(),
       updateMany: vi.fn(),
     },
+    $queryRaw: vi.fn<(query: unknown) => Promise<unknown[]>>(async () => []),
     $transaction: vi.fn(),
   }
   prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) =>
@@ -662,21 +662,7 @@ describe('LibraryService', () => {
   })
 
   describe('history', () => {
-    const historyAnime = (
-      id: string,
-      overrides: Partial<ProgressHistoryAnime> = {},
-    ): ProgressHistoryAnime => ({
-      id,
-      slug: `anime-${id}`,
-      titleCn: `Anime ${id}`,
-      titleJa: `アニメ ${id}`,
-      titleRomaji: null,
-      coverPath: `/covers/${id}.jpg`,
-      bannerCoverPath: `/banners/${id}.jpg`,
-      ...overrides,
-    })
-
-    const progressRow = (
+    const historyRow = (
       episodeId: string,
       animeId: string,
       updatedAt: string,
@@ -684,7 +670,7 @@ describe('LibraryService', () => {
         positionSec: number
         durationSec: number
         completed: boolean
-        number: number
+        episodeNumber: number
       }> = {},
     ) => ({
       episodeId,
@@ -692,125 +678,120 @@ describe('LibraryService', () => {
       durationSec: overrides.durationSec ?? 1440,
       completed: overrides.completed ?? false,
       updatedAt: date(updatedAt),
-      episode: {
-        ...episode(episodeId, animeId, { number: overrides.number ?? 1 }),
-        anime: historyAnime(animeId),
-      },
+      animeId,
+      episodeNumber: overrides.episodeNumber ?? 1,
+      episodeTitle: null,
+      episodeTitleJa: null,
+      episodeDurationSec: 1440,
+      slug: `anime-${animeId}`,
+      titleCn: `Anime ${animeId}`,
+      titleJa: `アニメ ${animeId}`,
+      titleRomaji: null,
+      coverPath: `/covers/${animeId}.jpg`,
+      bannerCoverPath: `/banners/${animeId}.jpg`,
     })
 
-    it('returns the caller’s progress newest first without requiring a library entry', async () => {
-      prisma.watchProgress.findMany.mockResolvedValue([
-        progressRow('ep2', 'a1', '2026-01-06T00:00:00Z', {
+    it('returns one latest row per anime without requiring a library entry', async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        historyRow('ep6', 'a1', '2026-01-06T00:00:00Z', {
           positionSec: 1440,
           completed: true,
-          number: 2,
+          episodeNumber: 6,
         }),
-        progressRow('ep1', 'a2', '2026-01-02T00:00:00Z'),
+        historyRow('ep2', 'a2', '2026-01-02T00:00:00Z', { episodeNumber: 2 }),
       ])
 
       const result = await service.history('u1', { limit: 20 })
 
-      expect(result.items).toHaveLength(2)
-      expect(result.items[0]).toMatchObject({
-        episodeId: 'ep2',
-        positionSec: 1440,
-        completed: true,
-        anime: { id: 'a1', slug: 'anime-a1', bannerCoverPath: '/banners/a1.jpg' },
-        episode: { id: 'ep2', animeId: 'a1', number: 2 },
-      })
-      expect(result.items[1].anime.id).toBe('a2')
+      expect(result.items).toEqual([
+        {
+          episodeId: 'ep6',
+          positionSec: 1440,
+          durationSec: 1440,
+          completed: true,
+          updatedAt: date('2026-01-06T00:00:00Z'),
+          episode: {
+            id: 'ep6',
+            animeId: 'a1',
+            number: 6,
+            title: null,
+            titleJa: null,
+            durationSec: 1440,
+          },
+          anime: {
+            id: 'a1',
+            slug: 'anime-a1',
+            titleCn: 'Anime a1',
+            titleJa: 'アニメ a1',
+            titleRomaji: null,
+            coverPath: '/covers/a1.jpg',
+            bannerCoverPath: '/banners/a1.jpg',
+          },
+        },
+        expect.objectContaining({
+          episodeId: 'ep2',
+          anime: expect.objectContaining({ id: 'a2', slug: 'anime-a2' }),
+          episode: expect.objectContaining({ id: 'ep2', animeId: 'a2', number: 2 }),
+        }),
+      ])
       expect(result.nextCursor).toBeNull()
       expect(prisma.libraryEntry.findMany).not.toHaveBeenCalled()
-      expect(prisma.watchProgress.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { AND: [{ userId: 'u1' }] },
-          orderBy: [{ updatedAt: 'desc' }, { episodeId: 'desc' }],
-          take: 21,
-        }),
-      )
+      const query = prisma.$queryRaw.mock.calls[0]?.[0] as { sql: string; values: unknown[] }
+      expect(query.sql).toContain('DISTINCT ON (e."animeId")')
+      expect(query.sql).toContain('ORDER BY e."animeId", wp."updatedAt" DESC')
+      expect(query.sql).not.toContain('latest."animeId" <')
+      expect(query.values).toEqual(['u1', 21])
     })
 
-    it('paginates with a keyset cursor tied to updatedAt and episodeId', async () => {
-      const newer = progressRow('ep2', 'a1', '2026-01-06T00:00:00Z')
-      const older = progressRow('ep1', 'a1', '2026-01-02T00:00:00Z')
-      prisma.watchProgress.findMany.mockResolvedValueOnce([newer, older])
+    it('paginates with a keyset cursor tied to updatedAt and animeId', async () => {
+      const newer = historyRow('ep6', 'a1', '2026-01-06T00:00:00Z')
+      const older = historyRow('ep2', 'a2', '2026-01-02T00:00:00Z')
+      prisma.$queryRaw.mockResolvedValueOnce([newer, older])
 
       const first = await service.history('u1', { limit: 1 })
 
-      expect(first.items.map((item) => item.episodeId)).toEqual(['ep2'])
+      expect(first.items.map((item) => item.episodeId)).toEqual(['ep6'])
       expect(first.nextCursor).toEqual(expect.any(String))
 
-      prisma.watchProgress.findMany.mockResolvedValueOnce([older])
+      prisma.$queryRaw.mockResolvedValueOnce([older])
       const second = await service.history('u1', { limit: 1, cursor: first.nextCursor! })
 
-      expect(second.items.map((item) => item.episodeId)).toEqual(['ep1'])
+      expect(second.items.map((item) => item.episodeId)).toEqual(['ep2'])
       expect(second.nextCursor).toBeNull()
-      expect(prisma.watchProgress.findMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          where: {
-            AND: [
-              { userId: 'u1' },
-              {
-                OR: [
-                  { updatedAt: { lt: date('2026-01-06T00:00:00Z') } },
-                  { updatedAt: date('2026-01-06T00:00:00Z'), episodeId: { lt: 'ep2' } },
-                ],
-              },
-            ],
-          },
-        }),
-      )
+      const query = prisma.$queryRaw.mock.calls[1]?.[0] as { sql: string; values: unknown[] }
+      expect(query.sql).toContain(`(latest."updatedAt" AT TIME ZONE 'UTC') <`)
+      expect(query.sql).toContain('latest."animeId" <')
+      expect(query.values).toEqual(['u1', newer.updatedAt, newer.updatedAt, 'a1', 2])
     })
 
     it('filters by anime title fields and ignores blank queries', async () => {
-      prisma.watchProgress.findMany.mockResolvedValue([])
+      prisma.$queryRaw.mockResolvedValue([])
 
       await service.history('u1', { q: ' 芙莉莲 ', limit: 20 })
 
-      expect(prisma.watchProgress.findMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          where: {
-            AND: [
-              { userId: 'u1' },
-              {
-                episode: {
-                  anime: {
-                    OR: [
-                      {
-                        titleCn: { contains: '芙莉莲', mode: 'insensitive' },
-                      },
-                      {
-                        titleJa: { contains: '芙莉莲', mode: 'insensitive' },
-                      },
-                      {
-                        titleRomaji: { contains: '芙莉莲', mode: 'insensitive' },
-                      },
-                    ],
-                  },
-                },
-              },
-            ],
-          },
-        }),
-      )
+      const filtered = prisma.$queryRaw.mock.calls[0]?.[0] as { sql: string; values: unknown[] }
+      expect(filtered.sql).toContain('STRPOS(LOWER(a."titleCn"), LOWER(')
+      expect(filtered.sql).toContain('STRPOS(LOWER(a."titleJa"), LOWER(')
+      expect(filtered.sql).toContain(`STRPOS(LOWER(COALESCE(a."titleRomaji", '')), LOWER(`)
+      expect(filtered.values).toEqual(['u1', '芙莉莲', '芙莉莲', '芙莉莲', 21])
 
       await service.history('u1', { q: '   ', limit: 20 })
-      expect(prisma.watchProgress.findMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({ where: { AND: [{ userId: 'u1' }] } }),
-      )
+      const unfiltered = prisma.$queryRaw.mock.calls[1]?.[0] as { sql: string; values: unknown[] }
+      expect(unfiltered.sql).not.toContain('STRPOS')
+      expect(unfiltered.values).toEqual(['u1', 21])
     })
 
     it('rejects a malformed cursor before querying', async () => {
       for (const cursor of [
         'not-a-cursor',
-        Buffer.from('{"t":"not-a-date","e":"ep1"}').toString('base64url'),
-        Buffer.from('{"t":"2026-01-06T00:00:00Z","e":"../ep"}').toString('base64url'),
+        Buffer.from('{"t":"not-a-date","a":"a1"}').toString('base64url'),
+        Buffer.from('{"t":"2026-01-06T00:00:00Z","a":"../a1"}').toString('base64url'),
       ]) {
         await expect(service.history('u1', { cursor, limit: 20 })).rejects.toBeInstanceOf(
           BadRequestException,
         )
       }
-      expect(prisma.watchProgress.findMany).not.toHaveBeenCalled()
+      expect(prisma.$queryRaw).not.toHaveBeenCalled()
     })
   })
 

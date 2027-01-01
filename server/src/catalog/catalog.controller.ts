@@ -1,8 +1,14 @@
 import { Controller, Get, Param, Query } from '@nestjs/common'
 import { CatalogService } from './catalog.service'
-import type { AnimeDetail, AnimeListResult, CalendarDay, EpisodeSummary } from './catalog.service'
-import type { CatalogListQuery, CatalogSlugParams } from './dto'
-import { CatalogListQuerySchema, CatalogSlugSchema } from './dto'
+import type {
+  AnimeDetail,
+  AnimeListResult,
+  AnimeUpdatesPage,
+  CalendarDay,
+  EpisodeSummary,
+} from './catalog.service'
+import type { CatalogListQuery, CatalogSlugParams, CatalogUpdatesQuery } from './dto'
+import { CatalogListQuerySchema, CatalogSlugSchema, CatalogUpdatesQuerySchema } from './dto'
 import { ZodValidationPipe } from '../common/zod-validation.pipe'
 
 @Controller('anime')
@@ -24,6 +30,13 @@ export class CatalogController {
   @Get('genres')
   genres(): Promise<string[]> {
     return this.catalog.listGenres()
+  }
+
+  @Get('updates')
+  updates(
+    @Query(new ZodValidationPipe(CatalogUpdatesQuerySchema)) query: CatalogUpdatesQuery,
+  ): Promise<AnimeUpdatesPage> {
+    return this.catalog.updates(query)
   }
 
   @Get(':slug/episodes')

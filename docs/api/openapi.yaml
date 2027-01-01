@@ -1539,6 +1539,195 @@ components:
         - updatedAt
         - episode
         - anime
+    ProgressHistoryAnime:
+      type: object
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        titleCn:
+          type: string
+        titleJa:
+          type: string
+        titleRomaji:
+          type: string
+          nullable: true
+        coverPath:
+          type: string
+          nullable: true
+        bannerCoverPath:
+          type: string
+          nullable: true
+      required:
+        - id
+        - slug
+        - titleCn
+        - titleJa
+        - titleRomaji
+        - coverPath
+        - bannerCoverPath
+    ProgressHistoryItem:
+      type: object
+      properties:
+        episodeId:
+          type: string
+        positionSec:
+          type: integer
+        durationSec:
+          type: integer
+        completed:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        episode:
+          type: object
+          properties:
+            id:
+              type: string
+            animeId:
+              type: string
+            number:
+              type: number
+            title:
+              type: string
+              nullable: true
+            titleJa:
+              type: string
+              nullable: true
+            durationSec:
+              type: integer
+              nullable: true
+          required:
+            - id
+            - animeId
+            - number
+            - title
+            - titleJa
+            - durationSec
+        anime:
+          type: object
+          properties:
+            id:
+              type: string
+            slug:
+              type: string
+            titleCn:
+              type: string
+            titleJa:
+              type: string
+            titleRomaji:
+              type: string
+              nullable: true
+            coverPath:
+              type: string
+              nullable: true
+            bannerCoverPath:
+              type: string
+              nullable: true
+          required:
+            - id
+            - slug
+            - titleCn
+            - titleJa
+            - titleRomaji
+            - coverPath
+            - bannerCoverPath
+      required:
+        - episodeId
+        - positionSec
+        - durationSec
+        - completed
+        - updatedAt
+        - episode
+        - anime
+    ProgressHistoryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              episodeId:
+                type: string
+              positionSec:
+                type: integer
+              durationSec:
+                type: integer
+              completed:
+                type: boolean
+              updatedAt:
+                type: string
+                format: date-time
+              episode:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  animeId:
+                    type: string
+                  number:
+                    type: number
+                  title:
+                    type: string
+                    nullable: true
+                  titleJa:
+                    type: string
+                    nullable: true
+                  durationSec:
+                    type: integer
+                    nullable: true
+                required:
+                  - id
+                  - animeId
+                  - number
+                  - title
+                  - titleJa
+                  - durationSec
+              anime:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  slug:
+                    type: string
+                  titleCn:
+                    type: string
+                  titleJa:
+                    type: string
+                  titleRomaji:
+                    type: string
+                    nullable: true
+                  coverPath:
+                    type: string
+                    nullable: true
+                  bannerCoverPath:
+                    type: string
+                    nullable: true
+                required:
+                  - id
+                  - slug
+                  - titleCn
+                  - titleJa
+                  - titleRomaji
+                  - coverPath
+                  - bannerCoverPath
+            required:
+              - episodeId
+              - positionSec
+              - durationSec
+              - completed
+              - updatedAt
+              - episode
+              - anime
+        nextCursor:
+          type: string
+          nullable: true
+      required:
+        - items
+        - nextCursor
     LibraryStats:
       type: object
       properties:
@@ -5260,6 +5449,50 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DeleteLibraryEntryResult"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/progress/history:
+    get:
+      tags:
+        - library
+      summary: Read-only watch history for the current user
+      security:
+        - sessionCookie: []
+      parameters:
+        - schema:
+            type: string
+          required: false
+          name: q
+          in: query
+        - schema:
+            type: string
+          required: false
+          name: cursor
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+          required: false
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: Progress history page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProgressHistoryPage"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Authentication required
           content:

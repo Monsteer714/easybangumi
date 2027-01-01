@@ -33,6 +33,18 @@ export const updateProgressSchema = z.object({
   clientUpdatedAt: clientUpdatedAtSchema.optional(),
 })
 
+export const progressHistoryQuerySchema = z.object({
+  q: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined),
+    z.string().max(100).optional(),
+  ),
+  cursor: z.preprocess(
+    (value) => (typeof value === 'string' && value.length > 0 ? value : undefined),
+    z.string().max(512).optional(),
+  ),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+})
+
 const idSchema = z
   .string()
   .trim()
@@ -46,6 +58,7 @@ export const episodeIdParamsSchema = z.object({ episodeId: idSchema })
 export type LibraryListQuery = z.infer<typeof libraryListQuerySchema>
 export type UpsertLibraryEntryInput = z.infer<typeof upsertLibraryEntrySchema>
 export type UpdateProgressInput = z.infer<typeof updateProgressSchema>
+export type ProgressHistoryQuery = z.infer<typeof progressHistoryQuerySchema>
 export type AnimeIdParams = z.infer<typeof animeIdParamsSchema>
 export type EpisodeIdParams = z.infer<typeof episodeIdParamsSchema>
 
@@ -93,6 +106,23 @@ export interface LibraryEntryView {
 }
 
 export type ContinueWatchingItem = ProgressView & { anime: AnimeSummary }
+
+export interface ProgressHistoryAnime {
+  id: string
+  slug: string
+  titleCn: string
+  titleJa: string
+  titleRomaji: string | null
+  coverPath: string | null
+  bannerCoverPath: string | null
+}
+
+export type ProgressHistoryItem = ProgressView & { anime: ProgressHistoryAnime }
+
+export interface ProgressHistoryPage {
+  items: ProgressHistoryItem[]
+  nextCursor: string | null
+}
 
 export interface SavedLibraryEntry {
   animeId: string

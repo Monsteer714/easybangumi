@@ -176,9 +176,9 @@ latest server progress mapping are implemented. `LibraryContext` maps
 `latestProgress` from `/api/library`; authenticated progress is written through
 to `/api/progress` and `GET /api/playback/*` ready responses include the current
 user's saved progress for the requested episode, which the watch page uses to
-resume followed or unfollowed episodes after reload/login. There is no
-per-anime progress history list endpoint; remaining progress reads are
-episode-scoped through playback.
+resume followed or unfollowed episodes after reload/login. `GET
+/api/progress/history` adds the read-only cursor-paginated progress history
+list; playback remains episode-scoped for resume.
 
 Implemented:
 
@@ -216,17 +216,30 @@ Implemented:
   keys.
 - API anime IDs are resolved from the loaded catalog or the library response;
   a missing ID falls back to `GET /api/anime/:slug` before a follow/status write.
+- `GET /api/progress/history?q=&cursor=&limit=` is session-protected and
+  read-only, returning `{ items, nextCursor }` for the current user's
+  `WatchProgress` rows across followed and unfollowed anime ordered by
+  `updatedAt` desc (tie-break `episodeId` desc). Each item is the existing
+  progress view plus `anime: { id, slug, titleCn, titleJa, titleRomaji,
+coverPath, bannerCoverPath }`. `q` matches anime `titleCn` / `titleJa` /
+  `titleRomaji` case-insensitively (not episode titles), `limit` is 1–50
+  (default 20), and an opaque keyset cursor (`updatedAt`, `episodeId`) returns
+  the next page; malformed cursors return 400. There are no delete/clear
+  endpoints: history is read-only and shares `WatchProgress` with resume.
+- `/history` renders the read-only watch history (day-grouped responsive cards
+  with banner-cover thumbnails, progress bar, `已看完` / seen-time badge, and
+  cursor load-more) for both server sessions and anonymous/Demo local progress,
+  with title search (`q` server-side, client-side locally). The header
+  `观看历史` tool opens a hover/focus preview panel of the latest six records
+  and links to `/history`; the same local fallback applies without a session.
 - `apiFetch` rejects successful responses that are not JSON, so a misconfigured
   proxy cannot turn the SPA fallback into a fake API payload.
 
 Remaining:
 
-1. Add a per-anime progress history read contract beyond the episode-scoped
-   playback `progress` field and the latest-per-anime `latestProgress` from
-   `/api/library` if a history UI is needed.
-2. Redirect protected pages to `/login?from=...` when the session is
+1. Redirect protected pages to `/login?from=...` when the session is
    anonymous/unavailable, without blocking public catalog browsing.
-3. Handle session revocation from another tab by refreshing `GET /api/auth/me`
+2. Handle session revocation from another tab by refreshing `GET /api/auth/me`
    on focus; library reads already refresh auth after a 401.
 
 ## Phase 3 · playback, rooms, and admin

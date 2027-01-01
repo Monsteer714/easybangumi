@@ -1510,6 +1510,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/progress/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read-only watch history for the current user */
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Progress history page */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProgressHistoryPage"];
+                    };
+                };
+                /** @description Invalid request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/progress/{episodeId}": {
         parameters: {
             query?: never;
@@ -4034,6 +4092,68 @@ export interface components {
                 rating: number | null;
                 genres: string[];
             };
+        };
+        ProgressHistoryAnime: {
+            id: string;
+            slug: string;
+            titleCn: string;
+            titleJa: string;
+            titleRomaji: string | null;
+            coverPath: string | null;
+            bannerCoverPath: string | null;
+        };
+        ProgressHistoryItem: {
+            episodeId: string;
+            positionSec: number;
+            durationSec: number;
+            completed: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+            episode: {
+                id: string;
+                animeId: string;
+                number: number;
+                title: string | null;
+                titleJa: string | null;
+                durationSec: number | null;
+            };
+            anime: {
+                id: string;
+                slug: string;
+                titleCn: string;
+                titleJa: string;
+                titleRomaji: string | null;
+                coverPath: string | null;
+                bannerCoverPath: string | null;
+            };
+        };
+        ProgressHistoryPage: {
+            items: {
+                episodeId: string;
+                positionSec: number;
+                durationSec: number;
+                completed: boolean;
+                /** Format: date-time */
+                updatedAt: string;
+                episode: {
+                    id: string;
+                    animeId: string;
+                    number: number;
+                    title: string | null;
+                    titleJa: string | null;
+                    durationSec: number | null;
+                };
+                anime: {
+                    id: string;
+                    slug: string;
+                    titleCn: string;
+                    titleJa: string;
+                    titleRomaji: string | null;
+                    coverPath: string | null;
+                    bannerCoverPath: string | null;
+                };
+            }[];
+            nextCursor: string | null;
         };
         LibraryStats: {
             statusCounts: {

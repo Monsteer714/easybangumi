@@ -1,5 +1,12 @@
-import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
-import { LibraryStatus, type Prisma } from '@prisma/client'
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common'
+import { LibraryStatus, Prisma } from '@prisma/client'
 import {
   backfillCompletedEpisodeEvents,
   bestEffortEnqueueBangumiSync,
@@ -18,6 +25,10 @@ import {
   type LibraryEntryView,
   type LibraryListQuery,
   type LibraryStats,
+  type ProgressHistoryAnime,
+  type ProgressHistoryItem,
+  type ProgressHistoryPage,
+  type ProgressHistoryQuery,
   type ProgressView,
   type SavedLibraryEntry,
   type SavedProgress,
@@ -68,6 +79,25 @@ const continueProgressInclude = {
   },
 } satisfies Prisma.WatchProgressInclude
 
+const historyAnimeSelect = {
+  id: true,
+  slug: true,
+  titleCn: true,
+  titleJa: true,
+  titleRomaji: true,
+  coverPath: true,
+  bannerCoverPath: true,
+} satisfies Prisma.AnimeSelect
+
+const historyProgressInclude = {
+  episode: {
+    select: {
+      ...episodeSummarySelect,
+      anime: { select: historyAnimeSelect },
+    },
+  },
+} satisfies Prisma.WatchProgressInclude
+
 interface LibraryEntryRow {
   animeId: string
   status: LibraryStatus
@@ -92,6 +122,45 @@ interface ContinueProgressRow {
   completed: boolean
   updatedAt: Date
   episode: EpisodeSummary & { anime: AnimeSummary }
+}
+
+interface HistoryProgressRow {
+  episodeId: string
+  positionSec: number
+  durationSec: number
+  completed: boolean
+  updatedAt: Date
+  episode: EpisodeSummary & { anime: ProgressHistoryAnime }
+}
+
+interface HistoryCursor {
+  updatedAt: Date
+  episodeId: string
+}
+
+const HISTORY_CURSOR_ID = /^[a-zA-Z0-9_-]{1,128}$/
+
+function encodeHistoryCursor(cursor: HistoryCursor): string {
+  return Buffer.from(
+    JSON.stringify({ t: cursor.updatedAt.toISOString(), e: cursor.episodeId }),
+    'utf8',
+  ).toString('base64url')
+}
+
+function decodeHistoryCursor(raw: string): HistoryCursor {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'))
+    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid cursor')
+    const { t, e } = parsed as { t?: unknown; e?: unknown }
+    if (typeof t !== 'string' || typeof e !== 'string' || !HISTORY_CURSOR_ID.test(e)) {
+      throw new Error('Invalid cursor')
+    }
+    const updatedAt = new Date(t)
+    if (Number.isNaN(updatedAt.getTime())) throw new Error('Invalid cursor')
+    return { updatedAt, episodeId: e }
+  } catch {
+    throw new BadRequestException('Invalid cursor')
+  }
 }
 
 @Injectable()
@@ -244,6 +313,51 @@ export class LibraryService {
         ...this.toProgressView(row),
         anime: row.episode.anime,
       }))
+  }
+
+  async history(userId: string, query: ProgressHistoryQuery): Promise<ProgressHistoryPage> {
+    const term = query.q?.trim()
+    const cursor = query.cursor ? decodeHistoryCursor(query.cursor) : null
+    const filters: Prisma.WatchProgressWhereInput[] = [{ userId }]
+    if (term) {
+      const contains = { contains: term, mode: Prisma.QueryMode.insensitive } as const
+      filters.push({
+        episode: {
+          anime: {
+            OR: [{ titleCn: contains }, { titleJa: contains }, { titleRomaji: contains }],
+          },
+        },
+      })
+    }
+    if (cursor) {
+      filters.push({
+        OR: [
+          { updatedAt: { lt: cursor.updatedAt } },
+          { updatedAt: cursor.updatedAt, episodeId: { lt: cursor.episodeId } },
+        ],
+      })
+    }
+
+    const rows: HistoryProgressRow[] = await this.prisma.watchProgress.findMany({
+      where: { AND: filters },
+      include: historyProgressInclude,
+      orderBy: [{ updatedAt: 'desc' }, { episodeId: 'desc' }],
+      take: query.limit + 1,
+    })
+    const hasMore = rows.length > query.limit
+    const page = rows.slice(0, query.limit)
+    const last = page[page.length - 1]
+    const items: ProgressHistoryItem[] = page.map((row) => ({
+      ...this.toProgressView(row),
+      anime: row.episode.anime,
+    }))
+    return {
+      items,
+      nextCursor:
+        hasMore && last
+          ? encodeHistoryCursor({ updatedAt: last.updatedAt, episodeId: last.episodeId })
+          : null,
+    }
   }
 
   async stats(userId: string): Promise<LibraryStats> {

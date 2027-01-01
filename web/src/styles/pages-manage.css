@@ -653,6 +653,10 @@
   margin-top: 12px;
 }
 
+.task-pagination {
+  margin-top: 16px;
+}
+
 .task-row {
   display: flex;
   align-items: center;

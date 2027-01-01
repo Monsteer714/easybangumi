@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActivityPreviewPanel } from './ActivityPreviewPanel'
-import { HeaderHoverPanel } from './HeaderHoverPanel'
+import { HeaderHoverPanel, HeaderHoverPanelGroup } from './HeaderHoverPanel'
 import { HistoryPreviewPanel } from './HistoryPreviewPanel'
 import { getAnimeUpdates } from '../api/catalog'
 import { getProgressHistory } from '../api/library'
@@ -54,6 +54,29 @@ function renderPanel() {
   )
 }
 
+function renderHeaderPanels() {
+  return render(
+    <MemoryRouter>
+      <HeaderHoverPanelGroup>
+        <HeaderHoverPanel to="/activity" label="动态" icon={<span>activity</span>}>
+          <p>动态内容</p>
+        </HeaderHoverPanel>
+        <HeaderHoverPanel to="/history" label="历史" icon={<span>history</span>}>
+          <p>历史内容</p>
+        </HeaderHoverPanel>
+      </HeaderHoverPanelGroup>
+    </MemoryRouter>,
+  )
+}
+
+function panelFor(label: string): Element | null {
+  return (
+    [...document.querySelectorAll('.bh-panel')].find(
+      (panel) => panel.getAttribute('aria-label') === `${label}预览`,
+    ) ?? null
+  )
+}
+
 beforeEach(() => {
   auth.status = 'anonymous'
   library.progress = []
@@ -64,69 +87,164 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('HeaderHoverPanel', () => {
-  it('opens on hover, keeps open through the close delay, and closes after mouse leave', () => {
+  it('fades out after the leave grace and unmounts only after the fade finishes', () => {
     vi.useFakeTimers()
-    render(
-      <MemoryRouter>
-        <HeaderHoverPanel to="/history" label="观看历史" icon={<span>icon</span>}>
-          <p>面板内容</p>
-        </HeaderHoverPanel>
-      </MemoryRouter>,
-    )
+    renderHeaderPanels()
 
-    const link = screen.getByRole('link', { name: '观看历史' })
-    expect(link).toHaveAttribute('href', '/history')
+    const link = screen.getByRole('link', { name: '动态' })
+    expect(link).toHaveAttribute('href', '/activity')
     expect(link).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('region', { name: '观看历史预览' })).not.toBeInTheDocument()
+    expect(panelFor('动态')).toBeNull()
 
     const wrap = link.parentElement!
     fireEvent.mouseEnter(wrap)
     expect(link).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('region', { name: '观看历史预览' })).toHaveTextContent('面板内容')
+    expect(panelFor('动态')).toHaveTextContent('动态内容')
+    expect(panelFor('动态')).not.toHaveClass('is-closing')
 
     fireEvent.mouseLeave(wrap)
-    act(() => vi.advanceTimersByTime(100))
-    expect(screen.getByRole('region', { name: '观看历史预览' })).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(119))
+    expect(panelFor('动态')).not.toHaveClass('is-closing')
 
-    fireEvent.mouseEnter(wrap)
-    act(() => vi.advanceTimersByTime(200))
-    expect(screen.getByRole('region', { name: '观看历史预览' })).toBeInTheDocument()
-
-    fireEvent.mouseLeave(wrap)
-    act(() => vi.advanceTimersByTime(150))
-    expect(screen.queryByRole('region', { name: '观看历史预览' })).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1))
     expect(link).toHaveAttribute('aria-expanded', 'false')
+    expect(panelFor('动态')).toHaveClass('is-closing')
+    expect(panelFor('动态')).toHaveAttribute('aria-hidden', 'true')
+
+    // Re-entering during the fade cancels the close and fades back in.
+    fireEvent.mouseEnter(wrap)
+    expect(link).toHaveAttribute('aria-expanded', 'true')
+    expect(panelFor('动态')).not.toHaveClass('is-closing')
+
+    fireEvent.mouseLeave(wrap)
+    act(() => vi.advanceTimersByTime(120))
+    expect(panelFor('动态')).toHaveClass('is-closing')
+    act(() => vi.advanceTimersByTime(159))
+    expect(panelFor('动态')).toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(1))
+    expect(panelFor('动态')).toBeNull()
   })
 
-  it('opens on keyboard focus and closes with Escape', () => {
-    render(
-      <MemoryRouter>
-        <HeaderHoverPanel to="/history" label="观看历史" icon={<span>icon</span>}>
-          <p>面板内容</p>
-        </HeaderHoverPanel>
-      </MemoryRouter>,
-    )
+  it('opens on keyboard focus and fades out on Escape', () => {
+    vi.useFakeTimers()
+    renderHeaderPanels()
 
-    const link = screen.getByRole('link', { name: '观看历史' })
+    const link = screen.getByRole('link', { name: '历史' })
+    expect(link).toHaveAttribute('href', '/history')
+
     fireEvent.focus(link)
-    expect(screen.getByRole('region', { name: '观看历史预览' })).toBeInTheDocument()
+    expect(panelFor('历史')).toHaveTextContent('历史内容')
 
     fireEvent.keyDown(link.parentElement!, { key: 'Escape' })
-    expect(screen.queryByRole('region', { name: '观看历史预览' })).not.toBeInTheDocument()
+    expect(link).toHaveAttribute('aria-expanded', 'false')
+    expect(panelFor('历史')).toHaveClass('is-closing')
+    act(() => vi.advanceTimersByTime(160))
+    expect(panelFor('历史')).toBeNull()
+  })
+
+  it('waits for the other panel to finish fading out before opening, in both directions', () => {
+    vi.useFakeTimers()
+    renderHeaderPanels()
+
+    const activityLink = screen.getByRole('link', { name: '动态' })
+    const historyLink = screen.getByRole('link', { name: '历史' })
+    const activityWrap = activityLink.parentElement!
+    const historyWrap = historyLink.parentElement!
+
+    fireEvent.mouseEnter(activityWrap)
+    expect(panelFor('动态')).not.toBeNull()
+
+    fireEvent.mouseEnter(historyWrap)
+    expect(panelFor('动态')).toHaveClass('is-closing')
+    expect(panelFor('历史')).toBeNull()
+    expect(historyLink).toHaveAttribute('aria-expanded', 'false')
+
+    act(() => vi.advanceTimersByTime(100))
+    expect(panelFor('历史')).toBeNull()
+    act(() => vi.advanceTimersByTime(60))
+    expect(panelFor('动态')).toBeNull()
+    expect(panelFor('历史')).not.toBeNull()
+    expect(panelFor('历史')).not.toHaveClass('is-closing')
+    expect(historyLink).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.mouseEnter(activityWrap)
+    expect(panelFor('历史')).toHaveClass('is-closing')
+    expect(panelFor('动态')).toBeNull()
+    act(() => vi.advanceTimersByTime(160))
+    expect(panelFor('历史')).toBeNull()
+    expect(panelFor('动态')).not.toBeNull()
+    expect(activityLink).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('cancels a pending panel when the pointer returns or leaves the waiting tool', () => {
+    vi.useFakeTimers()
+    renderHeaderPanels()
+
+    const activityWrap = screen.getByRole('link', { name: '动态' }).parentElement!
+    const historyWrap = screen.getByRole('link', { name: '历史' }).parentElement!
+
+    fireEvent.mouseEnter(activityWrap)
+    fireEvent.mouseEnter(historyWrap)
+    fireEvent.mouseEnter(activityWrap)
+
+    act(() => vi.advanceTimersByTime(300))
+    expect(panelFor('动态')).not.toBeNull()
+    expect(panelFor('动态')).not.toHaveClass('is-closing')
+    expect(panelFor('历史')).toBeNull()
+
+    fireEvent.mouseEnter(historyWrap)
+    fireEvent.mouseLeave(historyWrap)
+    act(() => vi.advanceTimersByTime(300))
+    expect(panelFor('动态')).toBeNull()
+    expect(panelFor('历史')).toBeNull()
+  })
+
+  it('switches instantly without fade timing when reduced motion is preferred', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+          media: query,
+          onchange: null,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        }) as unknown as MediaQueryList,
+    )
+    renderHeaderPanels()
+
+    const activityWrap = screen.getByRole('link', { name: '动态' }).parentElement!
+    const historyWrap = screen.getByRole('link', { name: '历史' }).parentElement!
+
+    fireEvent.mouseEnter(activityWrap)
+    expect(panelFor('动态')).not.toBeNull()
+
+    fireEvent.mouseEnter(historyWrap)
+    expect(panelFor('动态')).toBeNull()
+    expect(panelFor('历史')).not.toBeNull()
+    expect(panelFor('历史')).not.toHaveClass('is-closing')
   })
 })
 
 describe('HistoryPreviewPanel', () => {
-  it('shows local history grouped into 今天 / 昨天 / 更早 with a link to all history', () => {
+  it('shows local history grouped into 今天 / 昨天 / 更早 with one row per anime', () => {
     const now = Date.now()
-    catalog.items = [makeAnime({ slug: 'frieren', title: '葬送的芙莉莲', episodes: [] })]
+    catalog.items = [
+      makeAnime({ slug: 'frieren', title: '葬送的芙莉莲', episodes: [] }),
+      makeAnime({ slug: 'other', title: '另一部番', episodes: [] }),
+      makeAnime({ slug: 'third', title: '第三部', episodes: [] }),
+    ]
     library.progress = [
-      makeProgress({ slug: 'frieren', episode: 1, updatedAt: now - 60_000 }),
-      makeProgress({ slug: 'frieren', episode: 2, updatedAt: now - 86_400_000 }),
-      makeProgress({ slug: 'frieren', episode: 3, updatedAt: now - 5 * 86_400_000 }),
+      makeProgress({ slug: 'frieren', episode: 1, updatedAt: now - 120_000 }),
+      makeProgress({ slug: 'frieren', episode: 2, updatedAt: now - 60_000 }),
+      makeProgress({ slug: 'other', episode: 4, updatedAt: now - 86_400_000 }),
+      makeProgress({ slug: 'third', episode: 3, updatedAt: now - 5 * 86_400_000 }),
     ]
 
     renderPanel()
@@ -134,14 +252,13 @@ describe('HistoryPreviewPanel', () => {
     expect(screen.getByText('今天')).toBeInTheDocument()
     expect(screen.getByText('昨天')).toBeInTheDocument()
     expect(screen.getByText('更早')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /第 3 话/ })).toHaveAttribute(
+    expect(screen.getAllByRole('link', { name: /葬送的芙莉莲/ })).toHaveLength(1)
+    expect(screen.getByRole('link', { name: /葬送的芙莉莲/ })).toHaveAttribute(
       'href',
-      '/watch/frieren/3',
+      '/watch/frieren/2',
     )
-    expect(screen.getByRole('link', { name: '查看全部观看历史' })).toHaveAttribute(
-      'href',
-      '/history',
-    )
+    expect(screen.getByRole('link', { name: /另一部番/ })).toHaveAttribute('href', '/watch/other/4')
+    expect(screen.getByRole('link', { name: '查看全部历史' })).toHaveAttribute('href', '/history')
     expect(getHistoryMock).not.toHaveBeenCalled()
   })
 
@@ -184,6 +301,7 @@ describe('HistoryPreviewPanel', () => {
     const row = await screen.findByRole('link', { name: /葬送的芙莉莲/ })
     expect(row).toHaveAttribute('href', '/watch/frieren/4')
     expect(row).toHaveTextContent('第 4 话')
+    expect(screen.getByRole('link', { name: '查看全部历史' })).toHaveAttribute('href', '/history')
     expect(getHistoryMock).toHaveBeenCalledWith({ limit: 6 }, expect.any(AbortSignal))
   })
 
@@ -196,10 +314,7 @@ describe('HistoryPreviewPanel', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('加载失败，请稍后重试')
     })
-    expect(screen.getByRole('link', { name: '查看全部观看历史' })).toHaveAttribute(
-      'href',
-      '/history',
-    )
+    expect(screen.getByRole('link', { name: '查看全部历史' })).toHaveAttribute('href', '/history')
   })
 })
 

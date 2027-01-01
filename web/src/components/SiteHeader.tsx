@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Activity, Bell, History, LogIn, LogOut, Moon, Sun } from 'lucide-react'
+import { Activity, History, LogIn, LogOut, Moon, Sun } from 'lucide-react'
 import { ActivityPreviewPanel } from './ActivityPreviewPanel'
 import { BangumiAccountSection } from './BangumiAccountSection'
-import { HeaderHoverPanel } from './HeaderHoverPanel'
+import { HeaderHoverPanel, HeaderHoverPanelGroup } from './HeaderHoverPanel'
 import { HistoryPreviewPanel } from './HistoryPreviewPanel'
 import { LogoMark } from './Logo'
 import { SearchBox } from './SearchBox'
@@ -53,7 +53,6 @@ function useScrolledPast(threshold: number, enabled: boolean): boolean {
 export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVariant }) {
   const location = useLocation()
   const { user } = useAuth()
-  const { toast } = useToast()
   const { theme, toggleTheme } = useTheme()
   const scrolled = useScrolledPast(SCROLL_THRESHOLD_PX, variant === 'scroll')
 
@@ -94,23 +93,14 @@ export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVarian
 
         <div className="bh-header__right">
           <AccountMenu />
-          <button
-            type="button"
-            className="bh-tool"
-            aria-label="消息"
-            onClick={() => toast('暂无消息', 'info')}
-          >
-            <span className="bh-tool__icon">
-              <Bell size={17} />
-            </span>
-            <span className="bh-tool__label">消息</span>
-          </button>
-          <HeaderHoverPanel to="/activity" label="动态" icon={<Activity size={17} />}>
-            <ActivityPreviewPanel />
-          </HeaderHoverPanel>
-          <HeaderHoverPanel to="/history" label="观看历史" icon={<History size={17} />}>
-            <HistoryPreviewPanel />
-          </HeaderHoverPanel>
+          <HeaderHoverPanelGroup>
+            <HeaderHoverPanel to="/activity" label="动态" icon={<Activity size={17} />}>
+              <ActivityPreviewPanel />
+            </HeaderHoverPanel>
+            <HeaderHoverPanel to="/history" label="历史" icon={<History size={17} />}>
+              <HistoryPreviewPanel />
+            </HeaderHoverPanel>
+          </HeaderHoverPanelGroup>
           <button
             type="button"
             className="bh-tool"

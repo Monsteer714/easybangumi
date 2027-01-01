@@ -5732,7 +5732,7 @@ paths:
     get:
       tags:
         - library
-      summary: Read-only watch history for the current user
+      summary: Read-only watch history for the current user (latest episode per anime)
       security:
         - sessionCookie: []
       parameters:

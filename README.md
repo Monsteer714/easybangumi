@@ -6,9 +6,9 @@
 | ------------------------------ | -------------------------------- |
 | ![Home](docs/preview-home.jpg) | ![Watch](docs/preview-watch.jpg) |
 
-| Rooms                            | Ingestion management                        |
-| -------------------------------- | ------------------------------------------- |
-| ![Rooms](docs/preview-rooms.jpg) | Open `/manage` to view the full pipeline UI |
+| Rooms                            | Ingestion management                  |
+| -------------------------------- | ------------------------------------- |
+| ![Rooms](docs/preview-rooms.jpg) | ![Ingestion](docs/preview-manage.jpg) |
 
 ## Status
 

@@ -177,6 +177,41 @@ describe('PlaybackService', () => {
     })
   })
 
+  it('derives completed for legacy rows at or above 90%', async () => {
+    prisma.episode.findUnique.mockResolvedValue(
+      episode({
+        id: 'ms1',
+        state: MediaState.READY,
+        hlsPath: 'hls/a1/ep1/master.m3u8',
+        directPath: null,
+        posterPath: null,
+        subtitleTracks: [],
+        trickplayPath: null,
+        width: 1920,
+        height: 1080,
+        bitrateKbps: 5000,
+        error: null,
+      }),
+    )
+    prisma.watchProgress.findUnique.mockResolvedValue({
+      positionSec: 900,
+      durationSec: 1000,
+      completed: false,
+      updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+    })
+
+    const result = await service.byEpisodeId('u1', 'ep1')
+
+    expect(result).toMatchObject({
+      ready: true,
+      progress: {
+        positionSec: 900,
+        durationSec: 1000,
+        completed: true,
+      },
+    })
+  })
+
   it.each([null, { id: 'ms1', state: MediaState.PENDING }])(
     'reports processing when there is no ready source',
     async (source) => {

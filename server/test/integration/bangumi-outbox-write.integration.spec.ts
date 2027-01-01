@@ -119,6 +119,7 @@ describe('Bangumi outbox write transactions', () => {
     const anime = await createAnime(prisma)
     const ep1 = await createEpisode(prisma, { animeId: anime.id, number: 1 })
     const ep2 = await createEpisode(prisma, { animeId: anime.id, number: 2 })
+    const ep3 = await createEpisode(prisma, { animeId: anime.id, number: 3 })
     await prisma.watchProgress.createMany({
       data: [
         {
@@ -131,8 +132,15 @@ describe('Bangumi outbox write transactions', () => {
         {
           userId: user.id,
           episodeId: ep2.id,
-          positionSec: 600,
-          durationSec: 1440,
+          positionSec: 900,
+          durationSec: 1000,
+          completed: false,
+        },
+        {
+          userId: user.id,
+          episodeId: ep3.id,
+          positionSec: 899,
+          durationSec: 1000,
           completed: false,
         },
       ],
@@ -149,6 +157,7 @@ describe('Bangumi outbox write transactions', () => {
     expect(outbox.map((row) => [row.kind, row.status, row.episodeId])).toEqual([
       ['COLLECTION_STATUS', 'WISH', null],
       ['EPISODE_WATCHED', null, ep1.id],
+      ['EPISODE_WATCHED', null, ep2.id],
       ['COLLECTION_STATUS', 'DONE', null],
     ])
   })

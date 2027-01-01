@@ -421,7 +421,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const isEpisodeWatched = useCallback(
     (slug: string, episode: number) => {
       const item = progress.find((entry) => entry.slug === slug && entry.episode === episode)
-      if (item && item.duration > 0 && item.seconds / item.duration >= 0.95) return true
+      if (item && item.duration > 0 && item.seconds / item.duration >= 0.9) return true
       const latest = latestMap.get(slug)
       return Boolean(latest && latest.episode > episode)
     },

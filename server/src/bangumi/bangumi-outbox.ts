@@ -1,5 +1,6 @@
 import { BangumiOutboxKind, BangumiOutboxState, LibraryStatus, type Prisma } from '@prisma/client'
 import type { JobsPort } from '../jobs/contracts'
+import { isEpisodeCompleted } from '../library/progress'
 
 export type BangumiOutboxTx = Pick<
   Prisma.TransactionClient,
@@ -117,17 +118,19 @@ export async function backfillCompletedEpisodeEvents(
   animeId: string,
   now = new Date(),
 ): Promise<number[]> {
-  const completed = await tx.watchProgress.findMany({
-    where: {
-      userId,
+  const rows = await tx.watchProgress.findMany({
+    where: { userId, episode: { animeId } },
+    select: {
+      episodeId: true,
+      positionSec: true,
+      durationSec: true,
       completed: true,
-      episode: { animeId },
     },
-    select: { episodeId: true },
     orderBy: { episode: { number: 'asc' } },
   })
   const seqs: number[] = []
-  for (const row of completed) {
+  for (const row of rows) {
+    if (!isEpisodeCompleted(row)) continue
     const seq = await enqueueEpisodeWatchedEvent(tx, accountId, animeId, row.episodeId, now)
     if (seq !== null) seqs.push(seq)
   }

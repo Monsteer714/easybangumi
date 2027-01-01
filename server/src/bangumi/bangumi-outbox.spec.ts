@@ -153,8 +153,12 @@ describe('Bangumi outbox write helpers', () => {
     )
   })
 
-  it('backfills completed episodes in episode-number order and returns seqs', async () => {
-    tx.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }, { episodeId: 'ep2' }])
+  it('backfills stored or ratio-derived completed episodes in episode-number order', async () => {
+    tx.watchProgress.findMany.mockResolvedValue([
+      { episodeId: 'ep1', positionSec: 10, durationSec: 1000, completed: true },
+      { episodeId: 'ep2', positionSec: 900, durationSec: 1000, completed: false },
+      { episodeId: 'ep3', positionSec: 899, durationSec: 1000, completed: false },
+    ])
     tx.bangumiSyncOutbox.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ seq: 21 })
@@ -166,15 +170,22 @@ describe('Bangumi outbox write helpers', () => {
     ])
 
     expect(tx.watchProgress.findMany).toHaveBeenCalledWith({
-      where: { userId: 'u1', completed: true, episode: { animeId: 'a1' } },
-      select: { episodeId: true },
+      where: { userId: 'u1', episode: { animeId: 'a1' } },
+      select: {
+        episodeId: true,
+        positionSec: true,
+        durationSec: true,
+        completed: true,
+      },
       orderBy: { episode: { number: 'asc' } },
     })
     expect(tx.bangumiSyncOutbox.createMany).toHaveBeenCalledTimes(2)
   })
 
   it('skips null seqs when a backfilled episode is already pending', async () => {
-    tx.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }])
+    tx.watchProgress.findMany.mockResolvedValue([
+      { episodeId: 'ep1', positionSec: 1440, durationSec: 1440, completed: true },
+    ])
     tx.bangumiSyncOutbox.findUnique.mockResolvedValue({
       seq: 3,
       state: BangumiOutboxState.PENDING,

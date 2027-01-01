@@ -332,13 +332,13 @@ describe('WatchPage playback source', () => {
   })
 
   it('resumes from saved progress and resets near-complete episodes', async () => {
-    library.progress = makeProgress({ seconds: 100, duration: 1440 })
+    library.progress = makeProgress({ seconds: 1295, duration: 1440 })
 
     const first = renderWatch()
-    expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '100')
+    expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '1295')
     first.unmount()
 
-    library.progress = makeProgress({ seconds: 1400, duration: 1440 })
+    library.progress = makeProgress({ seconds: 1296, duration: 1440 })
     renderWatch()
 
     expect(await screen.findByTestId('player')).toHaveAttribute('data-start', '0')

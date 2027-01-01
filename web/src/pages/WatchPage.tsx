@@ -185,7 +185,7 @@ function WatchContent({
     ) {
       return
     }
-    const start = savedSeconds / savedDuration >= 0.95 ? 0 : savedSeconds
+    const start = savedSeconds / savedDuration >= 0.9 ? 0 : savedSeconds
     // Do not yank a video that has already started while progress loads.
     if ((playerRef.current?.getTime() ?? 0) > 2) {
       resumeApplied.current = true

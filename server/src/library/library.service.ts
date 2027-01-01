@@ -33,8 +33,7 @@ import {
   type SavedProgress,
   type UpdateProgressInput,
 } from './dto'
-
-const WATCHED_RATIO = 0.95
+import { isEpisodeCompleted } from './progress'
 
 const animeSummarySelect = {
   id: true,
@@ -367,7 +366,7 @@ export class LibraryService {
       episodeId: row.episodeId,
       positionSec: row.positionSec,
       durationSec: row.durationSec,
-      completed: row.completed,
+      completed: isEpisodeCompleted(row),
       updatedAt: row.updatedAt,
       episode: {
         id: row.episodeId,
@@ -448,7 +447,11 @@ export class LibraryService {
 
       const durationSec = Math.max(1, Math.round(input.durationSec))
       const positionSec = Math.min(durationSec, Math.max(0, Math.round(input.positionSec)))
-      const completed = input.completed === true || positionSec / durationSec >= WATCHED_RATIO
+      const completed = isEpisodeCompleted({
+        positionSec,
+        durationSec,
+        completed: input.completed,
+      })
       // Requests without a client timestamp keep last-write-wins semantics; only
       // timestamped writes are ordered against the stored client timestamp.
       const clientUpdatedAt = input.clientUpdatedAt ?? new Date()
@@ -504,14 +507,18 @@ export class LibraryService {
           updatedAt: true,
         },
       })
+      const progressView = {
+        ...savedProgress,
+        completed: isEpisodeCompleted(savedProgress),
+      }
 
-      if (!accepted) return { progress: savedProgress, seqs: [] as number[] }
+      if (!accepted) return { progress: progressView, seqs: [] as number[] }
 
       const entry = await tx.libraryEntry.findUnique({
         where: { userId_animeId: { userId, animeId: episode.animeId } },
         select: { status: true },
       })
-      if (!entry) return { progress: savedProgress, seqs: [] as number[] }
+      if (!entry) return { progress: progressView, seqs: [] as number[] }
 
       const promotion =
         entry.status === LibraryStatus.WISH
@@ -524,11 +531,11 @@ export class LibraryService {
       const completedTransition = completed && !previousCompleted
       const seqs: number[] = []
       if (!promoted && !completedTransition) {
-        return { progress: savedProgress, seqs }
+        return { progress: progressView, seqs }
       }
 
       const accountId = await findLinkedBangumiAccountId(tx, userId)
-      if (!accountId) return { progress: savedProgress, seqs }
+      if (!accountId) return { progress: progressView, seqs }
       if (promoted) {
         seqs.push(
           await enqueueCollectionStatusEvent(
@@ -544,16 +551,14 @@ export class LibraryService {
         const seq = await enqueueEpisodeWatchedEvent(tx, accountId, episode.animeId, episodeId, now)
         if (seq !== null) seqs.push(seq)
       }
-      return { progress: savedProgress, seqs }
+      return { progress: progressView, seqs }
     })
     this.enqueueOutboxEvents(seqs)
     return progress
   }
 
   private isWatched(row: Pick<ProgressRow, 'positionSec' | 'durationSec' | 'completed'>): boolean {
-    return (
-      row.completed || (row.durationSec > 0 && row.positionSec / row.durationSec >= WATCHED_RATIO)
-    )
+    return isEpisodeCompleted(row)
   }
 
   private toProgressView(row: ProgressRow): ProgressView {
@@ -561,7 +566,7 @@ export class LibraryService {
       episodeId: row.episodeId,
       positionSec: row.positionSec,
       durationSec: row.durationSec,
-      completed: row.completed,
+      completed: this.isWatched(row),
       updatedAt: row.updatedAt,
       episode: {
         id: row.episode.id,

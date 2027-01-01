@@ -174,7 +174,7 @@ describe('LibraryService', () => {
       prisma.bangumiAccount.findUnique.mockResolvedValue({ id: accountId })
     }
 
-    it('clamps position into the episode duration and completes past 95%', async () => {
+    it('clamps position into the episode duration and completes past 90%', async () => {
       mockProgressStore()
 
       const saved = await service.updateProgress('u1', 'ep1', {
@@ -237,7 +237,7 @@ describe('LibraryService', () => {
       expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
     })
 
-    it('completes explicitly or at exactly 95%', async () => {
+    it('completes explicitly or at exactly 90%', async () => {
       mockProgressStore()
 
       await service.updateProgress('u1', 'ep1', {
@@ -253,7 +253,7 @@ describe('LibraryService', () => {
       )
 
       await service.updateProgress('u1', 'ep1', {
-        positionSec: 950,
+        positionSec: 900,
         durationSec: 1000,
         clientUpdatedAt: date('2026-01-01T00:00:01Z'),
       })
@@ -264,7 +264,7 @@ describe('LibraryService', () => {
       )
 
       const saved = await service.updateProgress('u1', 'ep1', {
-        positionSec: 940,
+        positionSec: 899,
         durationSec: 1000,
         clientUpdatedAt: date('2026-01-01T00:00:02Z'),
       })
@@ -421,6 +421,33 @@ describe('LibraryService', () => {
       })
       expect(store.stored?.positionSec).toBe(600)
       expect(prisma.libraryEntry.updateMany).not.toHaveBeenCalled()
+      expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
+    })
+
+    it('returns derived completion for stale legacy rows without rewriting them', async () => {
+      const store = mockProgressStore({
+        episodeId: 'ep1',
+        positionSec: 900,
+        durationSec: 1000,
+        completed: false,
+        clientUpdatedAt: date('2026-01-02T00:00:00Z'),
+        updatedAt: date('2026-01-02T00:00:00Z'),
+      })
+      mockLinkedAccount()
+
+      const saved = await service.updateProgress('u1', 'ep1', {
+        positionSec: 100,
+        durationSec: 1000,
+        completed: false,
+        clientUpdatedAt: date('2026-01-01T00:00:00Z'),
+      })
+
+      expect(saved).toMatchObject({
+        positionSec: 900,
+        durationSec: 1000,
+        completed: true,
+      })
+      expect(store.stored?.completed).toBe(false)
       expect(prisma.bangumiSyncOutbox.createMany).not.toHaveBeenCalled()
     })
 
@@ -618,12 +645,12 @@ describe('LibraryService', () => {
       await expect(service.continueWatching('u1')).resolves.toEqual([])
     })
 
-    it('excludes an anime whose latest progress is at or above 95%', async () => {
+    it('excludes an anime whose latest progress is at or above 90%', async () => {
       prisma.libraryEntry.findMany.mockResolvedValue([{ animeId: 'a1' }])
       prisma.watchProgress.findMany.mockResolvedValue([
         {
           episodeId: 'ep1',
-          positionSec: 950,
+          positionSec: 900,
           durationSec: 1000,
           completed: false,
           updatedAt: date('2026-01-02T00:00:00Z'),
@@ -743,6 +770,28 @@ describe('LibraryService', () => {
       expect(query.values).toEqual(['u1', 21])
     })
 
+    it('derives completed from the 90% ratio for legacy rows', async () => {
+      prisma.$queryRaw.mockResolvedValue([
+        historyRow('ep1', 'a1', '2026-01-03T00:00:00Z', {
+          positionSec: 900,
+          durationSec: 1000,
+          completed: false,
+        }),
+        historyRow('ep2', 'a1', '2026-01-02T00:00:00Z', {
+          positionSec: 899,
+          durationSec: 1000,
+          completed: false,
+        }),
+      ])
+
+      const result = await service.history('u1', { limit: 20 })
+
+      expect(result.items.map((item) => [item.episodeId, item.completed])).toEqual([
+        ['ep1', true],
+        ['ep2', false],
+      ])
+    })
+
     it('paginates with a keyset cursor tied to updatedAt and animeId', async () => {
       const newer = historyRow('ep6', 'a1', '2026-01-06T00:00:00Z')
       const older = historyRow('ep2', 'a2', '2026-01-02T00:00:00Z')
@@ -796,15 +845,15 @@ describe('LibraryService', () => {
   })
 
   describe('stats', () => {
-    it('counts statuses and watched episodes (completed or at least 95%)', async () => {
+    it('counts statuses and watched episodes (completed or at least 90%)', async () => {
       prisma.libraryEntry.groupBy.mockResolvedValue([
         { status: LibraryStatus.WATCHING, _count: { _all: 2 } },
         { status: LibraryStatus.WISH, _count: { _all: 1 } },
       ])
       prisma.watchProgress.findMany.mockResolvedValue([
         { positionSec: 1440, durationSec: 1440, completed: true },
-        { positionSec: 950, durationSec: 1000, completed: false },
-        { positionSec: 940, durationSec: 1000, completed: false },
+        { positionSec: 900, durationSec: 1000, completed: false },
+        { positionSec: 899, durationSec: 1000, completed: false },
         { positionSec: 10, durationSec: 1200, completed: true },
       ])
 
@@ -852,13 +901,22 @@ describe('LibraryService', () => {
     it('backfills completed episodes after the collection event for a new entry', async () => {
       mockLinkedAccount()
       prisma.libraryEntry.create.mockResolvedValue(savedEntry(LibraryStatus.WATCHING))
-      prisma.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }, { episodeId: 'ep2' }])
+      prisma.watchProgress.findMany.mockResolvedValue([
+        { episodeId: 'ep1', positionSec: 10, durationSec: 1000, completed: true },
+        { episodeId: 'ep2', positionSec: 900, durationSec: 1000, completed: false },
+        { episodeId: 'ep3', positionSec: 899, durationSec: 1000, completed: false },
+      ])
 
       await service.setStatus('u1', 'a1', LibraryStatus.WATCHING)
 
       expect(prisma.watchProgress.findMany).toHaveBeenCalledWith({
-        where: { userId: 'u1', completed: true, episode: { animeId: 'a1' } },
-        select: { episodeId: true },
+        where: { userId: 'u1', episode: { animeId: 'a1' } },
+        select: {
+          episodeId: true,
+          positionSec: true,
+          durationSec: true,
+          completed: true,
+        },
         orderBy: { episode: { number: 'asc' } },
       })
       expect(prisma.bangumiSyncOutbox.create).toHaveBeenCalledWith({
@@ -1001,7 +1059,10 @@ describe('LibraryService', () => {
         addedAt: date('2026-01-01T00:00:00Z'),
         updatedAt: date('2026-01-01T00:00:00Z'),
       })
-      prisma.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }, { episodeId: 'ep2' }])
+      prisma.watchProgress.findMany.mockResolvedValue([
+        { episodeId: 'ep1', positionSec: 1440, durationSec: 1440, completed: true },
+        { episodeId: 'ep2', positionSec: 900, durationSec: 1000, completed: false },
+      ])
       prisma.bangumiSyncOutbox.create.mockResolvedValue({ seq: 15 })
       prisma.bangumiSyncOutbox.findUnique
         .mockResolvedValueOnce(null)
@@ -1089,7 +1150,9 @@ describe('LibraryService', () => {
         addedAt: date('2026-01-01T00:00:00Z'),
         updatedAt: date('2026-01-01T00:00:00Z'),
       })
-      prisma.watchProgress.findMany.mockResolvedValue([{ episodeId: 'ep1' }])
+      prisma.watchProgress.findMany.mockResolvedValue([
+        { episodeId: 'ep1', positionSec: 900, durationSec: 1000, completed: false },
+      ])
       prisma.bangumiSyncOutbox.create.mockResolvedValue({ seq: 31 })
       prisma.bangumiSyncOutbox.findUnique
         .mockResolvedValueOnce(null)

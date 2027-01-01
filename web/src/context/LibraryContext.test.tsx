@@ -316,7 +316,7 @@ describe('LibraryContext', () => {
     expect(api.setLibraryStatus).not.toHaveBeenCalled()
   })
 
-  it('treats 95% progress or a later episode as watched', () => {
+  it('treats 90% progress or a later episode as watched', () => {
     window.localStorage.setItem(
       LIB_KEY,
       JSON.stringify([makeLocalEntry(), makeLocalEntry({ slug: 'other' })]),
@@ -324,7 +324,8 @@ describe('LibraryContext', () => {
     window.localStorage.setItem(
       PROGRESS_KEY,
       JSON.stringify([
-        makeProgress({ episode: 1, seconds: 1400, duration: 1440 }),
+        makeProgress({ episode: 1, seconds: 1296, duration: 1440 }),
+        makeProgress({ episode: 2, seconds: 1295, duration: 1440 }),
         makeProgress({ slug: 'other', episode: 3, seconds: 30, duration: 1440 }),
       ]),
     )

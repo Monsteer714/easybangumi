@@ -434,10 +434,17 @@ Operator notes and limits:
 - `GET /api/admin/system/status` (`QueueSnapshot`) intentionally keeps only
   acquisition/transcode/maintenance counts and does not show `bangumi` queue
   counts; rely on outbox/account counters, worker heartbeat and worker logs.
-- Real Bangumi OAuth/token/write behavior is not live-verified here. Fake-client
-  unit tests and PG/Redis integration tests cover worker, sweeper, refresh and
-  failure persistence; do not treat them as live delivery proof. The bangumi
-  queue is processed with one worker concurrency and no admin queue view.
+- Basic live Bangumi verification was recorded on 2027-01-01 in
+  `docs/architecture/bangumi-sync-verification.md`: default token refresh
+  rotation/7-day expiry, `/v0/me`, collection `POST { type }` (202) with field
+  preservation, exact-episode PATCH (204), ownership validation (400), worker
+  delivery to `DONE`, and a `--limit 1` backfill dry-run. Remaining live
+  boundaries (browser authorization errors/reauth/collision/unbind, missing
+  scope, 429/`Retry-After`, create-on-absent/missing-collection probes,
+  `ep_status` change, full all-anime backfill, non-default endpoints) are not
+  verified; fake-client unit tests and PG/Redis integration tests cover worker,
+  sweeper, refresh and failure persistence. The bangumi queue is processed with
+  one worker concurrency and no admin queue view.
 
 ### Media output
 

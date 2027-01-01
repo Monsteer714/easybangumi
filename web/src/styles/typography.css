@@ -267,24 +267,8 @@ body {
   font-size: var(--type-meta);
 }
 
-.watch-party-mini__live {
-  font-size: 10px;
-}
-
 .watch-party-mini h3 {
   font-size: var(--type-title);
-}
-
-.watch-party-mini__copy {
-  font-size: 11px;
-}
-
-.watch-tip {
-  font-size: var(--type-caption);
-}
-
-.watch-tip__key {
-  font-size: 9.5px;
 }
 
 .locked-state h3 {

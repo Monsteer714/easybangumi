@@ -42,8 +42,20 @@ export function localHistoryItems(
   progress: ProgressEntry[],
   animeBySlug: ReadonlyMap<string, Anime>,
 ): HistoryItemView[] {
-  const items: HistoryItemView[] = []
+  // Collapse to each anime's most recently watched episode.
+  const latestBySlug = new Map<string, ProgressEntry>()
   for (const entry of progress) {
+    const current = latestBySlug.get(entry.slug)
+    if (
+      !current ||
+      entry.updatedAt > current.updatedAt ||
+      (entry.updatedAt === current.updatedAt && entry.episode > current.episode)
+    ) {
+      latestBySlug.set(entry.slug, entry)
+    }
+  }
+  const items: HistoryItemView[] = []
+  for (const entry of latestBySlug.values()) {
     const anime = animeBySlug.get(entry.slug)
     if (!anime) continue
     const episode = anime.episodes.find((candidate) => candidate.number === entry.episode)

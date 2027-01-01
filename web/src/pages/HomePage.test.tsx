@@ -135,7 +135,8 @@ describe('HomePage', () => {
     expect(within(nav).getByRole('link', { name: '首页' })).toHaveClass('is-active')
 
     expect(screen.getByRole('link', { name: '动态' })).toHaveAttribute('href', '/activity')
-    expect(screen.getByRole('link', { name: '观看历史' })).toHaveAttribute('href', '/history')
+    expect(screen.getByRole('link', { name: '历史' })).toHaveAttribute('href', '/history')
+    expect(screen.queryByRole('link', { name: '观看历史' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute('href', '/login')
     expect(screen.queryByRole('button', { name: '消息' })).not.toBeInTheDocument()
     expect(screen.queryByText('消息')).not.toBeInTheDocument()

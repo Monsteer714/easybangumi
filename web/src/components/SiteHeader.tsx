@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Activity, History, LogIn, LogOut, Moon, Sun } from 'lucide-react'
 import { ActivityPreviewPanel } from './ActivityPreviewPanel'
 import { BangumiAccountSection } from './BangumiAccountSection'
-import { HeaderHoverPanel } from './HeaderHoverPanel'
+import { HeaderHoverPanel, HeaderHoverPanelGroup } from './HeaderHoverPanel'
 import { HistoryPreviewPanel } from './HistoryPreviewPanel'
 import { LogoMark } from './Logo'
 import { SearchBox } from './SearchBox'
@@ -93,12 +93,14 @@ export function SiteHeader({ variant = 'overlay' }: { variant?: SiteHeaderVarian
 
         <div className="bh-header__right">
           <AccountMenu />
-          <HeaderHoverPanel to="/activity" label="动态" icon={<Activity size={17} />}>
-            <ActivityPreviewPanel />
-          </HeaderHoverPanel>
-          <HeaderHoverPanel to="/history" label="观看历史" icon={<History size={17} />}>
-            <HistoryPreviewPanel />
-          </HeaderHoverPanel>
+          <HeaderHoverPanelGroup>
+            <HeaderHoverPanel to="/activity" label="动态" icon={<Activity size={17} />}>
+              <ActivityPreviewPanel />
+            </HeaderHoverPanel>
+            <HeaderHoverPanel to="/history" label="历史" icon={<History size={17} />}>
+              <HistoryPreviewPanel />
+            </HeaderHoverPanel>
+          </HeaderHoverPanelGroup>
           <button
             type="button"
             className="bh-tool"

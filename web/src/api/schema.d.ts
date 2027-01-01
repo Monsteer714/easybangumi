@@ -1565,7 +1565,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read-only watch history for the current user */
+        /** Read-only watch history for the current user (latest episode per anime) */
         get: {
             parameters: {
                 query?: {

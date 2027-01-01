@@ -14,6 +14,7 @@ import { WatchPage } from './pages/WatchPage'
 import { RoomsPage } from './pages/RoomsPage'
 import { RoomPage } from './pages/RoomPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { HistoryPage } from './pages/HistoryPage'
 import { LoginPage } from './pages/LoginPage'
 import { ManagePage } from './pages/ManagePage'
 import { NotFoundPage } from './pages/NotFoundPage'
@@ -47,6 +48,7 @@ export default function App() {
                     <Route path="rooms" element={<RoomsPage />} />
                     <Route path="rooms/:roomId" element={<RoomPage />} />
                     <Route path="library" element={<LibraryPage />} />
+                    <Route path="history" element={<HistoryPage />} />
                     <Route path="manage" element={<ManagePage />} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>

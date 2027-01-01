@@ -1,14 +1,16 @@
-import { NotFoundException } from '@nestjs/common'
+import { BadRequestException, NotFoundException } from '@nestjs/common'
 import { BangumiOutboxKind, BangumiOutboxState, LibraryStatus } from '@prisma/client'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JobsPort } from '../jobs/contracts'
 import type { PrismaService } from '../prisma/prisma.service'
 import {
   libraryListQuerySchema,
+  progressHistoryQuerySchema,
   updateProgressSchema,
   upsertLibraryEntrySchema,
   type AnimeSummary,
   type EpisodeSummary,
+  type ProgressHistoryAnime,
 } from './dto'
 import { LibraryService } from './library.service'
 
@@ -659,6 +661,159 @@ describe('LibraryService', () => {
     })
   })
 
+  describe('history', () => {
+    const historyAnime = (
+      id: string,
+      overrides: Partial<ProgressHistoryAnime> = {},
+    ): ProgressHistoryAnime => ({
+      id,
+      slug: `anime-${id}`,
+      titleCn: `Anime ${id}`,
+      titleJa: `アニメ ${id}`,
+      titleRomaji: null,
+      coverPath: `/covers/${id}.jpg`,
+      bannerCoverPath: `/banners/${id}.jpg`,
+      ...overrides,
+    })
+
+    const progressRow = (
+      episodeId: string,
+      animeId: string,
+      updatedAt: string,
+      overrides: Partial<{
+        positionSec: number
+        durationSec: number
+        completed: boolean
+        number: number
+      }> = {},
+    ) => ({
+      episodeId,
+      positionSec: overrides.positionSec ?? 120,
+      durationSec: overrides.durationSec ?? 1440,
+      completed: overrides.completed ?? false,
+      updatedAt: date(updatedAt),
+      episode: {
+        ...episode(episodeId, animeId, { number: overrides.number ?? 1 }),
+        anime: historyAnime(animeId),
+      },
+    })
+
+    it('returns the caller’s progress newest first without requiring a library entry', async () => {
+      prisma.watchProgress.findMany.mockResolvedValue([
+        progressRow('ep2', 'a1', '2026-01-06T00:00:00Z', {
+          positionSec: 1440,
+          completed: true,
+          number: 2,
+        }),
+        progressRow('ep1', 'a2', '2026-01-02T00:00:00Z'),
+      ])
+
+      const result = await service.history('u1', { limit: 20 })
+
+      expect(result.items).toHaveLength(2)
+      expect(result.items[0]).toMatchObject({
+        episodeId: 'ep2',
+        positionSec: 1440,
+        completed: true,
+        anime: { id: 'a1', slug: 'anime-a1', bannerCoverPath: '/banners/a1.jpg' },
+        episode: { id: 'ep2', animeId: 'a1', number: 2 },
+      })
+      expect(result.items[1].anime.id).toBe('a2')
+      expect(result.nextCursor).toBeNull()
+      expect(prisma.libraryEntry.findMany).not.toHaveBeenCalled()
+      expect(prisma.watchProgress.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { AND: [{ userId: 'u1' }] },
+          orderBy: [{ updatedAt: 'desc' }, { episodeId: 'desc' }],
+          take: 21,
+        }),
+      )
+    })
+
+    it('paginates with a keyset cursor tied to updatedAt and episodeId', async () => {
+      const newer = progressRow('ep2', 'a1', '2026-01-06T00:00:00Z')
+      const older = progressRow('ep1', 'a1', '2026-01-02T00:00:00Z')
+      prisma.watchProgress.findMany.mockResolvedValueOnce([newer, older])
+
+      const first = await service.history('u1', { limit: 1 })
+
+      expect(first.items.map((item) => item.episodeId)).toEqual(['ep2'])
+      expect(first.nextCursor).toEqual(expect.any(String))
+
+      prisma.watchProgress.findMany.mockResolvedValueOnce([older])
+      const second = await service.history('u1', { limit: 1, cursor: first.nextCursor! })
+
+      expect(second.items.map((item) => item.episodeId)).toEqual(['ep1'])
+      expect(second.nextCursor).toBeNull()
+      expect(prisma.watchProgress.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: [
+              { userId: 'u1' },
+              {
+                OR: [
+                  { updatedAt: { lt: date('2026-01-06T00:00:00Z') } },
+                  { updatedAt: date('2026-01-06T00:00:00Z'), episodeId: { lt: 'ep2' } },
+                ],
+              },
+            ],
+          },
+        }),
+      )
+    })
+
+    it('filters by anime title fields and ignores blank queries', async () => {
+      prisma.watchProgress.findMany.mockResolvedValue([])
+
+      await service.history('u1', { q: ' 芙莉莲 ', limit: 20 })
+
+      expect(prisma.watchProgress.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: [
+              { userId: 'u1' },
+              {
+                episode: {
+                  anime: {
+                    OR: [
+                      {
+                        titleCn: { contains: '芙莉莲', mode: 'insensitive' },
+                      },
+                      {
+                        titleJa: { contains: '芙莉莲', mode: 'insensitive' },
+                      },
+                      {
+                        titleRomaji: { contains: '芙莉莲', mode: 'insensitive' },
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      )
+
+      await service.history('u1', { q: '   ', limit: 20 })
+      expect(prisma.watchProgress.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { AND: [{ userId: 'u1' }] } }),
+      )
+    })
+
+    it('rejects a malformed cursor before querying', async () => {
+      for (const cursor of [
+        'not-a-cursor',
+        Buffer.from('{"t":"not-a-date","e":"ep1"}').toString('base64url'),
+        Buffer.from('{"t":"2026-01-06T00:00:00Z","e":"../ep"}').toString('base64url'),
+      ]) {
+        await expect(service.history('u1', { cursor, limit: 20 })).rejects.toBeInstanceOf(
+          BadRequestException,
+        )
+      }
+      expect(prisma.watchProgress.findMany).not.toHaveBeenCalled()
+    })
+  })
+
   describe('stats', () => {
     it('counts statuses and watched episodes (completed or at least 95%)', async () => {
       prisma.libraryEntry.groupBy.mockResolvedValue([
@@ -1005,6 +1160,18 @@ describe('library validation', () => {
     expect(libraryListQuerySchema.parse({ status: 'done' })).toEqual({
       status: LibraryStatus.DONE,
     })
+  })
+
+  it('normalizes progress history queries and validates cursor bounds', () => {
+    expect(progressHistoryQuerySchema.parse({})).toEqual({ limit: 20 })
+    expect(progressHistoryQuerySchema.parse({ q: '  芙莉莲  ', cursor: '', limit: '5' })).toEqual({
+      q: '芙莉莲',
+      limit: 5,
+    })
+    expect(progressHistoryQuerySchema.safeParse({ limit: 0 }).success).toBe(false)
+    expect(progressHistoryQuerySchema.safeParse({ limit: 51 }).success).toBe(false)
+    expect(progressHistoryQuerySchema.safeParse({ q: 'x'.repeat(101) }).success).toBe(false)
+    expect(progressHistoryQuerySchema.safeParse({ cursor: 'x'.repeat(513) }).success).toBe(false)
   })
 
   it('requires a positive duration but allows out-of-range positions for clamping', () => {

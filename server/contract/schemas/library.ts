@@ -6,6 +6,9 @@ import type {
   EpisodeSummary as LibraryEpisodeSummary,
   LibraryEntryView,
   LibraryStats,
+  ProgressHistoryAnime,
+  ProgressHistoryItem,
+  ProgressHistoryPage,
   ProgressView,
   SavedLibraryEntry,
   SavedProgress,
@@ -69,6 +72,31 @@ export const ContinueWatchingItemSchema = responseSchema<ContinueWatchingItem>()
   }),
 )
 
+export const ProgressHistoryAnimeSchema = responseSchema<ProgressHistoryAnime>()(
+  z.object({
+    id: z.string(),
+    slug: z.string(),
+    titleCn: z.string(),
+    titleJa: z.string(),
+    titleRomaji: z.string().nullable(),
+    coverPath: z.string().nullable(),
+    bannerCoverPath: z.string().nullable(),
+  }),
+)
+
+export const ProgressHistoryItemSchema = responseSchema<ProgressHistoryItem>()(
+  ProgressViewSchema.extend({
+    anime: ProgressHistoryAnimeSchema,
+  }),
+)
+
+export const ProgressHistoryPageSchema = responseSchema<ProgressHistoryPage>()(
+  z.object({
+    items: z.array(ProgressHistoryItemSchema),
+    nextCursor: z.string().nullable(),
+  }),
+)
+
 export const LibraryStatsSchema = responseSchema<LibraryStats>()(
   z.object({
     statusCounts: z.object({
@@ -124,6 +152,9 @@ export const librarySchemas = {
   ProgressView: ProgressViewSchema,
   LibraryEntry: LibraryEntrySchema,
   ContinueWatchingItem: ContinueWatchingItemSchema,
+  ProgressHistoryAnime: ProgressHistoryAnimeSchema,
+  ProgressHistoryItem: ProgressHistoryItemSchema,
+  ProgressHistoryPage: ProgressHistoryPageSchema,
   LibraryStats: LibraryStatsSchema,
   SavedLibraryEntry: SavedLibraryEntrySchema,
   SavedProgress: SavedProgressSchema,

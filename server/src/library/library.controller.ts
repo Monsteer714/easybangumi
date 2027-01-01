@@ -7,11 +7,13 @@ import {
   animeIdParamsSchema,
   episodeIdParamsSchema,
   libraryListQuerySchema,
+  progressHistoryQuerySchema,
   upsertLibraryEntrySchema,
   updateProgressSchema,
   type AnimeIdParams,
   type EpisodeIdParams,
   type LibraryListQuery,
+  type ProgressHistoryQuery,
   type UpsertLibraryEntryInput,
   type UpdateProgressInput,
 } from './dto'
@@ -62,6 +64,14 @@ export class LibraryController {
 @UseGuards(SessionGuard)
 export class ProgressController {
   constructor(private readonly library: LibraryService) {}
+
+  @Get('history')
+  history(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(progressHistoryQuerySchema)) query: ProgressHistoryQuery,
+  ) {
+    return this.library.history(user.id, query)
+  }
 
   @Put(':episodeId')
   updateProgress(

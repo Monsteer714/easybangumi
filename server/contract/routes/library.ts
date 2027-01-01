@@ -4,6 +4,7 @@ import {
   DeleteLibraryEntryResultSchema,
   LibraryEntrySchema,
   LibraryStatsSchema,
+  ProgressHistoryPageSchema,
   SavedLibraryEntrySchema,
   SavedProgressSchema,
   UpdateProgressInputSchema,
@@ -88,6 +89,26 @@ export function registerLibraryRoutes(ctx: ContractContext): void {
     request: { params: idParam('animeId', 'Anime id') },
     responses: {
       200: ctx.jsonResponse('Delete result', DeleteLibraryEntryResultSchema),
+      401: UNAUTHORIZED,
+    },
+  })
+
+  ctx.registry.registerPath({
+    method: 'get',
+    path: '/api/progress/history',
+    tags: ['library'],
+    summary: 'Read-only watch history for the current user',
+    security: sessionSecurity,
+    request: {
+      query: z.object({
+        q: z.string().optional(),
+        cursor: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(50).optional(),
+      }),
+    },
+    responses: {
+      200: ctx.jsonResponse('Progress history page', ProgressHistoryPageSchema),
+      400: BAD_REQUEST,
       401: UNAUTHORIZED,
     },
   })

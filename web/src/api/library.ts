@@ -5,6 +5,7 @@ import type {
   ApiLibraryEntry,
   ApiLibraryStats,
   ApiLibraryStatus,
+  ApiProgressHistoryPage,
   ApiProgressInput,
   ApiSavedLibraryEntry,
   ApiSavedProgress,
@@ -46,6 +47,22 @@ export function removeLibraryEntry(
 ): Promise<ApiDeleteResult> {
   return apiFetch<ApiDeleteResult>(`/library/${encodeURIComponent(animeId)}`, {
     method: 'DELETE',
+    signal,
+  })
+}
+
+export interface ProgressHistoryParams {
+  q?: string
+  cursor?: string
+  limit?: number
+}
+
+export function getProgressHistory(
+  params: ProgressHistoryParams = {},
+  signal?: AbortSignal,
+): Promise<ApiProgressHistoryPage> {
+  return apiFetch<ApiProgressHistoryPage>('/progress/history', {
+    query: { q: params.q, cursor: params.cursor, limit: params.limit },
     signal,
   })
 }
